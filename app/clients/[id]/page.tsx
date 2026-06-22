@@ -10,6 +10,7 @@ import ConfirmModal from '../../components/Modals/ConfirmModal';
 import ContactModal from '../../components/Modals/ContactModal';
 import { usePageTitle } from '../../hooks/usePageTitle';
 import { getStatusStyle, getStatusDot } from '../../utils';
+import { spaLinkClick } from '../../lib/navlink';
 import RichTextEditor from '../../components/UI/RichTextEditor';
 import RichTextDisplay from '../../components/UI/RichTextDisplay';
 import { toast } from 'sonner';
@@ -898,9 +899,10 @@ export default function ClientDetailPage() {
                                                 {upcomingDeadlines.map(p => {
                                                     const isOverdue = new Date(p.deadline!) < new Date();
                                                     return (
-                                                        <button
+                                                        <a
                                                             key={p.id}
-                                                            onClick={() => router.push(`/projekte/${p.id}`)}
+                                                            href={`/projekte/${p.id}`}
+                                                            onClick={(e) => spaLinkClick(e, () => router.push(`/projekte/${p.id}`))}
                                                             className="group w-full flex items-center gap-3 p-3 rounded-xl bg-subtle hover:bg-hover hover:shadow-sm border border-default hover:border-accent transition-all text-left"
                                                         >
                                                             <div className={`w-2 h-2 rounded-full ${getStatusDot(p.status)}`} />
@@ -908,7 +910,7 @@ export default function ClientDetailPage() {
                                                             <span className="text-[10px] font-bold text-text-muted">{p.job_number}</span>
                                                             <span className="text-xs font-bold" style={{ color: isOverdue ? 'var(--color-danger)' : 'var(--text-muted)' }}>{new Date(p.deadline!).toLocaleDateString('de-DE')}</span>
                                                             <ArrowRight size={14} className="text-text-placeholder opacity-0 group-hover:opacity-100 transition-opacity" />
-                                                        </button>
+                                                        </a>
                                                     );
                                                 })}
                                             </div>
@@ -964,9 +966,10 @@ export default function ClientDetailPage() {
                                                 const todoCount = todos?.length || 0;
                                                 const doneCount = todos?.filter(t => t.is_done).length || 0;
                                                 return (
-                                                    <button
+                                                    <a
                                                         key={p.id}
-                                                        onClick={() => router.push(`/projekte/${p.id}`)}
+                                                        href={`/projekte/${p.id}`}
+                                                        onClick={(e) => spaLinkClick(e, () => router.push(`/projekte/${p.id}`))}
                                                         className="group w-full flex items-center gap-4 p-4 rounded-xl bg-subtle hover:bg-hover hover:shadow-sm border border-default hover:border-accent transition-all text-left"
                                                     >
                                                         <div className={`w-2.5 h-2.5 rounded-full flex-shrink-0 ${getStatusDot(p.status)}`} />
@@ -998,7 +1001,7 @@ export default function ClientDetailPage() {
                                                             </div>
                                                         )}
                                                         <ArrowRight size={14} className="text-text-placeholder opacity-0 group-hover:opacity-100 transition-opacity flex-shrink-0" />
-                                                    </button>
+                                                    </a>
                                                 );
                                             })}
                                         </div>
@@ -1039,9 +1042,10 @@ export default function ClientDetailPage() {
                                                     const proj = projects.find(p => p.id === inv.project_id);
                                                     const isFinal = inv.status === 'final';
                                                     return (
-                                                        <button
+                                                        <a
                                                             key={inv.id}
-                                                            onClick={() => router.push(`/projekte/${inv.project_id}`)}
+                                                            href={`/projekte/${inv.project_id}`}
+                                                            onClick={(e) => spaLinkClick(e, () => router.push(`/projekte/${inv.project_id}`))}
                                                             className="group w-full flex items-center gap-4 p-4 rounded-xl bg-subtle hover:bg-hover hover:shadow-sm border border-default hover:border-accent transition-all text-left"
                                                         >
                                                             <div className="w-10 h-10 rounded-xl flex items-center justify-center flex-shrink-0"
@@ -1067,7 +1071,7 @@ export default function ClientDetailPage() {
                                                                 <div className="text-sm font-black text-text-primary">{formatCurrency(Number(inv.total_gross) || 0)}</div>
                                                                 <div className="text-[9px] text-text-muted uppercase tracking-widest font-bold">Brutto</div>
                                                             </div>
-                                                        </button>
+                                                        </a>
                                                     );
                                                 })}
                                             </div>
@@ -1178,12 +1182,13 @@ export default function ClientDetailPage() {
                                                                 {isLog ? (
                                                                     <RichTextDisplay html={event.description} />
                                                                 ) : (
-                                                                    <button
-                                                                        onClick={() => event.meta?.projectId && router.push(`/projekte/${event.meta.projectId}`)}
-                                                                        className="hover:text-accent transition-colors"
+                                                                    <a
+                                                                        href={event.meta?.projectId ? `/projekte/${event.meta.projectId}` : undefined}
+                                                                        onClick={(e) => spaLinkClick(e, () => { if (event.meta?.projectId) router.push(`/projekte/${event.meta.projectId}`); })}
+                                                                        className="hover:text-accent transition-colors cursor-pointer"
                                                                     >
                                                                         {event.description}
-                                                                    </button>
+                                                                    </a>
                                                                 )}
                                                             </div>
                                                         ) : null}

@@ -6,6 +6,7 @@ import 'react-resizable/css/styles.css';
 import { Employee, Project, Todo, TimeEntry, DashboardConfig, WidgetId, DashboardWidgetConfig } from '../../types';
 import { CheckSquare, Briefcase, Clock, Calendar, ArrowRight, Check, Plus, Search, Settings2, Minus, Star, Users, Briefcase as BriefcaseIcon, CheckCircle2, Filter, Layout, FolderOpen, Timer, Play, Square } from 'lucide-react';
 import { getStatusStyle, getDeadlineColorClass } from '../../utils';
+import { spaLinkClick } from '../../lib/navlink';
 import { useApp } from '../../context/AppContext';
 import { supabase } from '../../supabaseClient';
 import TimeEntryModal from '../Modals/TimeEntryModal';
@@ -455,17 +456,15 @@ export default function UserDashboard({ onSelectProject, onToggleTodo, onQuickAc
 
                                             {/* Hover Action: Zum Projekt */}
                                             {t.project_id && (
-                                                <button
-                                                    onClick={(e) => {
-                                                        e.stopPropagation();
-                                                        router.push(`/projekte/${t.project_id}?highlight_task_id=${t.id}`);
-                                                    }}
+                                                <a
+                                                    href={`/projekte/${t.project_id}?highlight_task_id=${t.id}`}
+                                                    onClick={(e) => spaLinkClick(e, () => router.push(`/projekte/${t.project_id}?highlight_task_id=${t.id}`), { stopPropagation: true })}
                                                     title="Zum Projekt"
                                                     className="absolute right-3 top-1/2 -translate-y-1/2 opacity-0 group-hover/item:opacity-100 transition-all duration-200 z-10 flex items-center gap-1.5 px-2.5 py-1.5 bg-surface border border-default hover:border-accent hover:text-accent rounded-lg text-[10px] font-bold text-text-secondary shadow-md"
                                                 >
                                                     <FolderOpen size={11} />
                                                     Zum Projekt
-                                                </button>
+                                                </a>
                                             )}
                                         </div>
                                     );
@@ -589,16 +588,17 @@ export default function UserDashboard({ onSelectProject, onToggleTodo, onQuickAc
                                 {deadlines.map(p => {
                                     const isOverdue = new Date(p.deadline!) < new Date();
                                     return (
-                                        <button
+                                        <a
                                             key={p.id}
-                                            onClick={() => onSelectProject(p)}
+                                            href={`/projekte/${p.id}`}
+                                            onClick={(e) => spaLinkClick(e, () => onSelectProject(p))}
                                             className="group/item w-full flex items-center gap-3 p-3 rounded-2xl bg-orange-500/10 border border-orange-500/20 hover:border-accent hover:bg-accent-subtle/30 hover:shadow-sm transition-all text-left cursor-pointer"
                                         >
                                             <div className={`w-2 h-2 rounded-full flex-shrink-0 ${getDeadlineColorClass(p.deadline!)}`} />
                                             <span className="text-sm font-bold text-text-primary truncate flex-1 group-hover/item:text-accent transition-colors">{p.title}</span>
                                             <span className={`text-[10px] font-bold shrink-0 ${isOverdue ? 'text-red-500' : 'text-text-muted'}`}>{new Date(p.deadline!).toLocaleDateString('de-DE', { day: '2-digit', month: '2-digit' })}.</span>
                                             <ArrowRight size={12} className="text-text-placeholder opacity-0 group-hover/item:opacity-100 group-hover/item:translate-x-0 -translate-x-1 transition-all flex-shrink-0" />
-                                        </button>
+                                        </a>
                                     );
                                 })}
                             </div>
@@ -676,9 +676,10 @@ export default function UserDashboard({ onSelectProject, onToggleTodo, onQuickAc
                             </div>
                         ) : (
                             favoriteProjects.map(p => (
-                                <button
+                                <a
                                     key={p.id}
-                                    onClick={() => onSelectProject(p)}
+                                    href={`/projekte/${p.id}`}
+                                    onClick={(e) => spaLinkClick(e, () => onSelectProject(p))}
                                     className="group relative flex items-center gap-4 p-4 bg-surface/50 backdrop-blur-sm border border-default hover:border-accent/40 hover:bg-accent-subtle/30 rounded-2xl transition-all w-full text-left shadow-sm hover:shadow-md"
                                 >
                                     <div className="w-10 h-10 rounded-xl bg-surface border border-default flex items-center justify-center text-yellow-400 group-hover:scale-110 transition-transform">
@@ -689,7 +690,7 @@ export default function UserDashboard({ onSelectProject, onToggleTodo, onQuickAc
                                         <span className="block text-[10px] font-medium text-text-muted uppercase tracking-widest mt-0.5">{p.clients?.name}</span>
                                     </div>
                                     <ArrowRight size={16} className="text-text-placeholder opacity-0 group-hover:opacity-100 group-hover:translate-x-1 transition-all" />
-                                </button>
+                                </a>
                             ))
                         )}
                     </div>

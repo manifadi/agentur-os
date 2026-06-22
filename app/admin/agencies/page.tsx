@@ -127,7 +127,11 @@ export default function AgenciesListPage() {
                                                 {o.name.slice(0, 2).toUpperCase()}
                                             </div>
                                             <div>
-                                                <div className="text-sm font-semibold text-text-primary">{o.name}</div>
+                                                <a
+                                                    href={`/admin/agencies/${o.id}`}
+                                                    onClick={(e) => e.stopPropagation()}
+                                                    className="text-sm font-semibold text-text-primary hover:text-accent transition-colors"
+                                                >{o.name}</a>
                                                 {(o.slug || o.industry) && (
                                                     <div className="text-[11px] text-text-muted">
                                                         {o.slug && <span>{o.slug}</span>}

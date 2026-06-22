@@ -102,13 +102,13 @@ export default function AdminClientManagement({ clients, onUpdate }: AdminClient
                                 </td>
                                 <td className="p-4 font-medium text-text-primary">{client.name}</td>
                                 <td className="p-4 text-right flex justify-end gap-2">
-                                    <button
-                                        onClick={() => window.location.href = `/clients/${client.id}`}
-                                        className="p-2 text-text-muted hover:text-accent hover:bg-surface border border-transparent hover:border-default shadow-none hover:shadow-sm rounded-xl transition"
+                                    <a
+                                        href={`/clients/${client.id}`}
+                                        className="p-2 text-text-muted hover:text-accent hover:bg-surface border border-transparent hover:border-default shadow-none hover:shadow-sm rounded-xl transition inline-flex items-center justify-center"
                                         title="Details öffnen"
                                     >
                                         <ArrowRight size={16} />
-                                    </button>
+                                    </a>
                                     <button
                                         onClick={() => openEdit(client)}
                                         className="p-2 text-text-muted hover:text-green-500 hover:bg-surface border border-transparent hover:border-default shadow-none hover:shadow-sm rounded-xl transition"

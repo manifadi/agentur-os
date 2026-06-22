@@ -4,6 +4,7 @@ import { Search, Briefcase, Users, User, FileText, X, Layout, CheckSquare, Chevr
 import { useApp } from '../context/AppContext';
 import { Project, Client, Employee, Todo } from '../types';
 import { supabase } from '../supabaseClient';
+import { spaLinkClick } from '../lib/navlink';
 import ClientLogo from './UI/ClientLogo';
 
 export default function GlobalSearch() {
@@ -176,10 +177,11 @@ export default function GlobalSearch() {
                                     </div>
                                     <div className="grid grid-cols-1 gap-1">
                                         {results.clients.map(c => (
-                                            <button
+                                            <a
                                                 key={c.id}
-                                                onClick={() => handleSelect(`/clients/${c.id}`)}
-                                                className="flex items-center gap-4 p-3 hover:bg-hover rounded-2xl group transition-all text-left"
+                                                href={`/clients/${c.id}`}
+                                                onClick={(e) => spaLinkClick(e, () => handleSelect(`/clients/${c.id}`))}
+                                                className="flex items-center gap-4 p-3 hover:bg-hover rounded-2xl group transition-all text-left cursor-pointer"
                                             >
                                                 <ClientLogo src={c.logo_url} name={c.name} size={40} rounded="rounded-full" />
                                                 <div className="flex-1 min-w-0">
@@ -187,7 +189,7 @@ export default function GlobalSearch() {
                                                     <div className="text-[10px] text-text-muted truncate tracking-wide">KUNDE • {c.address || 'Keine Adresse'}</div>
                                                 </div>
                                                 <ChevronRight size={16} className="text-text-muted/50 group-hover:text-accent opacity-0 group-hover:opacity-100 transition-all -translate-x-2 group-hover:translate-x-0" />
-                                            </button>
+                                            </a>
                                         ))}
                                     </div>
                                 </section>
@@ -201,10 +203,11 @@ export default function GlobalSearch() {
                                     </div>
                                     <div className="grid grid-cols-1 gap-1">
                                         {results.projects.map(p => (
-                                            <button
+                                            <a
                                                 key={p.id}
-                                                onClick={() => handleSelect(`/projekte/${p.id}`)}
-                                                className="flex items-center gap-4 p-3 hover:bg-hover rounded-2xl group transition-all text-left"
+                                                href={`/projekte/${p.id}`}
+                                                onClick={(e) => spaLinkClick(e, () => handleSelect(`/projekte/${p.id}`))}
+                                                className="flex items-center gap-4 p-3 hover:bg-hover rounded-2xl group transition-all text-left cursor-pointer"
                                             >
                                                 <div className="w-10 h-10 rounded-xl bg-accent-subtle/50 flex items-center justify-center text-accent border border-accent/20 group-hover:bg-accent group-hover:text-accent-text transition-all shadow-sm">
                                                     <Layout size={20} />
@@ -214,7 +217,7 @@ export default function GlobalSearch() {
                                                     <div className="text-[10px] text-text-muted truncate tracking-widest font-mono">{p.job_number} • {p.status}</div>
                                                 </div>
                                                 <ChevronRight size={16} className="text-text-muted/50 group-hover:text-accent opacity-0 group-hover:opacity-100 transition-all -translate-x-2 group-hover:translate-x-0" />
-                                            </button>
+                                            </a>
                                         ))}
                                     </div>
                                 </section>
@@ -228,10 +231,11 @@ export default function GlobalSearch() {
                                     </div>
                                     <div className="grid grid-cols-1 gap-1">
                                         {results.todos.map(t => (
-                                            <button
+                                            <a
                                                 key={t.id}
-                                                onClick={() => handleSelect(t.project_id ? `/projekte/${t.project_id}?highlight_task_id=${t.id}` : `/aufgaben?task_id=${t.id}`)}
-                                                className="flex items-center gap-4 p-3 hover:bg-hover rounded-2xl group transition-all text-left"
+                                                href={t.project_id ? `/projekte/${t.project_id}?highlight_task_id=${t.id}` : `/aufgaben?task_id=${t.id}`}
+                                                onClick={(e) => spaLinkClick(e, () => handleSelect(t.project_id ? `/projekte/${t.project_id}?highlight_task_id=${t.id}` : `/aufgaben?task_id=${t.id}`))}
+                                                className="flex items-center gap-4 p-3 hover:bg-hover rounded-2xl group transition-all text-left cursor-pointer"
                                             >
                                                 <div className={`w-10 h-10 rounded-xl flex items-center justify-center border transition-all shadow-sm ${t.is_done ? 'bg-green-500/10 text-green-500 border-green-500/20' : 'bg-orange-500/10 text-orange-500 border-orange-500/20'}`}>
                                                     <CheckSquare size={20} />
@@ -243,7 +247,7 @@ export default function GlobalSearch() {
                                                     </div>
                                                 </div>
                                                 <ChevronRight size={16} className="text-text-muted/50 group-hover:text-accent opacity-0 group-hover:opacity-100 transition-all -translate-x-2 group-hover:translate-x-0" />
-                                            </button>
+                                            </a>
                                         ))}
                                     </div>
                                 </section>
@@ -257,10 +261,11 @@ export default function GlobalSearch() {
                                     </div>
                                     <div className="grid grid-cols-1 gap-1">
                                         {results.logs.map(l => (
-                                            <button
+                                            <a
                                                 key={l.id}
-                                                onClick={() => handleSelect(`/projekte/${l.project_id}`)}
-                                                className="flex flex-col gap-1 p-3 hover:bg-hover rounded-2xl group transition-all text-left"
+                                                href={`/projekte/${l.project_id}`}
+                                                onClick={(e) => spaLinkClick(e, () => handleSelect(`/projekte/${l.project_id}`))}
+                                                className="flex flex-col gap-1 p-3 hover:bg-hover rounded-2xl group transition-all text-left cursor-pointer"
                                             >
                                                 <div className="flex justify-between items-center">
                                                     <div className="font-bold text-text-primary group-hover:text-accent transition truncate">{l.title}</div>
@@ -268,7 +273,7 @@ export default function GlobalSearch() {
                                                 </div>
                                                 <div className="text-xs text-text-secondary line-clamp-2">{l.content}</div>
                                                 <div className="text-[10px] text-accent font-bold uppercase tracking-widest mt-1">PROJEKT • {l.projects?.title}</div>
-                                            </button>
+                                            </a>
                                         ))}
                                     </div>
                                 </section>
@@ -286,9 +291,10 @@ export default function GlobalSearch() {
                         <div className="py-8 scrollbar-none">
                             <div className="px-3 py-2 text-[10px] font-bold text-text-muted uppercase tracking-widest mb-2">Vorschläge</div>
                             <div className="grid grid-cols-1 gap-1">
-                                <button
-                                    onClick={() => handleSelect('/uebersicht?action=create')}
-                                    className="flex items-center gap-4 p-3 hover:bg-hover rounded-2xl group transition-all text-left"
+                                <a
+                                    href="/uebersicht?action=create"
+                                    onClick={(e) => spaLinkClick(e, () => handleSelect('/uebersicht?action=create'))}
+                                    className="flex items-center gap-4 p-3 hover:bg-hover rounded-2xl group transition-all text-left cursor-pointer"
                                 >
                                     <div className="w-10 h-10 rounded-xl bg-text-primary text-surface flex items-center justify-center shadow-default group-hover:scale-110 transition-transform">
                                         <Plus size={20} />
@@ -298,10 +304,11 @@ export default function GlobalSearch() {
                                         <div className="text-[10px] text-text-muted uppercase tracking-widest">Schnellaktion</div>
                                     </div>
                                     <ChevronRight size={16} className="text-text-muted/50 group-hover:text-accent" />
-                                </button>
-                                <button
-                                    onClick={() => handleSelect('/zeiterfassung')}
-                                    className="flex items-center gap-4 p-3 hover:bg-hover rounded-2xl group transition-all text-left"
+                                </a>
+                                <a
+                                    href="/zeiterfassung"
+                                    onClick={(e) => spaLinkClick(e, () => handleSelect('/zeiterfassung'))}
+                                    className="flex items-center gap-4 p-3 hover:bg-hover rounded-2xl group transition-all text-left cursor-pointer"
                                 >
                                     <div className="w-10 h-10 rounded-xl bg-accent text-accent-text flex items-center justify-center shadow-default group-hover:scale-110 transition-transform">
                                         <Clock size={20} />
@@ -311,10 +318,11 @@ export default function GlobalSearch() {
                                         <div className="text-[10px] text-text-muted uppercase tracking-widest">Stundeneintrag hinzufügen</div>
                                     </div>
                                     <ChevronRight size={16} className="text-text-muted/50 group-hover:text-accent" />
-                                </button>
-                                <button
-                                    onClick={() => handleSelect('/aufgaben')}
-                                    className="flex items-center gap-4 p-3 hover:bg-hover rounded-2xl group transition-all text-left"
+                                </a>
+                                <a
+                                    href="/aufgaben"
+                                    onClick={(e) => spaLinkClick(e, () => handleSelect('/aufgaben'))}
+                                    className="flex items-center gap-4 p-3 hover:bg-hover rounded-2xl group transition-all text-left cursor-pointer"
                                 >
                                     <div className="w-10 h-10 rounded-xl bg-orange-500 text-white flex items-center justify-center shadow-default group-hover:scale-110 transition-transform">
                                         <CheckSquare size={20} />
@@ -324,7 +332,7 @@ export default function GlobalSearch() {
                                         <div className="text-[10px] text-text-muted uppercase tracking-widest">To-Do Liste öffnen</div>
                                     </div>
                                     <ChevronRight size={16} className="text-text-muted/50 group-hover:text-accent" />
-                                </button>
+                                </a>
                             </div>
 
                             <div className="mt-8 flex items-center justify-center gap-6">

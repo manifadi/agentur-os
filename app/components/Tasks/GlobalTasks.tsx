@@ -12,6 +12,7 @@ import MultiSelectDropdown, { MultiSelectItem } from '../Dashboard/MultiSelectDr
 import ViewSwitcher from '../UI/ViewSwitcher';
 import UserAvatar from '../UI/UserAvatar';
 import ClientLogo from '../UI/ClientLogo';
+import { spaLinkClick } from '../../lib/navlink';
 import { toast } from 'sonner';
 
 interface GlobalTasksProps {
@@ -694,15 +695,16 @@ function TaskRow({
                     {isPersonal ? (
                         <span className="font-bold uppercase tracking-widest">Privat</span>
                     ) : (
-                        <button
-                            onClick={(e) => { e.stopPropagation(); if (task._project) onSelectProject(task._project); }}
-                            className="inline-flex items-center gap-1.5 hover:underline transition-colors"
+                        <a
+                            href={task._project ? `/projekte/${task._project.id}` : undefined}
+                            onClick={(e) => spaLinkClick(e, () => { if (task._project) onSelectProject(task._project); }, { stopPropagation: true })}
+                            className="inline-flex items-center gap-1.5 hover:underline transition-colors cursor-pointer"
                             style={{ color: 'var(--text-muted)' }}
                         >
                             <ClientLogo src={task._project?.clients?.logo_url} name={task._project?.clients?.name || 'NA'} size={14} rounded="rounded" />
 
                             <span className="font-medium truncate max-w-[160px]">{task._project?.title}</span>
-                        </button>
+                        </a>
                     )}
 
                     {task.deadline && (

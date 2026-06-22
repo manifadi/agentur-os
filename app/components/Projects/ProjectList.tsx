@@ -2,6 +2,7 @@ import React from 'react';
 import { ChevronRight, FolderOpen } from 'lucide-react';
 import { Project, Client, Todo } from '../../types';
 import { getStatusDot, getDeadlineColorClass } from '../../utils';
+import { spaLinkClick } from '../../lib/navlink';
 import ClientLogo from '../UI/ClientLogo';
 import UserAvatar from '../UI/UserAvatar';
 
@@ -44,7 +45,11 @@ export default function ProjectList({ projects, selectedClient, onSelectProject,
                                         {!selectedClient && (
                                             <ClientLogo src={project.clients?.logo_url} name={project.clients?.name} size={28} />
                                         )}
-                                        <span className="text-[14px] font-semibold text-text-primary leading-snug">{project.title}</span>
+                                        <a
+                                            href={`/projekte/${project.id}`}
+                                            onClick={(e) => spaLinkClick(e, () => onSelectProject(project), { stopPropagation: true })}
+                                            className="text-[14px] font-semibold text-text-primary leading-snug hover:text-accent transition-colors"
+                                        >{project.title}</a>
                                     </div>
 
                                     {showOpenTodos && project.openTodosPreview && project.openTodosPreview.length > 0 && (
