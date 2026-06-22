@@ -4,6 +4,7 @@ import { supabase } from '../../supabaseClient';
 import { Project, Employee, TimeEntry } from '../../types';
 import ConfirmModal from './ConfirmModal';
 import { toast } from 'sonner';
+import { celebrateTimeLogged } from '../../lib/celebrateTimeLogged';
 
 interface TimeEntryModalProps {
     isOpen: boolean;
@@ -154,6 +155,10 @@ export default function TimeEntryModal({ isOpen, onClose, currentUser, projects,
         }
 
         if (!result.error) {
+            // Nur beim Neu-Erfassen feiern, nicht beim Bearbeiten.
+            if (!entryToEdit) {
+                celebrateTimeLogged(Number(hours));
+            }
             onEntryCreated();
             onClose();
         } else {
