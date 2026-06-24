@@ -67,13 +67,13 @@ const WIDGET_FEATURE: Partial<Record<WidgetId, string>> = {
 // Klassennamen — dynamisch zusammengebaute wie `text-${color}-500` werden im
 // Prod-Build gepurged und fehlen dann). Map hält die Strings literal.
 const WIDGET_COLOR: Record<string, { icon: string; tile: string }> = {
-    blue:   { icon: 'text-blue-500',   tile: 'bg-blue-500/10' },
-    orange: { icon: 'text-orange-500', tile: 'bg-orange-500/10' },
-    green:  { icon: 'text-green-500',  tile: 'bg-green-500/10' },
-    purple: { icon: 'text-purple-500', tile: 'bg-purple-500/10' },
+    blue:   { icon: 'text-info',    tile: 'bg-info-subtle' },
+    orange: { icon: 'text-warning', tile: 'bg-warning-subtle' },
+    green:  { icon: 'text-success', tile: 'bg-success-subtle' },
+    purple: { icon: 'text-accent',  tile: 'bg-accent-subtle' },
 };
-const widgetIconColor = (c?: string) => WIDGET_COLOR[c || 'blue']?.icon || 'text-blue-500';
-const widgetTileColor = (c?: string) => WIDGET_COLOR[c || 'blue']?.tile || 'bg-blue-500/10';
+const widgetIconColor = (c?: string) => WIDGET_COLOR[c || 'blue']?.icon || 'text-info';
+const widgetTileColor = (c?: string) => WIDGET_COLOR[c || 'blue']?.tile || 'bg-info-subtle';
 
 // ─── Helpers ──────────────────────────────────────────────────────
 function getGreeting(): string {
@@ -446,7 +446,7 @@ export default function UserDashboard({ onSelectProject, onToggleTodo, onQuickAc
                                                 <div className="flex items-center gap-2 mt-1">
                                                     <span className="text-[10px] font-bold text-text-placeholder uppercase tracking-widest truncate">{t.project?.title}</span>
                                                     {t.deadline && (
-                                                        <span className={`flex items-center gap-1 text-[10px] font-medium shrink-0 ${isOverdue ? 'text-red-500' : 'text-text-muted'}`}>
+                                                        <span className={`flex items-center gap-1 text-[10px] font-medium shrink-0 ${isOverdue ? 'text-danger' : 'text-text-muted'}`}>
                                                             <Calendar size={10} />
                                                             {new Date(t.deadline).toLocaleDateString('de-DE', { day: '2-digit', month: '2-digit' })}
                                                         </span>
@@ -491,7 +491,7 @@ export default function UserDashboard({ onSelectProject, onToggleTodo, onQuickAc
                     <div className="h-full flex flex-col items-center justify-center text-center px-2">
                         {/* Status-Dot */}
                         <div className="flex items-center gap-2 mb-3">
-                            <span className={`w-2 h-2 rounded-full ${isIn ? 'bg-green-500 animate-pulse' : 'bg-text-placeholder'}`} />
+                            <span className={`w-2 h-2 rounded-full ${isIn ? 'bg-success animate-pulse' : 'bg-text-placeholder'}`} />
                             <span className="text-[10px] font-bold uppercase tracking-widest text-text-muted">
                                 {isIn ? 'Eingestempelt' : 'Ausgestempelt'}
                             </span>
@@ -512,8 +512,8 @@ export default function UserDashboard({ onSelectProject, onToggleTodo, onQuickAc
                             onClick={() => { isIn ? clockOut() : clockIn(); }}
                             className={`mt-5 flex items-center gap-2 px-6 py-3 rounded-2xl text-sm font-bold transition-all shadow-lg ${
                                 isIn
-                                    ? 'bg-red-500 text-white hover:brightness-110 shadow-red-500/20'
-                                    : 'bg-green-500 text-white hover:brightness-110 shadow-green-500/20'
+                                    ? 'bg-danger text-white hover:brightness-110 shadow-danger/20'
+                                    : 'bg-success text-white hover:brightness-110 shadow-success/20'
                             }`}
                         >
                             {isIn ? <Square size={15} fill="currentColor" /> : <Play size={15} fill="currentColor" />}
@@ -592,11 +592,11 @@ export default function UserDashboard({ onSelectProject, onToggleTodo, onQuickAc
                                             key={p.id}
                                             href={`/projekte/${p.id}`}
                                             onClick={(e) => spaLinkClick(e, () => onSelectProject(p))}
-                                            className="group/item w-full flex items-center gap-3 p-3 rounded-2xl bg-orange-500/10 border border-orange-500/20 hover:border-accent hover:bg-accent-subtle/30 hover:shadow-sm transition-all text-left cursor-pointer"
+                                            className="group/item w-full flex items-center gap-3 p-3 rounded-2xl bg-warning-subtle border border-warning-border hover:border-accent hover:bg-accent-subtle/30 hover:shadow-sm transition-all text-left cursor-pointer"
                                         >
                                             <div className={`w-2 h-2 rounded-full flex-shrink-0 ${getDeadlineColorClass(p.deadline!)}`} />
                                             <span className="text-sm font-bold text-text-primary truncate flex-1 group-hover/item:text-accent transition-colors">{p.title}</span>
-                                            <span className={`text-[10px] font-bold shrink-0 ${isOverdue ? 'text-red-500' : 'text-text-muted'}`}>{new Date(p.deadline!).toLocaleDateString('de-DE', { day: '2-digit', month: '2-digit' })}.</span>
+                                            <span className={`text-[10px] font-bold shrink-0 ${isOverdue ? 'text-danger' : 'text-text-muted'}`}>{new Date(p.deadline!).toLocaleDateString('de-DE', { day: '2-digit', month: '2-digit' })}.</span>
                                             <ArrowRight size={12} className="text-text-placeholder opacity-0 group-hover/item:opacity-100 group-hover/item:translate-x-0 -translate-x-1 transition-all flex-shrink-0" />
                                         </a>
                                     );
@@ -682,7 +682,7 @@ export default function UserDashboard({ onSelectProject, onToggleTodo, onQuickAc
                                     onClick={(e) => spaLinkClick(e, () => onSelectProject(p))}
                                     className="group relative flex items-center gap-4 p-4 bg-surface/50 backdrop-blur-sm border border-default hover:border-accent/40 hover:bg-accent-subtle/30 rounded-2xl transition-all w-full text-left shadow-sm hover:shadow-md"
                                 >
-                                    <div className="w-10 h-10 rounded-xl bg-surface border border-default flex items-center justify-center text-yellow-400 group-hover:scale-110 transition-transform">
+                                    <div className="w-10 h-10 rounded-xl bg-surface border border-default flex items-center justify-center text-warning group-hover:scale-110 transition-transform">
                                         <Star size={18} fill="currentColor" />
                                     </div>
                                     <div className="flex-1 min-w-0">
@@ -718,7 +718,7 @@ export default function UserDashboard({ onSelectProject, onToggleTodo, onQuickAc
                                         >
                                             <button
                                                 onClick={(e) => { e.stopPropagation(); handleToggleTodoWithDelay(t.id, isDoneEffective); }}
-                                                className={`mt-0.5 w-5 h-5 rounded-full border-2 flex items-center justify-center transition-all flex-shrink-0 ${isDoneEffective ? 'bg-green-500 border-green-500' : 'border-text-placeholder group-hover/item:border-green-500'}`}
+                                                className={`mt-0.5 w-5 h-5 rounded-full border-2 flex items-center justify-center transition-all flex-shrink-0 ${isDoneEffective ? 'bg-success border-success' : 'border-text-placeholder group-hover/item:border-success'}`}
                                                 title={isDoneEffective ? 'Als offen markieren' : 'Als erledigt markieren'}
                                             >
                                                 {isDoneEffective && <Check size={10} className="text-white" />}
@@ -729,7 +729,7 @@ export default function UserDashboard({ onSelectProject, onToggleTodo, onQuickAc
                                                 </div>
                                                 {t.deadline && (
                                                     <div className="flex items-center gap-2 mt-1">
-                                                        <span className={`flex items-center gap-1 text-[10px] font-medium ${isOverdue ? 'text-red-500' : 'text-text-muted'}`}>
+                                                        <span className={`flex items-center gap-1 text-[10px] font-medium ${isOverdue ? 'text-danger' : 'text-text-muted'}`}>
                                                             <Calendar size={10} />
                                                             {new Date(t.deadline).toLocaleDateString('de-DE', { day: '2-digit', month: '2-digit' })}
                                                         </span>
@@ -811,7 +811,7 @@ export default function UserDashboard({ onSelectProject, onToggleTodo, onQuickAc
                                     }}
                                     className="w-full text-left px-4 py-3 text-[10px] font-bold uppercase tracking-wider text-text-primary hover:bg-hover transition-colors flex items-center gap-3"
                                 >
-                                    <div className="w-8 h-8 rounded-lg bg-green-500/10 text-green-500 flex items-center justify-center">
+                                    <div className="w-8 h-8 rounded-lg bg-success-subtle text-success flex items-center justify-center">
                                         <Users size={14} strokeWidth={2.5} />
                                     </div>
                                     Kunde hinzufügen
@@ -930,7 +930,7 @@ export default function UserDashboard({ onSelectProject, onToggleTodo, onQuickAc
                                         <div className="absolute inset-0 border-2 border-accent/20 rounded-3xl pointer-events-none" />
                                         <button
                                             onClick={() => handleRemoveWidget(widget.id)}
-                                            className="absolute -top-2 -right-2 w-8 h-8 bg-red-500 text-white rounded-full flex items-center justify-center shadow-md hover:scale-110 transition-transform cursor-pointer z-50"
+                                            className="absolute -top-2 -right-2 w-8 h-8 bg-danger text-white rounded-full flex items-center justify-center shadow-md hover:scale-110 transition-transform cursor-pointer z-50"
                                         >
                                             <Minus size={16} strokeWidth={4} />
                                         </button>

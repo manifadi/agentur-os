@@ -360,8 +360,8 @@ export default function ResourcePlanner({ employees: propsEmployees, projects, c
             {deleteConfirm.open && (
                 <div className="fixed inset-0 z-[100] flex items-center justify-center bg-black/40 backdrop-blur-sm animate-in fade-in duration-200">
                     <div className="bg-surface rounded-2xl shadow-2xl border border-default p-8 w-full max-w-sm m-4 transform animate-in zoom-in-95 duration-200">
-                        <div className="w-14 h-14 bg-red-500/10 rounded-full flex items-center justify-center mb-6 mx-auto">
-                            <Trash2 size={28} className="text-red-500" />
+                        <div className="w-14 h-14 bg-danger-subtle rounded-full flex items-center justify-center mb-6 mx-auto">
+                            <Trash2 size={28} className="text-danger" />
                         </div>
                         <h3 className="text-xl font-bold text-center text-text-primary mb-2">Eintrag löschen?</h3>
                         <p className="text-text-secondary text-center text-sm mb-8 leading-relaxed">Dieser Vorgang kann nicht rückgängig gemacht werden. Möchtest du diesen Ressourceneintrag wirklich entfernen?</p>
@@ -374,7 +374,7 @@ export default function ResourcePlanner({ employees: propsEmployees, projects, c
                             </button>
                             <button
                                 onClick={handleDeleteAllocation}
-                                className="px-5 py-3 text-sm font-bold text-surface bg-red-500 hover:opacity-90 rounded-xl transition-all shadow-lg shadow-red-500/20"
+                                className="px-5 py-3 text-sm font-bold text-surface bg-danger hover:opacity-90 rounded-xl transition-all shadow-lg shadow-danger/20"
                             >
                                 Ja, löschen
                             </button>

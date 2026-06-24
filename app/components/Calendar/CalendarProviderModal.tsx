@@ -1,6 +1,7 @@
 'use client';
 import React, { useState } from 'react';
 import { X, Link, Chrome, Monitor, Apple, Building2, Eye, EyeOff, AlertTriangle, Loader, Shield, Info, Check, Lock } from 'lucide-react';
+import Checkbox from '../UI/Checkbox';
 import { Employee, CalendarProviderType } from '../../types';
 import { supabase } from '../../supabaseClient';
 import { authFetch, currentAccessToken } from '../../utils/authFetch';
@@ -306,10 +307,7 @@ export default function CalendarProviderModal({ currentUser, organizationId, onC
                                                     border: `1px solid ${selected ? 'var(--accent)' : 'var(--border-default)'}`,
                                                 }}
                                             >
-                                                <div className="w-4 h-4 rounded flex items-center justify-center flex-shrink-0"
-                                                    style={{ background: selected ? 'var(--accent)' : 'transparent', border: `1.5px solid ${selected ? 'var(--accent)' : 'var(--border-strong)'}` }}>
-                                                    {selected && <Check size={10} style={{ color: 'var(--accent-text)' }} />}
-                                                </div>
+                                                <Checkbox checked={selected} />
                                                 <div className="w-3 h-3 rounded-full flex-shrink-0" style={{ background: c.color || color }} />
                                                 <div className="flex-1 min-w-0">
                                                     <div className="text-xs font-bold truncate" style={{ color: 'var(--text-primary)' }}>{c.displayName}</div>

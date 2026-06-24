@@ -1,7 +1,7 @@
 import React from 'react';
 import { ChevronRight, FolderOpen } from 'lucide-react';
 import { Project, Client, Todo } from '../../types';
-import { getStatusDot, getDeadlineColorClass } from '../../utils';
+import { getStatusStyle, getDeadlineColorClass } from '../../utils';
 import { spaLinkClick } from '../../lib/navlink';
 import ClientLogo from '../UI/ClientLogo';
 import UserAvatar from '../UI/UserAvatar';
@@ -94,8 +94,7 @@ export default function ProjectList({ projects, selectedClient, onSelectProject,
                                 </td>
 
                                 <td className="py-4 px-5 align-top">
-                                    <span className="inline-flex items-center gap-2 text-[13px] font-medium text-text-secondary">
-                                        <span className={`w-2 h-2 rounded-full shrink-0 ${getStatusDot(project.status)}`} />
+                                    <span className={`inline-flex items-center text-[11px] font-bold px-2.5 py-1 rounded-full border ${getStatusStyle(project.status)}`}>
                                         {project.status}
                                     </span>
                                 </td>

@@ -507,22 +507,22 @@ function TodayView({ buckets, ...rowProps }: { buckets: { overdue: UnifiedTask[]
     return (
         <div className="space-y-5">
             {buckets.overdue.length > 0 && (
-                <BucketSection title="Überfällig" icon={<Flame size={14} />} color="#EF4444" count={buckets.overdue.length}>
+                <BucketSection title="Überfällig" icon={<Flame size={14} />} color="var(--color-danger)" count={buckets.overdue.length}>
                     {buckets.overdue.map(t => <TaskRow key={t.id} task={t} highlight="overdue" {...rowProps} />)}
                 </BucketSection>
             )}
             {buckets.today.length > 0 && (
-                <BucketSection title="Heute" icon={<Star size={14} />} color="#F59E0B" count={buckets.today.length}>
+                <BucketSection title="Heute" icon={<Star size={14} />} color="var(--color-warning)" count={buckets.today.length}>
                     {buckets.today.map(t => <TaskRow key={t.id} task={t} {...rowProps} />)}
                 </BucketSection>
             )}
             {buckets.thisWeek.length > 0 && (
-                <BucketSection title="Diese Woche" icon={<Calendar size={14} />} color="#3B82F6" count={buckets.thisWeek.length}>
+                <BucketSection title="Diese Woche" icon={<Calendar size={14} />} color="var(--color-info)" count={buckets.thisWeek.length}>
                     {buckets.thisWeek.map(t => <TaskRow key={t.id} task={t} {...rowProps} />)}
                 </BucketSection>
             )}
             {buckets.later.length > 0 && (
-                <BucketSection title="Später / kein Datum" icon={<Inbox size={14} />} color="#6B7280" count={buckets.later.length}>
+                <BucketSection title="Später / kein Datum" icon={<Inbox size={14} />} color="var(--text-muted)" count={buckets.later.length}>
                     {buckets.later.map(t => <TaskRow key={t.id} task={t} {...rowProps} />)}
                 </BucketSection>
             )}

@@ -161,7 +161,7 @@ function EmployeeCard({ row, projects, allClients, absenceMap, weekStart, onTogg
                         )}
                     </div>
                 </div>
-                <div className={`text-xs font-bold tabular-nums shrink-0 ml-2 ${empOver ? 'text-red-500' : 'text-text-secondary'}`} title={empOver ? 'Mehr Stunden eingetragen als Soll-Kapazität' : undefined}>
+                <div className={`text-xs font-bold tabular-nums shrink-0 ml-2 ${empOver ? 'text-danger' : 'text-text-secondary'}`} title={empOver ? 'Mehr Stunden eingetragen als Soll-Kapazität' : undefined}>
                     ∑ {weekTotal}h
                 </div>
             </div>
@@ -221,7 +221,7 @@ function EmployeeCard({ row, projects, allClients, absenceMap, weekStart, onTogg
                                         </button>
                                     ) : (
                                         <span className="inline-flex items-center gap-1">
-                                            <span className={`text-[9px] font-bold tabular-nums ${over ? 'text-red-500' : total > 0 ? 'text-text-secondary' : 'text-text-placeholder'}`}>
+                                            <span className={`text-[9px] font-bold tabular-nums ${over ? 'text-danger' : total > 0 ? 'text-text-secondary' : 'text-text-placeholder'}`}>
                                                 {total > 0 ? `${total}h` : '—'}
                                             </span>
                                             {/* Hover-Toggle: Homeoffice setzen */}
@@ -274,7 +274,7 @@ function EmployeeCard({ row, projects, allClients, absenceMap, weekStart, onTogg
                                     <div className="h-0.5 mt-0.5 rounded-full" style={{ background: absenceColor!.border }} />
                                 )}
                                 {over && !blocksCapacity && (
-                                    <div className="text-[8px] text-red-500 font-bold mt-0.5">+{(total - cap).toFixed(1)}h</div>
+                                    <div className="text-[8px] text-danger font-bold mt-0.5">+{(total - cap).toFixed(1)}h</div>
                                 )}
                             </div>
                         );
@@ -413,7 +413,7 @@ function AllocationRow({ alloc, color, isLast, onUpdate, onDelete }: {
                     </select>
                     <button
                         onClick={() => onDelete(alloc.id)}
-                        className="text-text-muted hover:text-red-500 transition-colors opacity-0 group-hover/row:opacity-100 p-0.5 ml-0.5"
+                        className="text-text-muted hover:text-danger transition-colors opacity-0 group-hover/row:opacity-100 p-0.5 ml-0.5"
                     >
                         <Trash2 size={11} />
                     </button>

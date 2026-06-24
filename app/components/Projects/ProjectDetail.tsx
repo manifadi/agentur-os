@@ -687,11 +687,10 @@ id, project_id, employee_id, position_id, agency_position_id, date, hours, descr
                     <div className="relative" ref={statusDropdownRef}>
                         <button
                             onClick={() => setIsStatusDropdownOpen(!isStatusDropdownOpen)}
-                            className="inline-flex items-center gap-2 px-3 py-1.5 rounded-xl text-[13px] font-semibold bg-subtle border border-border-default hover:bg-hover transition-all duration-150 text-text-primary"
+                            className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full text-[12px] font-bold border transition-all duration-150 hover:brightness-95 ${getStatusStyle(project.status)}`}
                         >
-                            <span className={`w-2 h-2 rounded-full shrink-0 ${getStatusDot(project.status)}`} />
                             {project.status}
-                            <ChevronDown size={12} className="text-text-muted ml-0.5" />
+                            <ChevronDown size={12} className="ml-0.5 opacity-70" />
                         </button>
                         {isStatusDropdownOpen && (
                             <div className="absolute top-full left-0 mt-1.5 w-56 bg-surface rounded-xl shadow-lg border border-border-subtle py-1.5 z-50 animate-in fade-in slide-in-from-top-1 duration-150">

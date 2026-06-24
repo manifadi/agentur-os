@@ -11,14 +11,14 @@ import { ALLOCATION_STATUS_OPTIONS, STATUS_CONFIG, getStatusConfig, dayCapacity 
 // als der Mitarbeiter an dem Tag laut Wochenplan arbeitet.
 function capacityTextColor(h: number, cap: number) {
     if (h === 0) return 'text-text-placeholder';
-    if (h > cap) return 'text-red-500 dark:text-red-400 font-bold';
-    return 'text-emerald-600 dark:text-emerald-400 font-bold';
+    if (h > cap) return 'text-danger font-bold';
+    return 'text-success font-bold';
 }
 
 function capacityBarColor(h: number, cap: number) {
     if (h === 0)  return 'bg-default/30';
-    if (h > cap)  return 'bg-red-500';
-    return 'bg-emerald-500';
+    if (h > cap)  return 'bg-danger';
+    return 'bg-success';
 }
 
 // ─── Employee avatar ────────────────────────────────────────────────────────────
@@ -311,7 +311,7 @@ export default function ResourceGrid({ rows, projects, absences = [], weekStart,
                                                     );
                                                 })}
                                                 <div className="ml-1 px-2.5 py-1 bg-surface rounded-lg border border-default shadow-sm" title={empOver ? 'Mehr Stunden eingetragen als Soll-Kapazität' : undefined}>
-                                                    <span className={`text-[11px] font-bold ${empTotal === 0 ? 'text-text-placeholder' : empOver ? 'text-red-500 dark:text-red-400' : 'text-emerald-600 dark:text-emerald-400'}`}>
+                                                    <span className={`text-[11px] font-bold ${empTotal === 0 ? 'text-text-placeholder' : empOver ? 'text-danger' : 'text-success'}`}>
                                                         {empTotal > 0 ? `${empTotal}h` : '—'}
                                                     </span>
                                                 </div>
@@ -421,7 +421,7 @@ export default function ResourceGrid({ rows, projects, absences = [], weekStart,
                                             <td className="text-center w-8">
                                                 <button
                                                     onClick={() => onDeleteAllocation(alloc.id)}
-                                                    className="p-1 text-text-muted hover:text-red-500 transition-colors opacity-0 group-hover:opacity-100"
+                                                    className="p-1 text-text-muted hover:text-danger transition-colors opacity-0 group-hover:opacity-100"
                                                 >
                                                     <Trash2 size={12} />
                                                 </button>
@@ -453,7 +453,7 @@ export default function ResourceGrid({ rows, projects, absences = [], weekStart,
                                 <td key={i} className="text-center py-3 border-l border-surface/15 text-sm tabular-nums"
                                     title={over ? `Über Team-Soll (${globalCaps[i]}h)` : undefined}>
                                     {v > 0
-                                        ? <span className={over ? 'text-red-400 font-black' : ''}>{v}</span>
+                                        ? <span className={over ? 'text-danger font-black' : ''}>{v}</span>
                                         : <span className="opacity-30">—</span>}
                                 </td>
                             );
@@ -461,7 +461,7 @@ export default function ResourceGrid({ rows, projects, absences = [], weekStart,
                         <td className="text-center py-3 border-l border-surface/15 text-sm tabular-nums font-black"
                             title={(globalAnyOver || globalTotal > globalWeekCap) ? `Über Team-Soll (${globalWeekCap}h)` : undefined}>
                             {globalTotal > 0
-                                ? <span className={(globalAnyOver || globalTotal > globalWeekCap) ? 'text-red-400' : ''}>{globalTotal}</span>
+                                ? <span className={(globalAnyOver || globalTotal > globalWeekCap) ? 'text-danger' : ''}>{globalTotal}</span>
                                 : <span className="opacity-30">—</span>}
                         </td>
                         <td colSpan={2} className="border-l border-surface/15"></td>

@@ -1,7 +1,8 @@
 'use client';
 
 import React, { useEffect, useRef, useState } from 'react';
-import { Check, ChevronDown, Search, X } from 'lucide-react';
+import { ChevronDown, Search, X } from 'lucide-react';
+import Checkbox from '../UI/Checkbox';
 
 export interface MultiSelectItem {
     id: string;
@@ -142,15 +143,7 @@ export default function MultiSelectDropdown({
                                     onMouseEnter={e => { if (!checked) e.currentTarget.style.background = 'var(--bg-hover)'; }}
                                     onMouseLeave={e => { if (!checked) e.currentTarget.style.background = 'transparent'; }}
                                 >
-                                    <div
-                                        className="w-4 h-4 rounded flex items-center justify-center flex-shrink-0"
-                                        style={{
-                                            background: checked ? 'var(--accent)' : 'transparent',
-                                            border: `1.5px solid ${checked ? 'var(--accent)' : 'var(--border-strong)'}`,
-                                        }}
-                                    >
-                                        {checked && <Check size={10} style={{ color: 'var(--accent-text)' }} strokeWidth={3} />}
-                                    </div>
+                                    <Checkbox checked={checked} />
                                     {item.leading && <span className="flex-shrink-0">{item.leading}</span>}
                                     <span className="flex-1 truncate font-medium">{item.label}</span>
                                     {item.sublabel && <span className="text-[10px] flex-shrink-0" style={{ color: 'var(--text-muted)' }}>{item.sublabel}</span>}
