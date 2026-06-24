@@ -3,6 +3,8 @@
 Apple-minimalistischer Design-/Produkt-Audit, Seite für Seite. Befunde sind **Vorschläge** (keine Umsetzung). Erst auf ausdrückliche Anweisung wird Code geändert — z.B. „implementiere alle Quick Wins aus DESIGN_AUDIT.md".
 
 > Hinweis: Audit derzeit **code-basiert** (Layout, Struktur, Tokens, States). Live-Screenshots der laufenden App wurden noch nicht erstellt — bei Bedarf separat nachholen.
+>
+> **Neuer CI-Sweep 2026-06-24** (ganz unten): Inspiration-getriebene Vereinheitlichung über alle Screens — Status-Pills, Auswahl-Checkboxen, Farben-Tokens, Karten/Typografie. → Abschnitt „Sweep 2026-06-24".
 
 ## Fortschritt
 
@@ -264,3 +266,87 @@ Das Produkt ist **bereits clean und Apple-nah**; die größten Gewinne liegen in
 - **Leerzustände** sind durchweg gut — bei sehr leeren Seiten (Zeiterfassung/Abwesenheiten neu) dezente Orientierung/Onboarding ergänzen.
 
 **Audit vollständig (Bereiche #1–#13).**
+
+---
+
+# Sweep 2026-06-24 — CI-Vereinheitlichung (Inspiration-getrieben)
+
+> Referenz: `inspiration-ui/` (weiche Pastell-Status-Pills, einheitliche quadratische Auswahl-Checkboxen, ruhige weiße Karten auf neutralem BG, **ein** Akzent). Der 2026-06-12-Audit deckte **Struktur/IA** ab (großteils umgesetzt). Dieser Sweep ist rein **visuelle Konsistenz** über alle Screens — die vier Dimensionen, die „uneinheitliches Design" verursachen. Code-basiert via 4 parallele Audit-Agenten.
+
+**Bereits in diesem Lauf erledigt:** Projekte-/Sammelrechnungs-Liste im Kunden-Detail — Status-Punkt entfernt, Status als Pastell-Pill rechts (`getStatusStyle`), einheitliche Checkbox links. (`app/clients/[id]/page.tsx`) — adressiert je 1 P1 aus A & B unten **nur für diese eine Liste**; der Rest der App folgt unten.
+
+## A. Status-Darstellung → überall die Pastell-Pill
+
+Es existieren **vier** Status-Farbsysteme für denselben Projektstatus: `getStatusStyle` (Pastell-Pill, = Ziel-CI), `getStatusDot` (gesättigter Punkt), ResourcePlanner-`STATUS_CONFIG`, und Rechnungs-Ad-hoc-Pills. Punkt und Pill konkurrieren teils in derselben Zeile.
+
+- **[P1] Projektliste & Projekt-Detail nutzen Status-PUNKT statt Pastell-Pill** — die höchstfrequenten Flächen prägen damit den „Punkt"-Stil. → auf `getStatusStyle`-Pill umstellen. · `app/components/Projects/ProjectList.tsx:98-99`, `app/components/Projects/ProjectDetail.tsx:692-693`
+- **[P1] Kunden-Detail „Anstehende Deadlines" zeigt Punkt, die Projektliste direkt darunter Pill** — gleicher Status, zwei Darstellungen auf einem Screen. → Punkt durch Pill ersetzen. · `app/clients/[id]/page.tsx:1054` (Punkt) vs. `:1162` (Pill)
+- **[P2] Zwei parallele Farbpaletten für dieselben Status** (`getStatusStyle` Pastell `-100` vs. `getStatusDot` `-500`) — selbst „korrekt" stimmen die Farbtöne nicht überein (Bearbeitung = green-Pill vs. emerald-Punkt). → `getStatusDot` zurückbauen oder aus der Pill-Palette ableiten. · `app/utils/index.ts:1-12` vs. `:39-50`
+- **[P2] ResourcePlanner hat eine 4. Status-Palette** (`STATUS_CONFIG`) statt `getStatusStyle`. → vereinheitlichen. · `app/components/ResourcePlanner/shared.ts:20-25`, render `ResourceCards.tsx:408`
+- **[P2] Rechnungs-Status (Entwurf/Final) als Ad-hoc-Pill** `bg-amber-500/10` etc. + zusätzliche farbige Icon-Kachel — off-system. → über gemeinsame Badge-Variante. · `app/components/Projects/ProjectInvoiceTab.tsx:730,736-738`
+- **[P3] Roh-Status in Suche & Projekt-anlegen-Modal** (mono-Text / grauer Chip ohne Farbe). → kleine Pastell-Pill. · `app/components/GlobalSearch.tsx:217`, `app/components/Modals/CreateProjectModal.tsx:136`
+- _Bereits vorbildlich (Ziel-Muster):_ Abwesenheiten + Super-Admin nutzen `.badge badge-*` mit Label-Map.
+
+## B. Auswahl/Checkboxen → ein gemeinsames `<Checkbox>`
+
+Vier visuelle Umsetzungen desselben „auswählen"-Konzepts. Referenz-korrekt: `MultiSelectDropdown` + `CalendarSidebar` (16px Quadrat, `--accent`-Füllung, `--accent-text`-Haken, Zeile `--accent-subtle`).
+
+- **[P1] Kein geteiltes `Checkbox` — 3 Inline-Kopien (16/16/18px) + 2 native Inputs** → `app/components/UI/Checkbox.tsx` extrahieren (16px, `rounded-md`, `bg-accent`/`text-accent-text`) und überall einsetzen. Einzelfix mit größter Wirkung. · `MultiSelectDropdown.tsx:145-153`, `CalendarProviderModal.tsx:309-312`, `clients/[id]/page.tsx:1140-1142`
+- **[P1] Sammelrechnungs-Checkbox nutzt `text-white` + 18px statt `--accent-text` + 16px** — bricht auf hellen/eigenen Akzent-Themes. · `app/clients/[id]/page.tsx:1140`
+- **[P1] Zeilen-Highlight inkonsistent** — Sammelrechnung `bg-accent-subtle/40`, andere voll `--accent-subtle`. → auf volles `accent-subtle` vereinheitlichen. · `app/clients/[id]/page.tsx:1177`
+- **[P2] CalculationImportModal nutzt `CheckSquare`/`Square`-Icons** statt Box-mit-Haken. → auf geteiltes Checkbox migrieren. · `CalculationImportModal.tsx:208-234`
+- **[P2] Native `<input type=checkbox>`** in Invite-/Agentur-Modals. → geteiltes Checkbox. · `app/admin/agencies/new/page.tsx:256`, `InviteEmployeeModal.tsx:179`
+- **[P3] „N ausgewählt"-Affordanz uneinહeitlich** (runde Akzent-Pille vs. Text). → eine Konvention für Bulk-Footer. · `CalculationImportModal.tsx:264` vs. `clients/[id]/page.tsx:1199`
+
+## C. Hardcoded-Farben → semantische Tokens
+
+Der 2026-06-12-Pass fixte die Hotspots; übrig (v. a. in zuletzt ergänztem Code):
+
+- **[P1] UserDashboard** — `WIDGET_COLOR`-Map (`text-blue/orange/green/purple-500`), Overdue `text-red-500`, Check-in-Punkt/Toggle `bg-green-500`/`bg-red-500`. → `text-info/warning/success/danger` + `-subtle`. · `UserDashboard.tsx:70-76,449,494,515-516,599,721`
+- **[P1] GlobalTasks** — Hex-Props `#EF4444/#F59E0B/#3B82F6/#6B7280` an BucketSection. → `var(--color-danger/warning/info)` / `--text-muted`. · `GlobalTasks.tsx:510-525`
+- **[P1] ResourcePlanner (Grid+Cards)** — Über-/Unterkapazität `text-red-500`/`text-emerald-600` + `dark:`-Varianten. → `text-danger`/`text-success` (Token ist dark-aware, `dark:` entfällt). · `ResourceGrid.tsx:14-21,314,456`, `ResourceCards.tsx:164,224,277`
+- **[P1] ProjectInvoiceTab** — abgerechnet `text-green-500`, Fortschrittsbalken `bg-green-500`, Entwurf/Bezahlt-Pills `*-500/10`. → success/warning-Tokens. · `ProjectInvoiceTab.tsx:321,326,730,736`
+- **[P2] Diverse Delete-Hover `hover:text-red-500`** → `hover:text-danger`. · `ProjectInvoiceTab.tsx:778`, `ProjectContractTab.tsx:378`, `ResourceGrid.tsx:424`, `ResourceCards.tsx:416`
+- **[P2] Favoriten-Stern `text-yellow-400`** → `text-warning` (oder bewusst als Favorit-Semantik definieren). · `UserDashboard.tsx:685`
+- _Legitim (keine Verstöße):_ PDF-`@react-pdf`-Hex, Modal-Scrims `bg-black/40-60`, Bild-Overlays `text-white`, Avatar-Identitätsfarben.
+
+## D. Karten & Typografie → DS-Klassen konsequent
+
+**33×** `.card` vs. **117×** ad-hoc `bg-surface…rounded…border…shadow`; **58×** inline UPPERCASE-Header statt `.ds-caption`.
+
+- **[P1] Kunden-Detail mischt `.card` und 16 ad-hoc Karten** auf einem Screen (Radius/Padding/Header driften). → ad-hoc divs durch `.card`/`.card-body` ersetzen. · `app/clients/[id]/page.tsx:919,931,997,1037,…` (vs. `.card` `:838,1509`)
+- **[P1] Karten-Padding uneinheitlich** (`p-8/p-6/p-5/p-2` für denselben Kartentyp). → `.card-body` (`p-5`). · `clients/[id]/page.tsx:997,919,1227,970`
+- **[P1] 9 inline `<h3 … uppercase tracking-wider>` Sektions-Header** = exakt `.ds-caption`-Intent, handgetunt. → `.ds-caption`. · `clients/[id]/page.tsx:999,1038,1069,…`
+- **[P1] Roh `text-2xl/3xl font-black` KPI-Zahlen statt `.ds-display`** — gleiche KPIs in verschiedenen Größen/Gewichten. · `clients/[id]/page.tsx:887,925,…`, `ProjectInvoiceTab.tsx:314,321`, `UserDashboard.tsx:970`
+- **[P1] UPPERCASE-Mikrolabel-Buttons vs. Satzschrift `.btn-*`** — uneinheitliche Button-Stimme. → `.btn-secondary/.btn-ghost`. · `UserDashboard.tsx:781,775`, `clients/[id]/page.tsx:978`
+- **[P2] UserDashboard nutzt 0 DS-Klassen** und mischt `rounded-3xl/2xl/xl`. → `.card` + ein Radius. · `UserDashboard.tsx:854,968,794`
+- **[P2] Modal-Shell doppelt** (Vollbild-Vorschau verbatim kopiert). → geteilte Modal-Variante. · `clients/[id]/page.tsx:1630`, `ProjectInvoiceTab.tsx:805`
+- **[P3] DS hat `.section-header` UND `.ds-caption`** (fast identisch) → eine kanonische Mikrolabel-Klasse festlegen/dokumentieren. · `globals.css:565-571,682-688`
+
+## Empfohlene Reihenfolge (dieser Sweep)
+
+**⚡ Quick Wins (klein, große Konsistenz-Wirkung):**
+1. ✅ **[ERLEDIGT 2026-06-24]** `<Checkbox>`-Komponente (`app/components/UI/Checkbox.tsx`) extrahiert + 3 Inline-Kopien (MultiSelectDropdown, CalendarProviderModal, Sammelrechnung) ersetzt; Zeilen-Highlight `/40`→voll. (B-P1)
+2. ✅ **[ERLEDIGT 2026-06-24]** `getStatusDot` → Pastell-Pill in Projektliste, Projekt-Detail (Status-Trigger jetzt farbige Pill), Kunden-Deadlines; Dot-Import bereinigt. (A-P1)
+3. ✅ **[ERLEDIGT 2026-06-24]** Semantik-Farben als Tailwind-Utilities (`success/warning/danger/info` + `-subtle/-text/-border` in `tailwind.config.ts`); Hardcoded-Farben → Tokens in UserDashboard, GlobalTasks, ResourcePlanner (Grid+Cards+Planner), ProjectInvoiceTab, ProjectContractTab, Kunden-Detail. Avatar-Identitätspaletten + PDF-Hex bewusst belassen. (C-P1) — verifiziert tsc + `next build`.
+
+> Offen bleiben die 🏗️ Umbauten unten (A-P2/B-P2/C-P2/D).
+
+**🏗️ Größere Umbauten:**
+4. 🟡 **[TEILWEISE 2026-06-24]** Kunden-Detail-Konsistenz (D): Karten-Padding app-weit auf `p-6` vereinheitlicht (vorher p-8/6/5/2), 9 Sektion-Header → `.ds-caption`, KPI-Zahlen → `.ds-display`. **Offen:** ad-hoc Karten-Divs → echte `.card`/`.card-body`-Struktur + geteilte Modal-Shell-Variante (Vollbild-Vorschau doppelt).
+5. ✅ **[ERLEDIGT 2026-06-24]** ResourcePlanner-`STATUS_CONFIG` (4. Status-Palette) auf semantische Tokens (`bg-danger-subtle text-danger-text` etc., `border-l-danger/success/warning/info/strong`) — theme-/dark-aware; eigenes Allocation-Vokabular bleibt (≠ Projektstatus). Rechnungs-Pills bereits in QW#3 tokenisiert. (A-P2)
+6. **UserDashboard auf DS-Karten/-Typo** migrieren (D-P2) — primärer Screen, aktuell eigene Sprache (`rounded-3xl`, keine `.card`/`.ds-*`). **Offen.**
+
+**Sweep vollständig.**
+
+---
+
+# Design-System-Feintuning — Apple HIG (2026-06-24)
+
+Grundlage: Apple [Design Tips](https://developer.apple.com/design/tips/) + HIG-Typografie. Das System war bereits nah an Apple (dezente Schatten, `antialiased`, sinnvolle Skala). Gezielte, regressionsarme Anpassungen in `app/globals.css` + `tailwind.config.ts`:
+
+- **Typo-Gewichte → Apple:** `.ds-title` 700 → **600** (Apple Headline = Semibold), `.ds-display` 900 → **800** (Vela Sans lädt nur 200–800; 900 war ungültig → renderte ohnehin als 800). Tracking `.ds-title` leicht verfeinert (-0.014em).
+- **Sichtbarer Tastatur-Fokus:** `:focus-visible`-Outline (Akzent) auf allen `.btn-*` + `.add-trigger` — Apple/Barrierefreiheit, nur bei Tastatur (nicht bei Maus-Klick).
+- **Hit-Target-Helfer `.tap-target`** (min 44×44, Apple-Tipp „Steuerelemente ≥ 44pt") für icon-only Buttons. Bewusst **nicht** global auf `.btn-*` erzwungen — würde die absichtlich kleinen `!py-1.5`-Varianten brechen; opt-in.
+- **Kontrast Dark Mode:** `--text-muted` #71717A → **#8E8E96**, `--text-placeholder` #52525B → **#6B6B73** (lagen unter WCAG AA; Apple „ample contrast"). Hell war bereits ok.
+- **Bewusst NICHT geändert:** Marken-Schrift (Vela Sans bleibt, kein SF-Swap), globale Control-Höhen/Body-Größe (Regressionsrisiko in dichtem B2B-UI). Mindesttextgröße 11px ist im DS via `.ds-caption` erfüllt; vereinzelte `text-[10px]/[9px]/[8px]` in Feature-Dateien sind ein separater Usage-Sweep.
