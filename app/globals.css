@@ -160,8 +160,10 @@ html.dark {
 
   --text-primary: #FAFAFA;
   --text-secondary: #D4D4D8;
-  --text-muted: #71717A;
-  --text-placeholder: #52525B;
+  /* Kontrast angehoben (Apple „ample contrast"): vorher #71717A / #52525B lagen
+     im Dark Mode unter WCAG AA. */
+  --text-muted: #8E8E96;
+  --text-placeholder: #6B6B73;
 
   --border-default: #2D2D35;
   --border-strong: #3F3F46;
@@ -452,6 +454,26 @@ body {
     border-color: var(--color-danger);
   }
 
+  /* Sichtbarer Tastatur-Fokus für alle Buttons (Apple/Barrierefreiheit:
+     interaktive Elemente sollen ihren Fokus klar zeigen). Nur :focus-visible,
+     damit Maus-Klicks keinen Ring zeigen. */
+  .btn-primary:focus-visible,
+  .btn-secondary:focus-visible,
+  .btn-ghost:focus-visible,
+  .btn-danger:focus-visible,
+  .add-trigger:focus-visible {
+    outline: 2px solid var(--accent);
+    outline-offset: 2px;
+  }
+
+  /* Hit-Target-Helfer (Apple-Tipp: Steuerelemente ≥ 44×44 pt für sichere
+     Bedienung). Für icon-only Buttons, deren sichtbare Fläche kleiner ist. */
+  .tap-target {
+    @apply inline-flex items-center justify-center;
+    min-width: 44px;
+    min-height: 44px;
+  }
+
   /* ── Add Trigger — inline "add" at bottom of lists ───────── */
   .add-trigger {
     @apply flex items-center gap-2.5 w-full
@@ -653,17 +675,20 @@ body {
 
   /* ── Typography Scale ─────────────────────────────────────── */
   /* Use these classes for consistent type hierarchy across all pages */
+  /* Apple HIG: große Titel mit engerem Tracking, Headlines = Semibold (600),
+     Fließtext Regular. Vela Sans lädt 200–800 (kein 900). Mindestgröße im
+     System ist 11px (.ds-caption) — Apple-Tipp „Text ≥ 11pt". */
   .ds-display {
     font-size: 26px;
-    font-weight: 900;
+    font-weight: 800;
     letter-spacing: -0.025em;
     line-height: 1.15;
     color: var(--text-primary);
   }
   .ds-title {
     font-size: 17px;
-    font-weight: 700;
-    letter-spacing: -0.01em;
+    font-weight: 600;
+    letter-spacing: -0.014em;
     line-height: 1.3;
     color: var(--text-primary);
   }

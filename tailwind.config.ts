@@ -43,6 +43,32 @@ const config: Config = {
           subtle: 'var(--accent-subtle)',
           'subtle-hover': 'var(--accent-subtle-hover)',
         },
+        // Semantische Status-Farben als Utilities (theme-/dark-aware via CSS-Vars).
+        // Ermöglicht text-success / bg-warning-subtle / text-danger-text / border-info-border …
+        success: {
+          DEFAULT: 'var(--color-success)',
+          subtle: 'var(--color-success-subtle)',
+          text: 'var(--color-success-text)',
+          border: 'var(--color-success-border)',
+        },
+        warning: {
+          DEFAULT: 'var(--color-warning)',
+          subtle: 'var(--color-warning-subtle)',
+          text: 'var(--color-warning-text)',
+          border: 'var(--color-warning-border)',
+        },
+        danger: {
+          DEFAULT: 'var(--color-danger)',
+          subtle: 'var(--color-danger-subtle)',
+          text: 'var(--color-danger-text)',
+          border: 'var(--color-danger-border)',
+        },
+        info: {
+          DEFAULT: 'var(--color-info)',
+          subtle: 'var(--color-info-subtle)',
+          text: 'var(--color-info-text)',
+          border: 'var(--color-info-border)',
+        },
       },
       // Default-Border-Farbe auf Theme-Token statt Tailwinds currentColor —
       // verhindert weiße Borders im Dark Mode bei bloßem `border`/`border-t` etc.
