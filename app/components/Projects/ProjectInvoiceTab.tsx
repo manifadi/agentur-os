@@ -7,7 +7,9 @@ import { PDFDownloadLink, PDFViewer } from '@react-pdf/renderer';
 import InvoicePDF from '../Contracts/InvoicePDF';
 import ContactModal from '../Modals/ContactModal';
 import ConfirmModal from '../Modals/ConfirmModal';
+import PDFValidationModal from '../Modals/PDFValidationModal';
 import TemplateSelect from '../UI/TemplateSelect';
+import { validateInvoicePdf, PdfFieldIssue } from '../../lib/pdfValidation';
 import { toast } from 'sonner';
 
 interface ProjectInvoiceTabProps {
@@ -34,6 +36,8 @@ export default function ProjectInvoiceTab({ project, agencySettings, templates, 
     const [invoices, setInvoices] = useState<ProjectInvoice[]>([]);
     const [loading, setLoading] = useState(true);
     const [showPDFPreview, setShowPDFPreview] = useState(false);
+    const [validationIssues, setValidationIssues] = useState<PdfFieldIssue[]>([]);
+    const [showValidationModal, setShowValidationModal] = useState(false);
     const [activeInvoice, setActiveInvoice] = useState<Partial<ProjectInvoice> | null>(null);
     const [invoiceToDelete, setInvoiceToDelete] = useState<string | null>(null);
     const [isConfirmingDelete, setIsConfirmingDelete] = useState(false);
@@ -45,6 +49,10 @@ export default function ProjectInvoiceTab({ project, agencySettings, templates, 
     const [selectedPositions, setSelectedPositions] = useState<{ position_id: string, percentage: number }[]>([]);
     const [introText, setIntroText] = useState('');
     const [outroText, setOutroText] = useState('');
+    const [purchaseOrderNumber, setPurchaseOrderNumber] = useState('');
+    const [documentDate, setDocumentDate] = useState(''); // Belegdatum (optional)
+    const [serviceDateFrom, setServiceDateFrom] = useState(''); // Leistungsdatum von (optional)
+    const [serviceDateTo, setServiceDateTo] = useState(''); // Leistungsdatum bis (optional)
     const [invoiceContactId, setInvoiceContactId] = useState(project.invoice_contact_id || '');
     // Unterzeichner / Ansprechperson im PDF — default: Projektleiter.
     const defaultSignerId = project.project_manager_id || project.employees?.id || '';
@@ -156,6 +164,11 @@ export default function ProjectInvoiceTab({ project, agencySettings, templates, 
     };
 
     const handleSaveInvoice = async (status: 'draft' | 'final' = 'draft') => {
+        // Leistungszeitraum: von darf nicht nach bis liegen.
+        if (serviceDateFrom && serviceDateTo && serviceDateFrom > serviceDateTo) {
+            toast.error('Das Leistungsdatum „von" darf nicht nach „bis" liegen.');
+            return;
+        }
         const totals = calculateTotals();
         const fraction = customPercentage ? (parseFloat(customPercentage) / 100) : billingFraction;
         const invoiceData: any = {
@@ -177,6 +190,10 @@ export default function ProjectInvoiceTab({ project, agencySettings, templates, 
             total_gross: totals.gross,
             intro_text: introText,
             outro_text: outroText,
+            purchase_order_number: purchaseOrderNumber.trim() || null,
+            document_date: documentDate || null,
+            service_date_from: serviceDateFrom || null,
+            service_date_to: serviceDateTo || null,
             invoice_contact_id: invoiceContactId || null,
             signer_employee_id: signerEmployeeId || null,
             status,
@@ -199,6 +216,26 @@ export default function ProjectInvoiceTab({ project, agencySettings, templates, 
         }
     };
 
+    // Vor der Vorschau/dem Export auf Pflichtangaben (§ 11 UStG) prüfen.
+    const openInvoicePreview = () => {
+        const issues = validateInvoicePdf({
+            agency: agencySettings,
+            client: project.clients || null,
+            invoice: {
+                total_gross: calculateTotals().gross,
+                service_date_from: serviceDateFrom || null,
+                service_date_to: serviceDateTo || null,
+            },
+            signer,
+        });
+        if (issues.length > 0) {
+            setValidationIssues(issues);
+            setShowValidationModal(true);
+        } else {
+            setShowPDFPreview(true);
+        }
+    };
+
     const resetDraft = () => {
         setBillingType('full');
         setBillingFraction(1);
@@ -206,6 +243,10 @@ export default function ProjectInvoiceTab({ project, agencySettings, templates, 
         setSelectedPositions([]);
         setIntroText('');
         setOutroText('');
+        setPurchaseOrderNumber('');
+        setDocumentDate('');
+        setServiceDateFrom('');
+        setServiceDateTo('');
         setInvoiceContactId(project.invoice_contact_id || '');
         setSignerEmployeeId(defaultSignerId);
         setEditingInvoiceId(null);
@@ -227,6 +268,10 @@ export default function ProjectInvoiceTab({ project, agencySettings, templates, 
         setSelectedPositions(inv.billed_data.items?.map(i => ({ position_id: i.position_id, percentage: i.percentage })) || []);
         setIntroText(inv.intro_text || '');
         setOutroText(inv.outro_text || '');
+        setPurchaseOrderNumber(inv.purchase_order_number || '');
+        setDocumentDate(inv.document_date || '');
+        setServiceDateFrom(inv.service_date_from || '');
+        setServiceDateTo(inv.service_date_to || '');
         setInvoiceContactId(inv.invoice_contact_id || '');
         setSignerEmployeeId(inv.signer_employee_id || defaultSignerId);
         if (inv.status === 'draft') {
@@ -273,12 +318,12 @@ export default function ProjectInvoiceTab({ project, agencySettings, templates, 
                 </div>
                 <div className="bg-surface border border-default rounded-2xl p-5 shadow-sm">
                     <div className="text-[10px] font-black uppercase tracking-widest text-text-muted mb-2">Bereits abgerechnet</div>
-                    <div className="text-2xl font-black text-green-500 leading-none mb-1">
+                    <div className="text-2xl font-black text-success leading-none mb-1">
                         {stats.billedGross.toLocaleString('de-DE', { minimumFractionDigits: 0, maximumFractionDigits: 0 })} €
                     </div>
                     <div className="flex items-center gap-2 mt-1.5">
                         <div className="flex-1 h-1.5 bg-subtle rounded-full overflow-hidden">
-                            <div className="h-full bg-green-500 rounded-full transition-all duration-700" style={{ width: `${billedPct}%` }} />
+                            <div className="h-full bg-success rounded-full transition-all duration-700" style={{ width: `${billedPct}%` }} />
                         </div>
                         <span className="text-[10px] font-bold text-text-muted">{billedPct}%</span>
                     </div>
@@ -383,6 +428,59 @@ export default function ProjectInvoiceTab({ project, agencySettings, templates, 
                                         </div>
                                     )}
                                 </div>
+                            </div>
+                        </div>
+
+                        {/* Bestellnummer (optional) */}
+                        <div className="mt-5">
+                            <div className="text-[11px] font-bold text-text-muted uppercase tracking-wider mb-2">Bestellnummer <span className="text-text-placeholder normal-case font-medium">(optional)</span></div>
+                            <input
+                                type="text"
+                                value={purchaseOrderNumber}
+                                onChange={(e) => setPurchaseOrderNumber(e.target.value)}
+                                placeholder="z.B. Bestell-/Auftragsnummer des Kunden"
+                                className="w-full p-4 border border-default bg-subtle text-text-primary rounded-xl text-sm focus:border-accent focus:bg-surface outline-none transition-all"
+                            />
+                            <div className="text-xs text-text-muted mt-1.5">Erscheint im PDF-Kopf nur, wenn ausgefüllt.</div>
+                        </div>
+
+                        {/* Belegdatum & Leistungszeitraum (optional) */}
+                        <div className="mt-5 grid grid-cols-1 lg:grid-cols-2 gap-5">
+                            {/* Belegdatum */}
+                            <div>
+                                <div className="text-[11px] font-bold text-text-muted uppercase tracking-wider mb-2">Belegdatum <span className="text-text-placeholder normal-case font-medium">(optional)</span></div>
+                                <input
+                                    type="date"
+                                    value={documentDate}
+                                    onChange={(e) => setDocumentDate(e.target.value)}
+                                    className="w-full p-4 border border-default bg-subtle text-text-primary rounded-xl text-sm focus:border-accent focus:bg-surface outline-none transition-all"
+                                />
+                                <div className="text-xs text-text-muted mt-1.5">Überschreibt das automatische Erstellungsdatum im PDF.</div>
+                            </div>
+
+                            {/* Leistungszeitraum von–bis */}
+                            <div>
+                                <div className="text-[11px] font-bold text-text-muted uppercase tracking-wider mb-2">Leistungsdatum <span className="text-text-placeholder normal-case font-medium">(optional)</span></div>
+                                <div className="flex items-center gap-2">
+                                    <input
+                                        type="date"
+                                        value={serviceDateFrom}
+                                        max={serviceDateTo || undefined}
+                                        onChange={(e) => setServiceDateFrom(e.target.value)}
+                                        aria-label="Leistungsdatum von"
+                                        className="w-full p-4 border border-default bg-subtle text-text-primary rounded-xl text-sm focus:border-accent focus:bg-surface outline-none transition-all"
+                                    />
+                                    <span className="text-text-muted text-sm shrink-0">bis</span>
+                                    <input
+                                        type="date"
+                                        value={serviceDateTo}
+                                        min={serviceDateFrom || undefined}
+                                        onChange={(e) => setServiceDateTo(e.target.value)}
+                                        aria-label="Leistungsdatum bis"
+                                        className="w-full p-4 border border-default bg-subtle text-text-primary rounded-xl text-sm focus:border-accent focus:bg-surface outline-none transition-all"
+                                    />
+                                </div>
+                                <div className="text-xs text-text-muted mt-1.5">Zeitraum, in dem die Leistung erbracht wurde.</div>
                             </div>
                         </div>
                     </section>
@@ -584,7 +682,7 @@ export default function ProjectInvoiceTab({ project, agencySettings, templates, 
                     </div>
                     <div className="flex gap-3 w-full sm:w-auto">
                         <button
-                            onClick={() => setShowPDFPreview(true)}
+                            onClick={openInvoicePreview}
                             className="flex-1 sm:flex-none flex items-center justify-center gap-2 bg-surface border border-default text-text-primary px-4 py-2.5 rounded-xl text-sm font-bold hover:bg-hover transition shadow-sm"
                         >
                             <Eye size={15} /> Vorschau
@@ -629,13 +727,13 @@ export default function ProjectInvoiceTab({ project, agencySettings, templates, 
                             return (
                                 <div key={inv.id} className="flex items-center justify-between px-5 py-4 hover:bg-hover transition-colors group">
                                     <div className="flex items-center gap-4 min-w-0">
-                                        <div className={`w-9 h-9 rounded-xl flex items-center justify-center shrink-0 ${isDraft ? 'bg-amber-500/10 text-amber-500' : 'bg-green-500/10 text-green-500'}`}>
+                                        <div className={`w-9 h-9 rounded-xl flex items-center justify-center shrink-0 ${isDraft ? 'bg-warning-subtle text-warning' : 'bg-success-subtle text-success'}`}>
                                             <FileText size={16} />
                                         </div>
                                         <div className="min-w-0">
                                             <div className="flex items-center gap-2 mb-0.5 flex-wrap">
                                                 <span className="font-bold text-sm text-text-primary">{inv.invoice_number} – {inv.billed_data.title}</span>
-                                                <span className={`text-[10px] font-black uppercase tracking-wider px-1.5 py-0.5 rounded ${isDraft ? 'bg-amber-500/10 text-amber-500' : 'bg-green-500/10 text-green-500'}`}>
+                                                <span className={`text-[10px] font-black uppercase tracking-wider px-1.5 py-0.5 rounded ${isDraft ? 'bg-warning-subtle text-warning' : 'bg-success-subtle text-success'}`}>
                                                     {isDraft ? 'Entwurf' : 'Final'}
                                                 </span>
                                                 {isLatest && (
@@ -677,7 +775,7 @@ export default function ProjectInvoiceTab({ project, agencySettings, templates, 
                                         </button>
                                         <button
                                             onClick={() => handleDeleteInvoice(inv.id)}
-                                            className="p-2 text-text-muted hover:text-red-500 hover:bg-red-500/10 rounded-lg transition-colors"
+                                            className="p-2 text-text-muted hover:text-danger hover:bg-danger-subtle rounded-lg transition-colors"
                                             title="Löschen"
                                         >
                                             <Trash2 size={15} />
@@ -735,6 +833,10 @@ export default function ProjectInvoiceTab({ project, agencySettings, templates, 
                                         total_gross: calculateTotals().gross,
                                         intro_text: introText,
                                         outro_text: outroText,
+                                        purchase_order_number: purchaseOrderNumber.trim() || null,
+                                        document_date: documentDate || null,
+                                        service_date_from: serviceDateFrom || null,
+                                        service_date_to: serviceDateTo || null,
                                         signer_employee_id: signerEmployeeId || null,
                                         invoice_date: new Date().toISOString()
                                     }}
@@ -764,6 +866,14 @@ export default function ProjectInvoiceTab({ project, agencySettings, templates, 
                 onConfirm={confirmDeleteInvoice}
                 onCancel={() => { setIsConfirmingDelete(false); setInvoiceToDelete(null); }}
                 type="danger"
+            />
+
+            <PDFValidationModal
+                isOpen={showValidationModal}
+                docType="Rechnung"
+                issues={validationIssues}
+                onIgnore={() => { setShowValidationModal(false); setShowPDFPreview(true); }}
+                onCancel={() => setShowValidationModal(false)}
             />
         </div>
     );

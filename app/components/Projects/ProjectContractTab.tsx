@@ -7,7 +7,9 @@ import { PDFDownloadLink, PDFViewer } from '@react-pdf/renderer';
 import ContractPDF from '../Contracts/ContractPDF';
 import ContactModal from '../Modals/ContactModal';
 import ConfirmModal from '../Modals/ConfirmModal';
+import PDFValidationModal from '../Modals/PDFValidationModal';
 import TemplateSelect from '../UI/TemplateSelect';
+import { validateOfferPdf, PdfFieldIssue } from '../../lib/pdfValidation';
 import { toast } from 'sonner';
 
 interface ProjectContractTabProps {
@@ -21,6 +23,22 @@ export default function ProjectContractTab({ project, agencySettings, templates,
     const [contractIntro, setContractIntro] = useState(project.contract_intro || '');
     const [contractOutro, setContractOutro] = useState(project.contract_outro || '');
     const [showPDFPreview, setShowPDFPreview] = useState(false);
+    const [validationIssues, setValidationIssues] = useState<PdfFieldIssue[]>([]);
+    const [showValidationModal, setShowValidationModal] = useState(false);
+
+    // Vor der Vorschau/dem Export auf Best-Practice-Pflichtangaben prüfen.
+    const openOfferPreview = () => {
+        const issues = validateOfferPdf({
+            agency: agencySettings,
+            client: project.clients || null,
+        });
+        if (issues.length > 0) {
+            setValidationIssues(issues);
+            setShowValidationModal(true);
+        } else {
+            setShowPDFPreview(true);
+        }
+    };
 
     // Contact Logic
     const [contacts, setContacts] = useState<ClientContact[]>([]);
@@ -260,15 +278,15 @@ export default function ProjectContractTab({ project, agencySettings, templates,
             {/* ─ Step 3: Actions ─────────────────────────────────── */}
             <div className="bg-subtle rounded-2xl border border-default p-4 flex flex-col sm:flex-row items-center justify-between gap-4">
                 <div className="flex items-center gap-3">
-                    <CheckCircle size={16} className="text-green-500 shrink-0" />
+                    <CheckCircle size={16} className="text-success shrink-0" />
                     <div>
                         <div className="text-sm font-bold text-text-primary">Bereit zum Export</div>
-                        {hasChanges && <div className="text-xs text-amber-500 font-medium">Ungespeicherte Änderungen</div>}
+                        {hasChanges && <div className="text-xs text-warning font-medium">Ungespeicherte Änderungen</div>}
                     </div>
                 </div>
                 <div className="flex gap-3 w-full sm:w-auto">
                     <button
-                        onClick={() => setShowPDFPreview(true)}
+                        onClick={openOfferPreview}
                         className="flex-1 sm:flex-none flex items-center justify-center gap-2 bg-surface border border-default text-text-primary px-4 py-2.5 rounded-xl text-sm font-bold hover:bg-hover transition shadow-sm"
                     >
                         <Eye size={15} /> Vorschau
@@ -357,7 +375,7 @@ export default function ProjectContractTab({ project, agencySettings, templates,
                                         </button>
                                         <button
                                             onClick={() => handleDeleteOffer(h.id)}
-                                            className="p-2 text-text-muted hover:text-red-500 hover:bg-red-500/10 rounded-lg transition-colors"
+                                            className="p-2 text-text-muted hover:text-danger hover:bg-danger-subtle rounded-lg transition-colors"
                                             title="Löschen"
                                         >
                                             <Trash2 size={15} />
@@ -438,6 +456,14 @@ export default function ProjectContractTab({ project, agencySettings, templates,
                 onCancel={() => setDeleteOfferId(null)}
                 type="danger"
                 confirmText="Löschen"
+            />
+
+            <PDFValidationModal
+                isOpen={showValidationModal}
+                docType="Angebot"
+                issues={validationIssues}
+                onIgnore={() => { setShowValidationModal(false); setShowPDFPreview(true); }}
+                onCancel={() => setShowValidationModal(false)}
             />
         </div>
     );

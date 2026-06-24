@@ -284,6 +284,10 @@ export interface ProjectInvoice {
     total_gross: number;
     intro_text?: string;
     outro_text?: string;
+    purchase_order_number?: string | null; // optionale Bestellnummer des Kunden (PO-Nr.) — nur im PDF wenn befüllt
+    document_date?: string | null; // optionales Belegdatum — überschreibt invoice_date im PDF, wenn gesetzt
+    service_date_from?: string | null; // optionales Leistungsdatum (von)
+    service_date_to?: string | null; // optionales Leistungsdatum (bis)
     invoice_date: string;
     invoice_contact_id?: string | null;
     signer_employee_id?: string | null; // Unterzeichner / Ansprechperson auf der Rechnung

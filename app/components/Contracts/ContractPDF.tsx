@@ -221,26 +221,30 @@ export default function ContractPDF({ project, agency, client, intro, outro }: C
                 {/* META INFO (Not Fixed, flows with text) */}
                 <View style={styles.metaContainer}>
                     <View style={styles.addressBlock}>
-
-                        <Text style={{ fontSize: 9, marginTop: 4 }}>{client?.full_name || client?.name}</Text>
-                        <Text style={{ fontSize: 9 }}>{client?.address}</Text>
-                        {project.invoice_contact?.name && <Text style={{ fontSize: 9 }}>{project.invoice_contact.name}</Text>}
-                        <Text style={{ fontSize: 9 }}>{client?.uid_number ? `UID: ${client.uid_number}` : ''}</Text>
+                        {(client?.full_name || client?.name) ? <Text style={{ fontSize: 9, marginTop: 4 }}>{client?.full_name || client?.name}</Text> : null}
+                        {client?.address ? <Text style={{ fontSize: 9 }}>{client.address}</Text> : null}
+                        {project.invoice_contact?.name ? <Text style={{ fontSize: 9 }}>{project.invoice_contact.name}</Text> : null}
                     </View>
 
                     <View style={styles.metaBlock}>
-                        <View style={styles.metaRow}>
-                            <Text style={styles.metaLabel}>Angebotsnummer</Text>
-                            <Text style={styles.metaValue}>{project.job_number}</Text>
-                        </View>
-                        <View style={styles.metaRow}>
-                            <Text style={styles.metaLabel}>Projektnummer</Text>
-                            <Text style={styles.metaValue}>{project.job_number}</Text>
-                        </View>
-                        <View style={styles.metaRow}>
-                            <Text style={styles.metaLabel}>UID-Nr.</Text>
-                            <Text style={styles.metaValue}>{agency?.tax_id}</Text>
-                        </View>
+                        {project.job_number ? (
+                            <View style={styles.metaRow}>
+                                <Text style={styles.metaLabel}>Angebotsnummer</Text>
+                                <Text style={styles.metaValue}>{project.job_number}</Text>
+                            </View>
+                        ) : null}
+                        {project.job_number ? (
+                            <View style={styles.metaRow}>
+                                <Text style={styles.metaLabel}>Projektnummer</Text>
+                                <Text style={styles.metaValue}>{project.job_number}</Text>
+                            </View>
+                        ) : null}
+                        {agency?.tax_id ? (
+                            <View style={styles.metaRow}>
+                                <Text style={styles.metaLabel}>UID-Nr.</Text>
+                                <Text style={styles.metaValue}>{agency.tax_id}</Text>
+                            </View>
+                        ) : null}
                         <View style={styles.metaRow}>
                             <Text style={styles.metaLabel}>Datum</Text>
                             <Text style={styles.metaValue}>{new Date().toLocaleDateString('de-DE')}</Text>
@@ -253,10 +257,12 @@ export default function ContractPDF({ project, agency, client, intro, outro }: C
                                     <Text style={styles.metaLabel}>Mitarbeiter</Text>
                                     <Text style={styles.metaValue}>{pm.name}</Text>
                                 </View>
-                                <View style={styles.metaRow}>
-                                    <Text style={styles.metaLabel}>Email</Text>
-                                    <Text style={styles.metaValue}>{pm.email}</Text>
-                                </View>
+                                {pm.email && (
+                                    <View style={styles.metaRow}>
+                                        <Text style={styles.metaLabel}>Email</Text>
+                                        <Text style={styles.metaValue}>{pm.email}</Text>
+                                    </View>
+                                )}
                                 {pm.phone && (
                                     <View style={styles.metaRow}>
                                         <Text style={styles.metaLabel}>Telefon</Text>
@@ -363,23 +369,25 @@ export default function ContractPDF({ project, agency, client, intro, outro }: C
                 <View style={styles.footerFixed} fixed>
                     <View style={styles.footerCol}>
                         <View style={styles.redLine} />
-                        <Text style={[styles.footerLine, { fontWeight: 'bold', color: '#111827' }]}>{agency?.company_name}</Text>
-                        <Text style={styles.footerLine}>{agency?.general_phone}</Text>
-                        <Text style={styles.footerLine}>{agency?.general_email}</Text>
-                        <Text style={styles.footerLine}>{agency?.website}</Text>
+                        {agency?.company_name ? <Text style={[styles.footerLine, { fontWeight: 'bold', color: '#111827' }]}>{agency.company_name}</Text> : null}
+                        {agency?.general_phone ? <Text style={styles.footerLine}>{agency.general_phone}</Text> : null}
+                        {agency?.general_email ? <Text style={styles.footerLine}>{agency.general_email}</Text> : null}
+                        {agency?.website ? <Text style={styles.footerLine}>{agency.website}</Text> : null}
                     </View>
                     <View style={styles.footerCol}>
-                        <Text style={styles.footerLine}>{agency?.address}</Text>
-                        <View style={{ marginTop: 2 }}>
-                            <Text style={styles.footerLine}>{agency?.footer_text}</Text>
-                        </View>
+                        {agency?.address ? <Text style={styles.footerLine}>{agency.address}</Text> : null}
+                        {agency?.footer_text ? (
+                            <View style={{ marginTop: 2 }}>
+                                <Text style={styles.footerLine}>{agency.footer_text}</Text>
+                            </View>
+                        ) : null}
                     </View>
                     <View style={[styles.footerCol, { alignItems: 'flex-end' }]}>
-                        <Text style={styles.footerLine}>UID: {agency?.tax_id}</Text>
-                        <Text style={styles.footerLine}>FN: {agency?.commercial_register}</Text>
-                        <Text style={styles.footerLine}>Bank: {agency?.bank_name}</Text>
-                        <Text style={styles.footerLine}>IBAN: {agency?.iban}</Text>
-                        <Text style={styles.footerLine}>BIC: {agency?.bic}</Text>
+                        {agency?.tax_id ? <Text style={styles.footerLine}>UID: {agency.tax_id}</Text> : null}
+                        {agency?.commercial_register ? <Text style={styles.footerLine}>FN: {agency.commercial_register}</Text> : null}
+                        {agency?.bank_name ? <Text style={styles.footerLine}>Bank: {agency.bank_name}</Text> : null}
+                        {agency?.iban ? <Text style={styles.footerLine}>IBAN: {agency.iban}</Text> : null}
+                        {agency?.bic ? <Text style={styles.footerLine}>BIC: {agency.bic}</Text> : null}
                     </View>
                 </View>
             </Page>
