@@ -5,11 +5,16 @@ import { useParams, useRouter } from 'next/navigation';
 import { supabase } from '../../supabaseClient';
 import { useApp } from '../../context/AppContext';
 import { Client, ClientContact, ClientLog, Project, ProjectInvoice, ProjectLink, TimeEntry } from '../../types';
-import { ArrowLeft, Phone, Mail, Globe, MapPin, Building, Trash, Edit2, Plus, User, Save, X, Briefcase, FileText, Send, Calendar, MoreHorizontal, TrendingUp, Receipt, Activity, Folder, Users as UsersIcon, ExternalLink, ArrowRight, AlertCircle, CheckCircle2, Clock } from 'lucide-react';
+import { ArrowLeft, Phone, Mail, Globe, MapPin, Building, Trash, Edit2, Plus, User, Save, X, Briefcase, FileText, Send, Calendar, MoreHorizontal, TrendingUp, Receipt, Activity, Folder, Users as UsersIcon, ExternalLink, ArrowRight, AlertCircle, CheckCircle2, Clock, Info, Download } from 'lucide-react';
+import Checkbox from '../../components/UI/Checkbox';
+import { PDFViewer, PDFDownloadLink } from '@react-pdf/renderer';
+import CollectivePDF from '../../components/Contracts/CollectivePDF';
+import { validateCollectivePdf, PdfFieldIssue } from '../../lib/pdfValidation';
 import ConfirmModal from '../../components/Modals/ConfirmModal';
+import PDFValidationModal from '../../components/Modals/PDFValidationModal';
 import ContactModal from '../../components/Modals/ContactModal';
 import { usePageTitle } from '../../hooks/usePageTitle';
-import { getStatusStyle, getStatusDot } from '../../utils';
+import { getStatusStyle } from '../../utils';
 import { spaLinkClick } from '../../lib/navlink';
 import RichTextEditor from '../../components/UI/RichTextEditor';
 import RichTextDisplay from '../../components/UI/RichTextDisplay';
@@ -47,10 +52,134 @@ function relativeTime(iso: string): string {
     return new Date(iso).toLocaleDateString('de-DE');
 }
 
+// Inline-editierbare Info-Zeile (Stammdaten): hovern → Stift → bearbeiten.
+// Speichert direkt bei Enter/Verlassen des Feldes; Esc bricht ab.
+function InlineInfoRow({ icon: Icon, label, value, displayValue, href, onSave, editable, placeholder }: {
+    icon: any; label: string; value?: string | null; displayValue?: string | null;
+    href?: string; onSave: (v: string) => Promise<void>; editable: boolean; placeholder?: string;
+}) {
+    const [editing, setEditing] = useState(false);
+    const [draft, setDraft] = useState(value || '');
+    const [saving, setSaving] = useState(false);
+    useEffect(() => { if (!editing) setDraft(value || ''); }, [value, editing]);
+
+    const hasValue = !!value && value.trim() !== '';
+    const shown = displayValue ?? value;
+
+    const commit = async () => {
+        if (draft.trim() === (value || '').trim()) { setEditing(false); return; }
+        setSaving(true);
+        try { await onSave(draft); setEditing(false); }
+        catch { /* Fehler-Toast kommt aus onSave */ }
+        finally { setSaving(false); }
+    };
+
+    return (
+        <div className="flex items-start gap-3 group/field">
+            <div className="w-8 h-8 rounded-lg bg-subtle border border-default flex items-center justify-center text-text-muted shrink-0">
+                <Icon size={14} />
+            </div>
+            <div className="min-w-0 flex-1">
+                <div className="ds-caption text-text-placeholder mb-0.5">{label}</div>
+                {editing ? (
+                    <input
+                        autoFocus
+                        disabled={saving}
+                        className="input-field !py-1.5 !text-[13px]"
+                        value={draft}
+                        onChange={e => setDraft(e.target.value)}
+                        onBlur={commit}
+                        onKeyDown={e => {
+                            if (e.key === 'Enter') { e.preventDefault(); commit(); }
+                            if (e.key === 'Escape') { setDraft(value || ''); setEditing(false); }
+                        }}
+                        placeholder={placeholder}
+                    />
+                ) : (
+                    <div
+                        className={`flex items-center justify-between gap-2 min-h-[22px] rounded-xl px-3 py-1 ${editable ? 'cursor-text hover:bg-hover transition-colors' : ''}`}
+                        onClick={() => editable && !href && setEditing(true)}
+                    >
+                        {hasValue && href ? (
+                            <a href={href} target={href.startsWith('http') ? '_blank' : undefined} rel="noreferrer" className="flex-1 min-w-0 text-[13px] font-semibold text-text-primary hover:text-accent transition-colors break-words">{shown}</a>
+                        ) : (
+                            <span className={`flex-1 min-w-0 text-[13px] font-semibold break-words ${hasValue ? 'text-text-primary' : 'text-text-placeholder'}`}>{hasValue ? shown : '—'}</span>
+                        )}
+                        {editable && (
+                            <button
+                                onClick={(e) => { e.stopPropagation(); setEditing(true); }}
+                                className="opacity-0 group-hover/field:opacity-100 transition-opacity p-1 rounded-md text-text-placeholder hover:text-accent hover:bg-hover shrink-0"
+                                title={`${label} bearbeiten`}
+                            >
+                                <Edit2 size={12} />
+                            </button>
+                        )}
+                    </div>
+                )}
+            </div>
+        </div>
+    );
+}
+
+// Inline-editierbarer Text (Kopfbereich: Anzeigename / Firmenwortlaut).
+function InlineHeading({ value, onSave, editable, placeholder, textClass, required }: {
+    value?: string | null; onSave: (v: string) => Promise<void>; editable: boolean;
+    placeholder?: string; textClass: string; required?: boolean;
+}) {
+    const [editing, setEditing] = useState(false);
+    const [draft, setDraft] = useState(value || '');
+    const [saving, setSaving] = useState(false);
+    useEffect(() => { if (!editing) setDraft(value || ''); }, [value, editing]);
+
+    const hasValue = !!value && value.trim() !== '';
+
+    const commit = async () => {
+        if (required && draft.trim() === '') { setDraft(value || ''); setEditing(false); return; }
+        if (draft.trim() === (value || '').trim()) { setEditing(false); return; }
+        setSaving(true);
+        try { await onSave(draft); setEditing(false); }
+        catch { }
+        finally { setSaving(false); }
+    };
+
+    if (editing) {
+        return (
+            <input
+                autoFocus
+                disabled={saving}
+                className={`input-field ${textClass}`}
+                value={draft}
+                onChange={e => setDraft(e.target.value)}
+                onBlur={commit}
+                onKeyDown={e => {
+                    if (e.key === 'Enter') { e.preventDefault(); commit(); }
+                    if (e.key === 'Escape') { setDraft(value || ''); setEditing(false); }
+                }}
+                placeholder={placeholder}
+            />
+        );
+    }
+
+    return (
+        <span className="inline-flex items-center gap-2 group/h max-w-full">
+            <span className={`${textClass} ${!hasValue ? 'text-text-placeholder' : ''} truncate`}>{hasValue ? value : (placeholder || '—')}</span>
+            {editable && (
+                <button
+                    onClick={() => setEditing(true)}
+                    className="opacity-0 group-hover/h:opacity-100 transition-opacity p-1 rounded-md text-text-placeholder hover:text-accent hover:bg-hover shrink-0"
+                    title="Bearbeiten"
+                >
+                    <Edit2 size={14} />
+                </button>
+            )}
+        </span>
+    );
+}
+
 export default function ClientDetailPage() {
     const params = useParams();
     const router = useRouter();
-    const { session, currentUser, employees } = useApp();
+    const { session, currentUser, employees, agencySettings } = useApp();
     const clientId = params.id as string;
 
     const [client, setClient] = useState<Client | null>(null);
@@ -64,9 +193,20 @@ export default function ClientDetailPage() {
     const [isAdmin, setIsAdmin] = useState(false);
     const [activeTab, setActiveTab] = useState<TabId>('overview');
 
-    // Edit Mode State
-    const [isEditing, setIsEditing] = useState(false);
-    const [editForm, setEditForm] = useState<Partial<Client>>({});
+    // Sammelrechnung / Sammelangebot
+    const [collectiveMode, setCollectiveMode] = useState(false);
+    const [selectedProjectIds, setSelectedProjectIds] = useState<string[]>([]);
+    const [collectiveDocType, setCollectiveDocType] = useState<'invoice' | 'offer'>('invoice');
+    const [collectiveProjects, setCollectiveProjects] = useState<Project[] | null>(null); // mit Positionen, fürs PDF
+    const [collectiveBuilding, setCollectiveBuilding] = useState(false);
+    const [showCollectivePreview, setShowCollectivePreview] = useState(false);
+    const [collectiveIssues, setCollectiveIssues] = useState<PdfFieldIssue[]>([]);
+    const [showCollectiveValidation, setShowCollectiveValidation] = useState(false);
+
+    // Inline-Bearbeitung der Unternehmensbeschreibung (eigene kleine Card-Logik).
+    const [editingDescription, setEditingDescription] = useState(false);
+    const [descDraft, setDescDraft] = useState('');
+    const [savingDescription, setSavingDescription] = useState(false);
 
     // Contact Management State
     const [isAddingContact, setIsAddingContact] = useState(false);
@@ -119,7 +259,6 @@ export default function ClientDetailPage() {
         const { data: clientData, error: clientError } = await supabase.from('clients').select('*').eq('id', clientId).single();
         if (clientData) {
             setClient(clientData);
-            setEditForm(clientData);
         }
 
         // 2. Fetch Contacts
@@ -291,35 +430,40 @@ export default function ClientDetailPage() {
         return events.sort((a, b) => new Date(b.date).getTime() - new Date(a.date).getTime());
     }, [logs, projects, invoices]);
 
-    const handleSaveClient = async () => {
+    // Einzelnes Feld inline speichern (leerer String -> NULL, ausser bei Pflichtfeldern).
+    const saveField = async (field: keyof Client, value: string) => {
         if (!client) return;
+        const trimmed = value.trim();
+        const payloadValue = trimmed === '' ? null : trimmed;
         const { error } = await supabase
             .from('clients')
-            .update({
-                name: editForm.name,
-                description: editForm.description,
-                address: editForm.address,
-                general_email: editForm.general_email,
-                general_phone: editForm.general_phone,
-                website: editForm.website,
-                logo_url: editForm.logo_url,
-            })
+            .update({ [field]: payloadValue })
             .eq('id', client.id);
 
         if (error) {
-            setConfirmModal({
-                isOpen: true,
-                title: 'Speichervorgang fehlgeschlagen',
-                message: 'Die Änderungen am Kunden konnten nicht gespeichert werden: ' + error.message,
-                type: 'danger',
-                action: async () => setConfirmModal(prev => ({ ...prev, isOpen: false })),
-                confirmText: 'OK',
-                showCancel: false
-            });
-        } else {
-            setClient({ ...client, ...editForm } as Client);
-            setIsEditing(false);
+            toast.error('Speichern fehlgeschlagen: ' + error.message);
+            throw error;
         }
+        setClient({ ...client, [field]: payloadValue } as Client);
+        toast.success('Gespeichert');
+    };
+
+    // Beschreibung (Rich-Text) inline speichern.
+    const saveDescription = async () => {
+        if (!client) return;
+        setSavingDescription(true);
+        const { error } = await supabase
+            .from('clients')
+            .update({ description: descDraft })
+            .eq('id', client.id);
+        setSavingDescription(false);
+        if (error) {
+            toast.error('Speichern fehlgeschlagen: ' + error.message);
+            return;
+        }
+        setClient({ ...client, description: descDraft } as Client);
+        setEditingDescription(false);
+        toast.success('Gespeichert');
     };
 
     const handleDeleteClient = () => {
@@ -548,7 +692,6 @@ export default function ClientDetailPage() {
             // 4. Update State
             if (client) {
                 setClient({ ...client, logo_url: publicUrl });
-                setEditForm({ ...editForm, logo_url: publicUrl });
             }
 
         } catch (error: any) {
@@ -595,7 +738,6 @@ export default function ClientDetailPage() {
 
             if (client) {
                 setClient({ ...client, logo_url: null });
-                setEditForm({ ...editForm, logo_url: null });
             }
         } catch (error: any) {
             setConfirmModal({
@@ -613,6 +755,60 @@ export default function ClientDetailPage() {
     };
 
 
+    // ─── Sammelrechnung / Sammelangebot ──────────────────────────────
+    const toggleProjectSelected = (id: string) => {
+        setSelectedProjectIds(prev => prev.includes(id) ? prev.filter(x => x !== id) : [...prev, id]);
+    };
+
+    const exitCollectiveMode = () => {
+        setCollectiveMode(false);
+        setSelectedProjectIds([]);
+    };
+
+    // Positionen für die ausgewählten Projekte laden und PDF-Vorschau vorbereiten.
+    const buildCollective = async (docType: 'invoice' | 'offer') => {
+        if (selectedProjectIds.length === 0) { toast.error('Bitte mindestens ein Projekt auswählen.'); return; }
+        setCollectiveDocType(docType);
+        setCollectiveBuilding(true);
+        try {
+            const { data: sectionsData } = await supabase
+                .from('project_sections')
+                .select('*, positions:project_positions(*)')
+                .in('project_id', selectedProjectIds)
+                .order('order_index', { ascending: true });
+            const { data: flatPositions } = await supabase
+                .from('project_positions')
+                .select('*')
+                .in('project_id', selectedProjectIds)
+                .order('order_index', { ascending: true });
+
+            // Reihenfolge wie in der Projektliste beibehalten.
+            const selected = projects.filter(p => selectedProjectIds.includes(p.id));
+            const enriched: Project[] = selected.map(p => {
+                const sections = (sectionsData || []).filter((s: any) => s.project_id === p.id);
+                const positions = (flatPositions || []).filter((pos: any) => pos.project_id === p.id);
+                return { ...p, sections, positions } as Project;
+            });
+            setCollectiveProjects(enriched);
+
+            const issues = validateCollectivePdf({ docType, agency: agencySettings, client });
+            if (issues.length > 0) {
+                setCollectiveIssues(issues);
+                setShowCollectiveValidation(true);
+            } else {
+                setShowCollectivePreview(true);
+            }
+        } catch (err: any) {
+            toast.error('Positionen konnten nicht geladen werden: ' + (err?.message || 'Unbekannter Fehler'));
+        } finally {
+            setCollectiveBuilding(false);
+        }
+    };
+
+    const collectiveDocNumber = collectiveDocType === 'invoice'
+        ? `SR-${(client?.name || 'KD').substring(0, 3).toUpperCase()}-${new Date().toISOString().slice(0, 10).replace(/-/g, '')}`
+        : `SA-${(client?.name || 'KD').substring(0, 3).toUpperCase()}-${new Date().toISOString().slice(0, 10).replace(/-/g, '')}`;
+
     if (loading) return <div className="p-8 text-text-placeholder">Lade Kundendaten...</div>;
     if (!client) return <div className="p-8 text-text-placeholder">Kunde nicht gefunden.</div>;
 
@@ -625,162 +821,94 @@ export default function ClientDetailPage() {
             <div className="max-w-7xl mx-auto space-y-6">
 
                 {/* HEADER NAV */}
-                <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
-                    <button onClick={() => router.back()} className="text-text-placeholder hover:text-text-primary flex items-center gap-2 transition font-medium text-sm w-fit">
-                        <ArrowLeft size={18} /> Zurück
+                <div className="flex items-center justify-between gap-4">
+                    <button onClick={() => router.back()} className="btn-ghost gap-2">
+                        <ArrowLeft size={16} /> Zurück
                     </button>
-                    {isAdmin && !isEditing && (
-                        <div className="flex gap-2">
-                            <button onClick={() => setIsEditing(true)} className="flex items-center gap-2 px-4 py-2 bg-surface border border-default text-text-secondary rounded-xl font-bold text-sm hover:bg-subtle transition shadow-sm">
-                                <Edit2 size={16} /> <span className="hidden md:inline">Bearbeiten</span>
-                            </button>
-                            <button onClick={handleDeleteClient} className="flex items-center gap-2 px-4 py-2 bg-surface border border-red-100 text-red-600 rounded-xl font-bold text-sm hover:bg-red-50 transition shadow-sm">
-                                <Trash size={16} /> <span className="hidden md:inline">Löschen</span>
-                            </button>
-                        </div>
-                    )}
-                    {isAdmin && isEditing && (
-                        <div className="flex gap-2">
-                            <button onClick={() => setIsEditing(false)} className="flex items-center gap-2 px-4 py-2 text-text-muted font-bold text-sm hover:text-text-primary transition">
-                                <X size={18} /> Abbrechen
-                            </button>
-                            <button onClick={handleSaveClient} className="flex items-center gap-2 px-4 py-2 bg-black text-white rounded-xl font-bold text-sm hover:bg-gray-800 transition shadow-lg">
-                                <Save size={16} /> Speichern
+                    {isAdmin && (
+                        <div className="flex items-center gap-3">
+                            <span className="hidden md:inline text-[11px] text-text-placeholder">Felder per Hover bearbeiten</span>
+                            <button onClick={handleDeleteClient} className="btn-danger gap-2">
+                                <Trash size={15} /> <span className="hidden md:inline">Löschen</span>
                             </button>
                         </div>
                     )}
                 </div>
 
-                {/* HEADER CARD */}
-                <div className="bg-surface rounded-2xl shadow-sm border border-default overflow-hidden">
-                    <div className="bg-gray-900 text-white p-8 md:p-12 relative overflow-hidden">
-                        {/* decorative glowing blob */}
-                        <div className="absolute -top-20 -right-20 w-96 h-96 bg-accent/20 rounded-full blur-3xl pointer-events-none"></div>
+                {/* IDENTITY HEADER CARD */}
+                <div className="card">
+                    <div className="card-body flex flex-col sm:flex-row items-start gap-5">
+                        <input
+                            type="file"
+                            ref={fileInputRef}
+                            className="hidden"
+                            accept="image/*"
+                            onChange={handleImageUpload}
+                        />
+                        {/* Logo with Upload Overlay */}
+                        <div
+                            className={`relative w-20 h-20 rounded-2xl flex items-center justify-center p-2 shrink-0 group/logo overflow-hidden border border-default ${isAdmin ? 'cursor-pointer' : ''}`}
+                            style={{ background: client?.logo_url ? 'var(--bg-surface)' : 'var(--bg-subtle)' }}
+                            onClick={() => isAdmin && fileInputRef.current?.click()}
+                        >
+                            {client?.logo_url ? (
+                                <img src={client.logo_url} className="w-full h-full object-contain" alt="Logo" />
+                            ) : (
+                                <span className="text-xl font-bold text-text-placeholder">{client?.name.substring(0, 2).toUpperCase()}</span>
+                            )}
 
-                        <div className="relative z-10">
-                            {/* LOGO & TITLE ROW */}
-                            <div className="flex items-start gap-6 mb-8">
-                                <input
-                                    type="file"
-                                    ref={fileInputRef}
-                                    className="hidden"
-                                    accept="image/*"
-                                    onChange={handleImageUpload}
-                                />
-                                {/* Logo with Upload Overlay */}
-                                <div
-                                    className={`relative w-20 h-20 md:w-24 md:h-24 rounded-2xl flex items-center justify-center p-2 shadow-lg shrink-0 group/logo overflow-hidden ${isAdmin ? 'cursor-pointer' : ''}`}
-                                    style={{ background: client?.logo_url ? '#ffffff' : 'var(--bg-subtle)' }}
-                                    onClick={() => isAdmin && fileInputRef.current?.click()}
-                                >
-                                    {client?.logo_url ? (
-                                        <img src={client.logo_url} className="w-full h-full object-contain" alt="Logo" />
+                            {isAdmin && (
+                                <div className="absolute inset-0 bg-black/40 opacity-0 group-hover/logo:opacity-100 transition-opacity flex flex-col items-center justify-center gap-1">
+                                    {isUploading ? (
+                                        <div className="w-5 h-5 border-2 border-white border-t-transparent rounded-full animate-spin"></div>
                                     ) : (
-                                        <span className="text-2xl font-bold text-text-placeholder">{client?.name.substring(0, 2).toUpperCase()}</span>
-                                    )}
-
-                                    {/* Upload Overlay */}
-                                    {isAdmin && (
-                                        <div className="absolute inset-0 bg-black/40 opacity-0 group-hover/logo:opacity-100 transition-opacity flex flex-col items-center justify-center gap-1">
-                                            {isUploading ? (
-                                                <div className="w-5 h-5 border-2 border-white border-t-transparent rounded-full animate-spin"></div>
-                                            ) : (
-                                                <>
-                                                    <div
-                                                        className="flex flex-col items-center justify-center gap-1 hover:scale-110 transition-transform"
-                                                        onClick={(e) => { e.stopPropagation(); fileInputRef.current?.click(); }}
-                                                    >
-                                                        <Edit2 size={16} className="text-white" />
-                                                        <span className="text-[10px] text-white font-bold uppercase tracking-tight">Ändern</span>
-                                                    </div>
-                                                    {client.logo_url && (
-                                                        <div
-                                                            className="mt-2 text-[8px] text-red-300 hover:text-red-100 font-bold uppercase tracking-tighter"
-                                                            onClick={(e) => { e.stopPropagation(); handleRemoveImage(); }}
-                                                        >
-                                                            Entfernen
-                                                        </div>
-                                                    )}
-                                                </>
+                                        <>
+                                            <div
+                                                className="flex flex-col items-center justify-center gap-0.5 hover:scale-110 transition-transform"
+                                                onClick={(e) => { e.stopPropagation(); fileInputRef.current?.click(); }}
+                                            >
+                                                <Edit2 size={15} className="text-white" />
+                                                <span className="text-[9px] text-white font-bold uppercase tracking-tight">Ändern</span>
+                                            </div>
+                                            {client.logo_url && (
+                                                <div
+                                                    className="mt-1.5 text-[8px] text-white/70 hover:text-white font-bold uppercase tracking-tighter"
+                                                    onClick={(e) => { e.stopPropagation(); handleRemoveImage(); }}
+                                                >
+                                                    Entfernen
+                                                </div>
                                             )}
-                                        </div>
+                                        </>
                                     )}
                                 </div>
+                            )}
+                        </div>
 
-                                <div className="flex-1 min-w-0 pt-2">
-                                    {isEditing ? (
-                                        <div className="space-y-4 max-w-lg">
-                                            <div>
-                                                <label className="text-[10px] font-bold text-white/50 uppercase tracking-widest mb-1.5 block">Firmenname</label>
-                                                <input
-                                                    className="bg-surface/10 border border-white/20 text-white rounded-xl p-3 text-2xl font-bold w-full outline-none focus:bg-surface/20 transition placeholder-white/30"
-                                                    value={editForm.name}
-                                                    onChange={e => setEditForm({ ...editForm, name: e.target.value })}
-                                                />
-                                            </div>
-                                        </div>
-                                    ) : (
-                                        <div>
-                                            <h1 className="text-4xl md:text-5xl font-extrabold tracking-tight mb-2 leading-tight">{client.name}</h1>
-                                            <p className="text-white/60 font-medium">Kundenprofil</p>
-                                        </div>
-                                    )}
-                                </div>
+                        <div className="flex-1 min-w-0 w-full">
+                            <div className="text-2xl md:text-3xl font-bold tracking-tight text-text-primary leading-tight">
+                                <InlineHeading
+                                    value={client.name}
+                                    editable={isAdmin}
+                                    required
+                                    placeholder="Anzeigename"
+                                    textClass="text-2xl md:text-3xl font-bold tracking-tight text-text-primary leading-tight"
+                                    onSave={(v) => saveField('name', v)}
+                                />
                             </div>
-
-                            {/* Contact Details Grid - Refined */}
-                            <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4 pt-8 border-t border-white/10">
-                                {isEditing ? (
-                                    <>
-                                        <div className="space-y-1">
-                                            <label className="text-[10px] font-bold text-white/50 uppercase tracking-widest">Website</label>
-                                            <input className="bg-surface/10 border border-white/20 text-white rounded-lg p-2.5 text-sm w-full outline-none focus:bg-surface/20 transition placeholder-white/30" value={editForm.website || ''} onChange={e => setEditForm({ ...editForm, website: e.target.value })} placeholder="https://..." />
-                                        </div>
-                                        <div className="space-y-1">
-                                            <label className="text-[10px] font-bold text-white/50 uppercase tracking-widest">Email</label>
-                                            <input className="bg-surface/10 border border-white/20 text-white rounded-lg p-2.5 text-sm w-full outline-none focus:bg-surface/20 transition placeholder-white/30" value={editForm.general_email || ''} onChange={e => setEditForm({ ...editForm, general_email: e.target.value })} placeholder="info@company.com" />
-                                        </div>
-                                        <div className="space-y-1">
-                                            <label className="text-[10px] font-bold text-white/50 uppercase tracking-widest">Telefon</label>
-                                            <input className="bg-surface/10 border border-white/20 text-white rounded-lg p-2.5 text-sm w-full outline-none focus:bg-surface/20 transition placeholder-white/30" value={editForm.general_phone || ''} onChange={e => setEditForm({ ...editForm, general_phone: e.target.value })} placeholder="+43 ..." />
-                                        </div>
-                                        <div className="space-y-1">
-                                            <label className="text-[10px] font-bold text-white/50 uppercase tracking-widest">Adresse</label>
-                                            <input className="bg-surface/10 border border-white/20 text-white rounded-lg p-2.5 text-sm w-full outline-none focus:bg-surface/20 transition placeholder-white/30" value={editForm.address || ''} onChange={e => setEditForm({ ...editForm, address: e.target.value })} placeholder="Straße, PLZ Ort" />
-                                        </div>
-                                    </>
-                                ) : (
-                                    <>
-                                        <a href={client.website} target="_blank" className="flex items-center gap-4 p-3 rounded-xl bg-surface/5 hover:bg-surface/10 transition group border border-white/5 hover:border-white/20">
-                                            <div className="w-10 h-10 rounded-full bg-surface/10 flex items-center justify-center text-white shrink-0 group-hover:scale-110 transition"><Globe size={18} /></div>
-                                            <div className="overflow-hidden">
-                                                <div className="text-[10px] font-bold text-white/50 uppercase tracking-widest mb-0.5">Website</div>
-                                                <div className="text-sm font-medium text-white truncate">{client.website ? client.website.replace('https://', '') : '-'}</div>
-                                            </div>
-                                        </a>
-                                        <a href={`mailto:${client.general_email}`} className="flex items-center gap-4 p-3 rounded-xl bg-surface/5 hover:bg-surface/10 transition group border border-white/5 hover:border-white/20">
-                                            <div className="w-10 h-10 rounded-full bg-surface/10 flex items-center justify-center text-white shrink-0 group-hover:scale-110 transition"><Mail size={18} /></div>
-                                            <div className="overflow-hidden">
-                                                <div className="text-[10px] font-bold text-white/50 uppercase tracking-widest mb-0.5">Email</div>
-                                                <div className="text-sm font-medium text-white truncate">{client.general_email || '-'}</div>
-                                            </div>
-                                        </a>
-                                        <a href={`tel:${client.general_phone}`} className="flex items-center gap-4 p-3 rounded-xl bg-surface/5 hover:bg-surface/10 transition group border border-white/5 hover:border-white/20">
-                                            <div className="w-10 h-10 rounded-full bg-surface/10 flex items-center justify-center text-white shrink-0 group-hover:scale-110 transition"><Phone size={18} /></div>
-                                            <div className="overflow-hidden">
-                                                <div className="text-[10px] font-bold text-white/50 uppercase tracking-widest mb-0.5">Telefon</div>
-                                                <div className="text-sm font-medium text-white truncate">{client.general_phone || '-'}</div>
-                                            </div>
-                                        </a>
-                                        <div className="flex items-center gap-4 p-3 rounded-xl bg-surface/5 border border-white/5">
-                                            <div className="w-10 h-10 rounded-full bg-surface/10 flex items-center justify-center text-white shrink-0"><MapPin size={18} /></div>
-                                            <div className="overflow-hidden">
-                                                <div className="text-[10px] font-bold text-white/50 uppercase tracking-widest mb-0.5">Adresse</div>
-                                                <div className="text-sm font-medium text-white truncate">{client.address || '-'}</div>
-                                            </div>
-                                        </div>
-                                    </>
-                                )}
+                            <div className="text-sm text-text-muted mt-1">
+                                <InlineHeading
+                                    value={client.full_name}
+                                    editable={isAdmin}
+                                    placeholder="Firmenwortlaut (offiziell) hinzufügen"
+                                    textClass="text-sm text-text-muted"
+                                    onSave={(v) => saveField('full_name', v)}
+                                />
+                            </div>
+                            <div className="flex flex-wrap items-center gap-2 mt-3">
+                                <span className="badge badge-accent">{activeProjects.length} {activeProjects.length === 1 ? 'aktives Projekt' : 'aktive Projekte'}</span>
+                                {client.uid_number
+                                    ? <span className="badge badge-default">UID {client.uid_number}</span>
+                                    : <span className="badge badge-warning">UID fehlt</span>}
                             </div>
                         </div>
                     </div>
@@ -795,7 +923,7 @@ export default function ClientDetailPage() {
                         </div>
                         <div className="flex-1 min-w-0">
                             <div className="text-[10px] font-bold text-text-placeholder uppercase tracking-widest">Gesamt-Umsatz</div>
-                            <div className="text-2xl font-black text-text-primary tracking-tight mt-1">{formatCurrency(totalRevenue)}</div>
+                            <div className="ds-display mt-1">{formatCurrency(totalRevenue)}</div>
                             <div className="text-[11px] text-text-muted mt-0.5">{finalInvoices.length} {finalInvoices.length === 1 ? 'Rechnung' : 'Rechnungen'} final</div>
                         </div>
                     </div>
@@ -810,7 +938,7 @@ export default function ClientDetailPage() {
                         </div>
                         <div className="flex-1 min-w-0">
                             <div className="text-[10px] font-bold text-text-placeholder uppercase tracking-widest">Offene Rechnungen</div>
-                            <div className="text-2xl font-black text-text-primary tracking-tight mt-1">{formatCurrency(openInvoicesAmount)}</div>
+                            <div className="ds-display mt-1">{formatCurrency(openInvoicesAmount)}</div>
                             <div className="text-[11px] text-text-muted mt-0.5">{openInvoices.length} im Entwurf</div>
                         </div>
                     </div>
@@ -823,7 +951,7 @@ export default function ClientDetailPage() {
                         <div className="flex-1 min-w-0">
                             <div className="text-[10px] font-bold text-text-placeholder uppercase tracking-widest">Projekte</div>
                             <div className="flex items-baseline gap-3 mt-1">
-                                <span className="text-2xl font-black text-text-primary tracking-tight">{activeProjects.length}</span>
+                                <span className="ds-display">{activeProjects.length}</span>
                                 <span className="text-xs font-bold text-text-muted">aktiv</span>
                                 <span className="text-text-placeholder">/</span>
                                 <span className="text-lg font-bold text-text-muted">{completedProjects.length}</span>
@@ -867,17 +995,36 @@ export default function ClientDetailPage() {
                             {activeTab === 'overview' && (
                                 <div className="space-y-6">
                                     {/* About */}
-                                    <div className="bg-surface p-8 rounded-2xl border border-default shadow-sm">
-                                        <h3 className="text-xs font-bold text-text-primary uppercase tracking-wider mb-6 flex items-center gap-2">
-                                            <Building size={16} className="text-text-placeholder" /> Über das Unternehmen
-                                        </h3>
-                                        {isEditing ? (
-                                            <RichTextEditor
-                                                value={editForm.description || ''}
-                                                onChange={(html) => setEditForm({ ...editForm, description: html })}
-                                                placeholder="Beschreibung des Unternehmens…"
-                                                minHeight={120}
-                                            />
+                                    <div className="bg-surface p-6 rounded-2xl border border-default shadow-sm group/about">
+                                        <div className="flex items-center justify-between mb-6">
+                                            <h3 className="ds-caption flex items-center gap-2">
+                                                <Building size={16} className="text-text-placeholder" /> Über das Unternehmen
+                                            </h3>
+                                            {isAdmin && !editingDescription && (
+                                                <button
+                                                    onClick={() => { setDescDraft(client.description || ''); setEditingDescription(true); }}
+                                                    className="opacity-0 group-hover/about:opacity-100 transition-opacity inline-flex items-center gap-1.5 text-[11px] font-bold text-text-muted hover:text-accent"
+                                                    title="Beschreibung bearbeiten"
+                                                >
+                                                    <Edit2 size={13} /> Bearbeiten
+                                                </button>
+                                            )}
+                                        </div>
+                                        {editingDescription ? (
+                                            <div>
+                                                <RichTextEditor
+                                                    value={descDraft}
+                                                    onChange={(html) => setDescDraft(html)}
+                                                    placeholder="Beschreibung des Unternehmens…"
+                                                    minHeight={120}
+                                                />
+                                                <div className="flex justify-end gap-2 mt-3">
+                                                    <button onClick={() => setEditingDescription(false)} className="btn-ghost px-4 py-2 rounded-xl text-[13px]" disabled={savingDescription}>Abbrechen</button>
+                                                    <button onClick={saveDescription} className="btn-primary gap-2" disabled={savingDescription}>
+                                                        <Save size={15} /> Speichern
+                                                    </button>
+                                                </div>
+                                            </div>
                                         ) : (
                                             <RichTextDisplay
                                                 html={client.description}
@@ -888,8 +1035,8 @@ export default function ClientDetailPage() {
                                     </div>
 
                                     {/* Upcoming Deadlines */}
-                                    <div className="bg-surface p-8 rounded-2xl border border-default shadow-sm">
-                                        <h3 className="text-xs font-bold text-text-primary uppercase tracking-wider mb-6 flex items-center gap-2">
+                                    <div className="bg-surface p-6 rounded-2xl border border-default shadow-sm">
+                                        <h3 className="ds-caption mb-6 flex items-center gap-2">
                                             <Calendar size={16} className="text-text-placeholder" /> Anstehende Deadlines
                                         </h3>
                                         {upcomingDeadlines.length === 0 ? (
@@ -905,10 +1052,9 @@ export default function ClientDetailPage() {
                                                             onClick={(e) => spaLinkClick(e, () => router.push(`/projekte/${p.id}`))}
                                                             className="group w-full flex items-center gap-3 p-3 rounded-xl bg-subtle hover:bg-hover hover:shadow-sm border border-default hover:border-accent transition-all text-left"
                                                         >
-                                                            <div className={`w-2 h-2 rounded-full ${getStatusDot(p.status)}`} />
                                                             <span className="text-sm font-bold text-text-primary flex-1 truncate group-hover:text-accent transition-colors">{p.title}</span>
-                                                            <span className="text-[10px] font-bold text-text-muted">{p.job_number}</span>
-                                                            <span className="text-xs font-bold" style={{ color: isOverdue ? 'var(--color-danger)' : 'var(--text-muted)' }}>{new Date(p.deadline!).toLocaleDateString('de-DE')}</span>
+                                                            <span className={`shrink-0 text-[10px] font-bold px-2 py-0.5 rounded-full border ${getStatusStyle(p.status)}`}>{p.status}</span>
+                                                            <span className="text-xs font-bold shrink-0" style={{ color: isOverdue ? 'var(--color-danger)' : 'var(--text-muted)' }}>{new Date(p.deadline!).toLocaleDateString('de-DE')}</span>
                                                             <ArrowRight size={14} className="text-text-placeholder opacity-0 group-hover:opacity-100 transition-opacity" />
                                                         </a>
                                                     );
@@ -918,9 +1064,9 @@ export default function ClientDetailPage() {
                                     </div>
 
                                     {/* Latest Logs Preview */}
-                                    <div className="bg-surface p-8 rounded-2xl border border-default shadow-sm">
+                                    <div className="bg-surface p-6 rounded-2xl border border-default shadow-sm">
                                         <div className="flex items-center justify-between mb-6">
-                                            <h3 className="text-xs font-bold text-text-primary uppercase tracking-wider flex items-center gap-2">
+                                            <h3 className="ds-caption flex items-center gap-2">
                                                 <FileText size={16} className="text-text-placeholder" /> Letzte Notizen
                                             </h3>
                                             {logs.length > 3 && (
@@ -949,10 +1095,31 @@ export default function ClientDetailPage() {
 
                             {/* ── PROJECTS TAB ── */}
                             {activeTab === 'projects' && (
-                                <div className="bg-surface p-8 rounded-2xl border border-default shadow-sm">
-                                    <h3 className="text-xs font-bold text-text-primary uppercase tracking-wider mb-6 flex items-center gap-2">
-                                        <Briefcase size={16} className="text-text-placeholder" /> Alle Projekte ({projects.length})
-                                    </h3>
+                                <div className="bg-surface p-6 rounded-2xl border border-default shadow-sm">
+                                    <div className="flex items-center justify-between mb-6 gap-3">
+                                        <h3 className="ds-caption flex items-center gap-2">
+                                            <Briefcase size={16} className="text-text-placeholder" /> Alle Projekte ({projects.length})
+                                        </h3>
+                                        {projects.length > 0 && (
+                                            collectiveMode ? (
+                                                <button onClick={exitCollectiveMode} className="text-[11px] font-bold text-text-muted hover:text-text-primary transition inline-flex items-center gap-1.5">
+                                                    <X size={13} /> Auswahl beenden
+                                                </button>
+                                            ) : (
+                                                <button onClick={() => setCollectiveMode(true)} className="btn-secondary gap-2 !py-1.5 !px-3 !text-[12px]">
+                                                    <Receipt size={14} /> Sammelabrechnung
+                                                </button>
+                                            )
+                                        )}
+                                    </div>
+
+                                    {collectiveMode && (
+                                        <div className="mb-4 p-3 rounded-xl bg-accent-subtle/40 border border-accent/20 text-[12px] text-text-secondary flex items-center gap-2">
+                                            <Info size={14} className="text-accent shrink-0" />
+                                            Wähle die Projekte aus, die gemeinsam abgerechnet bzw. angeboten werden sollen.
+                                        </div>
+                                    )}
+
                                     {projects.length === 0 ? (
                                         <div className="text-center py-12 text-text-placeholder">
                                             <Briefcase size={32} className="mx-auto mb-3 opacity-40" />
@@ -965,19 +1132,13 @@ export default function ClientDetailPage() {
                                                 const todos = (p as any).todos as { is_done?: boolean }[] | undefined;
                                                 const todoCount = todos?.length || 0;
                                                 const doneCount = todos?.filter(t => t.is_done).length || 0;
-                                                return (
-                                                    <a
-                                                        key={p.id}
-                                                        href={`/projekte/${p.id}`}
-                                                        onClick={(e) => spaLinkClick(e, () => router.push(`/projekte/${p.id}`))}
-                                                        className="group w-full flex items-center gap-4 p-4 rounded-xl bg-subtle hover:bg-hover hover:shadow-sm border border-default hover:border-accent transition-all text-left"
-                                                    >
-                                                        <div className={`w-2.5 h-2.5 rounded-full flex-shrink-0 ${getStatusDot(p.status)}`} />
+                                                const isSelected = selectedProjectIds.includes(p.id);
+
+                                                const rowInner = (
+                                                    <>
+                                                        {collectiveMode && <Checkbox checked={isSelected} />}
                                                         <div className="flex-1 min-w-0">
-                                                            <div className="flex items-center gap-2 mb-0.5">
-                                                                <span className="text-sm font-bold text-text-primary truncate group-hover:text-accent transition-colors">{p.title}</span>
-                                                                <span className={`text-[10px] font-bold px-2 py-0.5 rounded-full border ${getStatusStyle(p.status)}`}>{p.status}</span>
-                                                            </div>
+                                                            <div className="text-sm font-bold text-text-primary truncate group-hover:text-accent transition-colors mb-0.5">{p.title}</div>
                                                             <div className="flex items-center gap-3 text-[10px] text-text-muted font-medium">
                                                                 <span className="font-mono">{p.job_number}</span>
                                                                 {p.deadline && (
@@ -994,16 +1155,61 @@ export default function ClientDetailPage() {
                                                                 )}
                                                             </div>
                                                         </div>
+                                                        <span className={`shrink-0 text-[10px] font-bold px-2.5 py-1 rounded-full border ${getStatusStyle(p.status)}`}>{p.status}</span>
                                                         {revenue > 0 && (
-                                                            <div className="text-right shrink-0">
+                                                            <div className="text-right shrink-0 w-20">
                                                                 <div className="text-xs font-black text-text-primary">{formatCurrency(revenue)}</div>
                                                                 <div className="text-[9px] text-text-muted uppercase tracking-widest font-bold">Umsatz</div>
                                                             </div>
                                                         )}
-                                                        <ArrowRight size={14} className="text-text-placeholder opacity-0 group-hover:opacity-100 transition-opacity flex-shrink-0" />
+                                                        {!collectiveMode && <ArrowRight size={14} className="text-text-placeholder opacity-0 group-hover:opacity-100 transition-opacity flex-shrink-0" />}
+                                                    </>
+                                                );
+
+                                                return collectiveMode ? (
+                                                    <button
+                                                        key={p.id}
+                                                        onClick={() => toggleProjectSelected(p.id)}
+                                                        className={`group w-full flex items-center gap-4 p-4 rounded-xl border transition-all text-left ${isSelected ? 'bg-accent-subtle border-accent' : 'bg-subtle hover:bg-hover border-default hover:border-accent'}`}
+                                                    >
+                                                        {rowInner}
+                                                    </button>
+                                                ) : (
+                                                    <a
+                                                        key={p.id}
+                                                        href={`/projekte/${p.id}`}
+                                                        onClick={(e) => spaLinkClick(e, () => router.push(`/projekte/${p.id}`))}
+                                                        className="group w-full flex items-center gap-4 p-4 rounded-xl bg-subtle hover:bg-hover hover:shadow-sm border border-default hover:border-accent transition-all text-left"
+                                                    >
+                                                        {rowInner}
                                                     </a>
                                                 );
                                             })}
+                                        </div>
+                                    )}
+
+                                    {/* Aktionsleiste im Auswahlmodus */}
+                                    {collectiveMode && (
+                                        <div className="sticky bottom-4 mt-5 p-3 rounded-2xl bg-surface border border-default shadow-lg flex flex-col sm:flex-row items-center justify-between gap-3">
+                                            <div className="text-[13px] font-semibold text-text-primary">
+                                                {selectedProjectIds.length} {selectedProjectIds.length === 1 ? 'Projekt' : 'Projekte'} ausgewählt
+                                            </div>
+                                            <div className="flex items-center gap-2 w-full sm:w-auto">
+                                                <button
+                                                    onClick={() => buildCollective('offer')}
+                                                    disabled={selectedProjectIds.length === 0 || collectiveBuilding}
+                                                    className="btn-secondary gap-2 flex-1 sm:flex-none disabled:opacity-50"
+                                                >
+                                                    <FileText size={15} /> Sammelangebot
+                                                </button>
+                                                <button
+                                                    onClick={() => buildCollective('invoice')}
+                                                    disabled={selectedProjectIds.length === 0 || collectiveBuilding}
+                                                    className="btn-primary gap-2 flex-1 sm:flex-none disabled:opacity-50"
+                                                >
+                                                    <Receipt size={15} /> {collectiveBuilding ? 'Lädt…' : 'Sammelrechnung'}
+                                                </button>
+                                            </div>
                                         </div>
                                     )}
                                 </div>
@@ -1014,21 +1220,21 @@ export default function ClientDetailPage() {
                                 <div className="space-y-6">
                                     {/* Summary cards */}
                                     <div className="grid grid-cols-2 gap-4">
-                                        <div className="bg-surface p-5 rounded-2xl border border-default shadow-sm">
+                                        <div className="bg-surface p-6 rounded-2xl border border-default shadow-sm">
                                             <div className="text-[10px] font-bold text-text-placeholder uppercase tracking-widest mb-1">Anzahl Rechnungen</div>
-                                            <div className="text-2xl font-black text-text-primary">{invoices.length}</div>
+                                            <div className="ds-display">{invoices.length}</div>
                                             <div className="text-[11px] text-text-muted mt-0.5">{finalInvoices.length} final · {openInvoices.length} Entwurf</div>
                                         </div>
-                                        <div className="bg-surface p-5 rounded-2xl border border-default shadow-sm">
+                                        <div className="bg-surface p-6 rounded-2xl border border-default shadow-sm">
                                             <div className="text-[10px] font-bold text-text-placeholder uppercase tracking-widest mb-1">Ø Rechnungswert</div>
-                                            <div className="text-2xl font-black text-text-primary">{formatCurrency(finalInvoices.length > 0 ? totalRevenue / finalInvoices.length : 0)}</div>
+                                            <div className="ds-display">{formatCurrency(finalInvoices.length > 0 ? totalRevenue / finalInvoices.length : 0)}</div>
                                             <div className="text-[11px] text-text-muted mt-0.5">über finalisierte Rechnungen</div>
                                         </div>
                                     </div>
 
                                     {/* Invoice List */}
-                                    <div className="bg-surface p-8 rounded-2xl border border-default shadow-sm">
-                                        <h3 className="text-xs font-bold text-text-primary uppercase tracking-wider mb-6 flex items-center gap-2">
+                                    <div className="bg-surface p-6 rounded-2xl border border-default shadow-sm">
+                                        <h3 className="ds-caption mb-6 flex items-center gap-2">
                                             <Receipt size={16} className="text-text-placeholder" /> Rechnungs-Historie
                                         </h3>
                                         {invoices.length === 0 ? (
@@ -1057,7 +1263,7 @@ export default function ClientDetailPage() {
                                                             <div className="flex-1 min-w-0">
                                                                 <div className="flex items-center gap-2 mb-0.5">
                                                                     <span className="text-sm font-bold text-text-primary truncate group-hover:text-accent transition-colors">{inv.invoice_number}</span>
-                                                                    <span className={`text-[10px] font-bold px-2 py-0.5 rounded-full ${isFinal ? 'bg-green-100 text-green-700' : 'bg-orange-100 text-orange-700'}`}>
+                                                                    <span className={`text-[10px] font-bold px-2 py-0.5 rounded-full ${isFinal ? 'bg-success-subtle text-success-text' : 'bg-warning-subtle text-warning-text'}`}>
                                                                         {isFinal ? 'Final' : 'Entwurf'}
                                                                     </span>
                                                                 </div>
@@ -1082,8 +1288,8 @@ export default function ClientDetailPage() {
 
                             {/* ── ACTIVITY TAB ── */}
                             {activeTab === 'activity' && (
-                                <div className="bg-surface p-8 rounded-2xl border border-default shadow-sm">
-                                    <h3 className="text-xs font-bold text-text-primary uppercase tracking-wider mb-6 flex items-center gap-2">
+                                <div className="bg-surface p-6 rounded-2xl border border-default shadow-sm">
+                                    <h3 className="ds-caption mb-6 flex items-center gap-2">
                                         <Activity size={16} className="text-text-placeholder" /> Aktivitäten & Logbuch
                                     </h3>
 
@@ -1202,8 +1408,8 @@ export default function ClientDetailPage() {
 
                             {/* ── DOCUMENTS TAB ── */}
                             {activeTab === 'documents' && (
-                                <div className="bg-surface p-8 rounded-2xl border border-default shadow-sm">
-                                    <h3 className="text-xs font-bold text-text-primary uppercase tracking-wider mb-6 flex items-center gap-2">
+                                <div className="bg-surface p-6 rounded-2xl border border-default shadow-sm">
+                                    <h3 className="ds-caption mb-6 flex items-center gap-2">
                                         <Folder size={16} className="text-text-placeholder" /> Dokumente & Links ({allDocuments.length})
                                     </h3>
                                     {allDocuments.length === 0 ? (
@@ -1238,9 +1444,9 @@ export default function ClientDetailPage() {
 
                             {/* ── TEAM TAB ── */}
                             {activeTab === 'team' && (
-                                <div className="bg-surface p-8 rounded-2xl border border-default shadow-sm">
+                                <div className="bg-surface p-6 rounded-2xl border border-default shadow-sm">
                                     <div className="flex items-center justify-between mb-6">
-                                        <h3 className="text-xs font-bold text-text-primary uppercase tracking-wider flex items-center gap-2">
+                                        <h3 className="ds-caption flex items-center gap-2">
                                             <UsersIcon size={16} className="text-text-placeholder" /> Team-Beteiligung
                                         </h3>
                                         <div className="flex items-center gap-1.5 text-[10px] font-bold text-text-muted">
@@ -1292,11 +1498,39 @@ export default function ClientDetailPage() {
                         </div>
                     </div>
 
-                    {/* RIGHT COLUMN (1/3) - CONTACTS */}
-                    <div className="space-y-8">
-                        <div className="bg-surface p-8 rounded-2xl border border-default shadow-sm sticky top-8">
+                    {/* RIGHT COLUMN (1/3) — STAMMDATEN + CONTACTS */}
+                    <div className="space-y-6">
+
+                        {/* STAMMDATEN */}
+                        <div className="card">
+                            <div className="card-header px-6">
+                                <div className="card-header-title">
+                                    <span className="card-header-icon"><Building size={15} /></span>
+                                    <span className="text-[13px] font-semibold text-text-primary">Stammdaten</span>
+                                </div>
+                            </div>
+                            <div className="card-body space-y-4 px-6">
+                                <InlineInfoRow icon={FileText} label="UID-Nummer" value={client.uid_number} editable={isAdmin} placeholder="z.B. ATU12345678" onSave={(v) => saveField('uid_number', v)} />
+                                <InlineInfoRow icon={Building} label="Firmenwortlaut" value={client.full_name} editable={isAdmin} placeholder="z.B. Muster GmbH" onSave={(v) => saveField('full_name', v)} />
+                                <InlineInfoRow
+                                    icon={Globe}
+                                    label="Website"
+                                    value={client.website}
+                                    displayValue={client.website ? client.website.replace(/^https?:\/\//, '') : ''}
+                                    href={client.website ? (client.website.startsWith('http') ? client.website : `https://${client.website}`) : undefined}
+                                    editable={isAdmin}
+                                    placeholder="https://…"
+                                    onSave={(v) => saveField('website', v)}
+                                />
+                                <InlineInfoRow icon={Mail} label="E-Mail" value={client.general_email} href={client.general_email ? `mailto:${client.general_email}` : undefined} editable={isAdmin} placeholder="office@firma.at" onSave={(v) => saveField('general_email', v)} />
+                                <InlineInfoRow icon={Phone} label="Telefon" value={client.general_phone} href={client.general_phone ? `tel:${client.general_phone}` : undefined} editable={isAdmin} placeholder="+43 …" onSave={(v) => saveField('general_phone', v)} />
+                                <InlineInfoRow icon={MapPin} label="Adresse" value={client.address} editable={isAdmin} placeholder="Straße, PLZ Ort" onSave={(v) => saveField('address', v)} />
+                            </div>
+                        </div>
+
+                        <div className="bg-surface p-6 rounded-2xl border border-default shadow-sm">
                             <div className="flex justify-between items-center mb-6">
-                                <h3 className="text-xs font-bold text-text-primary uppercase tracking-wider">Ansprechpartner ({contacts.length})</h3>
+                                <h3 className="ds-caption">Ansprechpartner ({contacts.length})</h3>
                                 {(!isAddingContact) && (
                                     <button onClick={() => setIsAddingContact(true)} className="p-2 bg-subtle hover:bg-hover rounded-lg transition text-text-muted hover:text-text-primary" title="Kontakt hinzufügen">
                                         <Plus size={18} />
@@ -1376,6 +1610,67 @@ export default function ClientDetailPage() {
                     onClose={() => { setIsAddingContact(false); setEditingContact(null); }}
                     onSave={handleSaveContact}
                 />
+
+                {/* Validierung vor der Sammel-Vorschau */}
+                <PDFValidationModal
+                    isOpen={showCollectiveValidation}
+                    docType={collectiveDocType === 'invoice' ? 'Rechnung' : 'Angebot'}
+                    issues={collectiveIssues}
+                    onIgnore={() => { setShowCollectiveValidation(false); setShowCollectivePreview(true); }}
+                    onCancel={() => setShowCollectiveValidation(false)}
+                />
+
+                {/* Sammel-PDF-Vorschau */}
+                {showCollectivePreview && collectiveProjects && (
+                    <div className="fixed inset-0 bg-black/60 backdrop-blur-sm z-[100] flex items-center justify-center p-0 lg:p-4 animate-in fade-in duration-200">
+                        <div className="bg-surface lg:rounded-2xl w-full max-w-6xl h-full lg:h-[94vh] flex flex-col shadow-2xl overflow-hidden border border-default">
+                            <div className="p-4 border-b border-default flex justify-between items-center bg-surface">
+                                <div className="flex items-center gap-2">
+                                    <Receipt size={18} className="text-accent" />
+                                    <h2 className="font-bold text-text-primary">
+                                        {collectiveDocType === 'invoice' ? 'Sammelrechnung' : 'Sammelangebot'}-Vorschau · {collectiveProjects.length} Projekte
+                                    </h2>
+                                </div>
+                                <button onClick={() => setShowCollectivePreview(false)} className="p-2 hover:bg-hover rounded-xl transition">
+                                    <X size={18} className="text-text-muted" />
+                                </button>
+                            </div>
+                            <div className="flex-1 bg-gray-500 overflow-hidden">
+                                <PDFViewer width="100%" height="100%" className="border-none">
+                                    <CollectivePDF
+                                        docType={collectiveDocType}
+                                        projects={collectiveProjects}
+                                        agency={agencySettings}
+                                        client={client}
+                                        docNumber={collectiveDocNumber}
+                                        docDate={new Date().toISOString()}
+                                    />
+                                </PDFViewer>
+                            </div>
+                            <div className="p-4 border-t border-default flex justify-end gap-3 bg-surface">
+                                <button onClick={() => setShowCollectivePreview(false)} className="px-5 py-2 border border-default rounded-xl text-sm font-bold text-text-primary hover:bg-hover transition">
+                                    Schließen
+                                </button>
+                                <PDFDownloadLink
+                                    document={
+                                        <CollectivePDF
+                                            docType={collectiveDocType}
+                                            projects={collectiveProjects}
+                                            agency={agencySettings}
+                                            client={client}
+                                            docNumber={collectiveDocNumber}
+                                            docDate={new Date().toISOString()}
+                                        />
+                                    }
+                                    fileName={`${collectiveDocType === 'invoice' ? 'Sammelrechnung' : 'Sammelangebot'}_${(client?.name || 'Kunde').replace(/\s+/g, '-')}.pdf`}
+                                    className="px-5 py-2 bg-accent text-surface rounded-xl text-sm font-bold hover:brightness-110 shadow-lg shadow-accent/20 inline-flex items-center gap-2"
+                                >
+                                    {({ loading }) => (<><Download size={15} /> {loading ? 'Generiert…' : 'PDF herunterladen'}</>)}
+                                </PDFDownloadLink>
+                            </div>
+                        </div>
+                    </div>
+                )}
             </div>
         </div>
     );
