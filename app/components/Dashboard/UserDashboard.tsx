@@ -4,7 +4,7 @@ import { Responsive, WidthProvider } from 'react-grid-layout/legacy';
 import 'react-grid-layout/css/styles.css';
 import 'react-resizable/css/styles.css';
 import { Employee, Project, Todo, TimeEntry, DashboardConfig, WidgetId, DashboardWidgetConfig } from '../../types';
-import { CheckSquare, Briefcase, Clock, Calendar, ArrowRight, Check, Plus, Search, Settings2, Minus, Star, Users, Briefcase as BriefcaseIcon, CheckCircle2, Filter, Layout, FolderOpen, Timer, Play, Square } from 'lucide-react';
+import { CheckSquare, Briefcase, Clock, Calendar, ArrowRight, Check, Plus, Search, Settings2, Minus, Star, Users, Briefcase as BriefcaseIcon, CheckCircle2, Filter, Layout, FolderOpen, Timer, Play, Square, Receipt, FileText, X, SlidersHorizontal } from 'lucide-react';
 import { getStatusStyle, getDeadlineColorClass } from '../../utils';
 import { spaLinkClick } from '../../lib/navlink';
 import { useApp } from '../../context/AppContext';
@@ -129,9 +129,12 @@ function migrateConfig(savedWidgets: any[]): DashboardWidgetConfig[] {
 // ─── Component ────────────────────────────────────────────────────
 export default function UserDashboard({ onSelectProject, onToggleTodo, onQuickAction }: UserDashboardProps) {
     const router = useRouter();
-    const { currentUser, employees, projects, allocations, members, timeEntries, fetchData, loading, attendanceToday, openAttendance, clockIn, clockOut, isFeatureEnabled } = useApp();
+    const { currentUser, employees, projects, allocations, members, timeEntries, fetchData, loading, attendanceToday, openAttendance, clockIn, clockOut, isFeatureEnabled, clients } = useApp();
     const [showAddTimeModal, setShowAddTimeModal] = useState(false);
     const [isEditMode, setIsEditMode] = useState(false);
+    // Sammel-Dokument: Kundenauswahl-Modal (per Dashboard-Aktion gestartet)
+    const [collectivePicker, setCollectivePicker] = useState<'invoice' | 'offer' | null>(null);
+    const [collectiveSearch, setCollectiveSearch] = useState('');
     const [showGallery, setShowGallery] = useState(false); // Widget gallery
 
     // We keep local state for the layout to ensure smooth dragging
@@ -791,40 +794,55 @@ export default function UserDashboard({ onSelectProject, onToggleTodo, onQuickAc
                         </button>
 
                         {showAddMenu && (
-                            <div className="absolute top-full right-0 mt-2 w-56 bg-surface rounded-2xl shadow-xl border border-default py-2 z-[200] animate-in fade-in slide-in-from-top-1">
+                            <div className="absolute top-full right-0 mt-2 w-64 bg-surface rounded-2xl shadow-xl border border-default py-2 z-[200] animate-in fade-in slide-in-from-top-1">
                                 <button
-                                    onClick={() => {
-                                        onQuickAction('create_project');
-                                        setShowAddMenu(false);
-                                    }}
-                                    className="w-full text-left px-4 py-3 text-[10px] font-bold uppercase tracking-wider text-text-primary hover:bg-hover transition-colors flex items-center gap-3"
+                                    onClick={() => { onQuickAction('create_project'); setShowAddMenu(false); }}
+                                    className="w-full text-left px-3 py-2.5 text-[13px] font-medium text-text-primary hover:bg-hover transition-colors flex items-center gap-3"
                                 >
-                                    <div className="w-8 h-8 rounded-lg bg-accent-subtle/30 text-accent flex items-center justify-center">
-                                        <BriefcaseIcon size={14} strokeWidth={2.5} />
+                                    <div className="w-8 h-8 rounded-lg bg-accent-subtle/30 text-accent flex items-center justify-center shrink-0">
+                                        <BriefcaseIcon size={15} strokeWidth={2.5} />
                                     </div>
-                                    Projekt hinzufügen
+                                    Projekt anlegen
                                 </button>
                                 <button
-                                    onClick={() => {
-                                        onQuickAction('create_client');
-                                        setShowAddMenu(false);
-                                    }}
-                                    className="w-full text-left px-4 py-3 text-[10px] font-bold uppercase tracking-wider text-text-primary hover:bg-hover transition-colors flex items-center gap-3"
+                                    onClick={() => { onQuickAction('create_client'); setShowAddMenu(false); }}
+                                    className="w-full text-left px-3 py-2.5 text-[13px] font-medium text-text-primary hover:bg-hover transition-colors flex items-center gap-3"
                                 >
-                                    <div className="w-8 h-8 rounded-lg bg-success-subtle text-success flex items-center justify-center">
-                                        <Users size={14} strokeWidth={2.5} />
+                                    <div className="w-8 h-8 rounded-lg bg-success-subtle text-success flex items-center justify-center shrink-0">
+                                        <Users size={15} strokeWidth={2.5} />
                                     </div>
-                                    Kunde hinzufügen
+                                    Kunde anlegen
+                                </button>
+                                <div className="my-1.5 mx-3 border-t border-default" />
+                                <div className="px-3 pt-1 pb-1 ds-caption text-text-placeholder">Sammeldokument</div>
+                                <button
+                                    onClick={() => { setShowAddMenu(false); setCollectiveSearch(''); setCollectivePicker('invoice'); }}
+                                    className="w-full text-left px-3 py-2.5 text-[13px] font-medium text-text-primary hover:bg-hover transition-colors flex items-center gap-3"
+                                >
+                                    <div className="w-8 h-8 rounded-lg bg-accent-subtle/30 text-accent flex items-center justify-center shrink-0">
+                                        <Receipt size={15} strokeWidth={2.5} />
+                                    </div>
+                                    Sammelrechnung
+                                </button>
+                                <button
+                                    onClick={() => { setShowAddMenu(false); setCollectiveSearch(''); setCollectivePicker('offer'); }}
+                                    className="w-full text-left px-3 py-2.5 text-[13px] font-medium text-text-primary hover:bg-hover transition-colors flex items-center gap-3"
+                                >
+                                    <div className="w-8 h-8 rounded-lg bg-info-subtle text-info flex items-center justify-center shrink-0">
+                                        <FileText size={15} strokeWidth={2.5} />
+                                    </div>
+                                    Sammelangebot
                                 </button>
                             </div>
                         )}
                     </div>
-                    {/* Settings / Edit Mode Toggle */}
+                    {/* Dashboard-Layout anpassen / fertig */}
                     <button
                         onClick={() => setIsEditMode(!isEditMode)}
-                        className={`w-11 h-11 rounded-xl flex items-center justify-center transition-all ${isEditMode ? 'bg-accent text-accent-text shadow-lg shadow-accent/20' : 'bg-surface border border-default text-text-muted hover:text-text-primary'}`}
+                        title={isEditMode ? 'Anpassen beenden' : 'Dashboard-Layout anpassen'}
+                        className={`h-11 px-4 rounded-xl flex items-center gap-2 text-[13px] font-semibold transition-all ${isEditMode ? 'bg-accent text-accent-text shadow-lg shadow-accent/20' : 'bg-surface border border-default text-text-secondary hover:text-text-primary hover:border-accent'}`}
                     >
-                        {isEditMode ? <Check size={20} strokeWidth={3} /> : <Settings2 size={20} />}
+                        {isEditMode ? <><Check size={17} strokeWidth={3} /> Fertig</> : <><SlidersHorizontal size={16} /> Anpassen</>}
                     </button>
                 </div>
             </header>
@@ -985,6 +1003,55 @@ export default function UserDashboard({ onSelectProject, onToggleTodo, onQuickAc
             )}
 
             <TimeEntryModal isOpen={showAddTimeModal} onClose={() => setShowAddTimeModal(false)} currentUser={currentUser} projects={projects} entryToEdit={entryToEdit} onEntryCreated={() => { fetchData(); setShowAddTimeModal(false); }} />
+
+            {/* Sammeldokument: Kunde auswählen → zur Projektauswahl im Kunden-Cockpit */}
+            {collectivePicker && (
+                <div className="fixed inset-0 z-[200] flex items-start justify-center pt-[12vh] px-4 bg-black/50 backdrop-blur-sm animate-in fade-in duration-200" onClick={() => setCollectivePicker(null)}>
+                    <div className="w-full max-w-md bg-surface rounded-2xl shadow-2xl border border-default overflow-hidden animate-in zoom-in-95 duration-200" onClick={e => e.stopPropagation()}>
+                        <div className="px-5 py-4 border-b border-default flex items-center justify-between">
+                            <div className="flex items-center gap-2.5">
+                                <span className="w-8 h-8 rounded-lg bg-accent-subtle flex items-center justify-center text-accent">
+                                    {collectivePicker === 'invoice' ? <Receipt size={16} /> : <FileText size={16} />}
+                                </span>
+                                <div>
+                                    <div className="text-[15px] font-semibold text-text-primary leading-tight">{collectivePicker === 'invoice' ? 'Sammelrechnung' : 'Sammelangebot'}</div>
+                                    <div className="text-[12px] text-text-muted">Für welchen Kunden?</div>
+                                </div>
+                            </div>
+                            <button onClick={() => setCollectivePicker(null)} className="btn-ghost"><X size={18} /></button>
+                        </div>
+                        <div className="p-3">
+                            <input
+                                autoFocus
+                                value={collectiveSearch}
+                                onChange={e => setCollectiveSearch(e.target.value)}
+                                placeholder="Kunde suchen…"
+                                className="input-field mb-2"
+                            />
+                            <div className="max-h-[44vh] overflow-y-auto -mx-1 px-1 space-y-1">
+                                {(clients || [])
+                                    .filter(c => c.name.toLowerCase().includes(collectiveSearch.toLowerCase()))
+                                    .map(c => (
+                                        <button
+                                            key={c.id}
+                                            onClick={() => { const t = collectivePicker; setCollectivePicker(null); router.push(`/clients/${c.id}?collective=${t}`); }}
+                                            className="w-full flex items-center gap-3 p-2.5 rounded-xl hover:bg-hover transition-colors text-left"
+                                        >
+                                            <span className="w-9 h-9 rounded-lg bg-subtle border border-default flex items-center justify-center text-[12px] font-bold text-text-secondary shrink-0 overflow-hidden">
+                                                {c.logo_url ? <img src={c.logo_url} alt="" className="w-full h-full object-contain" /> : c.name.substring(0, 2).toUpperCase()}
+                                            </span>
+                                            <span className="flex-1 min-w-0 text-[14px] font-semibold text-text-primary truncate">{c.name}</span>
+                                            <ArrowRight size={15} className="text-text-placeholder shrink-0" />
+                                        </button>
+                                    ))}
+                                {(clients || []).filter(c => c.name.toLowerCase().includes(collectiveSearch.toLowerCase())).length === 0 && (
+                                    <div className="text-center py-8 text-[13px] text-text-placeholder">Keine Kunden gefunden.</div>
+                                )}
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            )}
 
             {selectedTask && (
                 <TaskDetailSidebar
