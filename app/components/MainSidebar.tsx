@@ -21,6 +21,7 @@ import {
     CalendarDays,
     BarChart3,
     CalendarOff,
+    BookText,
 } from 'lucide-react';
 import { AgencySettings, Employee, SidebarItemId, DEFAULT_SIDEBAR_ITEMS, ALL_SIDEBAR_ITEMS } from '../types';
 import UserAvatar from './UI/UserAvatar';
@@ -35,6 +36,7 @@ const ICON_MAP: Record<SidebarItemId, any> = {
     kalender: CalendarDays,
     reporting: BarChart3,
     absences: CalendarOff,
+    invoices_register: BookText,
 };
 
 // Deutsche Default-Labels (Fallback). Angezeigt werden die i18n-Übersetzungen
@@ -48,6 +50,7 @@ const LABEL_MAP: Record<SidebarItemId, string> = {
     kalender: 'Kalender',
     reporting: 'Reporting',
     absences: 'Abwesenheiten',
+    invoices_register: 'Rechnungsausgang',
 };
 
 const NAV_I18N_KEY: Record<SidebarItemId, string> = {
@@ -59,6 +62,7 @@ const NAV_I18N_KEY: Record<SidebarItemId, string> = {
     kalender: 'nav.calendar',
     reporting: 'nav.reporting',
     absences: 'nav.absences',
+    invoices_register: 'nav.invoicesRegister',
 };
 
 const HREF_MAP: Record<SidebarItemId, string> = {
@@ -70,10 +74,11 @@ const HREF_MAP: Record<SidebarItemId, string> = {
     kalender: '/kalender',
     reporting: '/reporting',
     absences: '/abwesenheiten',
+    invoices_register: '/rechnungen',
 };
 
 interface MainSidebarProps {
-    currentView: 'dashboard' | 'projects_overview' | 'global_tasks' | 'resource_planning' | 'time_tracking' | 'settings' | 'kalender' | 'reporting' | 'absences';
+    currentView: 'dashboard' | 'projects_overview' | 'global_tasks' | 'resource_planning' | 'time_tracking' | 'settings' | 'kalender' | 'reporting' | 'absences' | 'invoices_register';
     isSidebarExpanded: boolean;
     setIsSidebarExpanded: (expanded: boolean) => void;
     agencySettings: AgencySettings | null;
@@ -124,7 +129,7 @@ export default function MainSidebar({
                     }}
                 >
                     <div className="shrink-0">
-                        <Icon size={22} strokeWidth={isActive ? 2 : 1.5} />
+                        <Icon size={22} strokeWidth={isActive ? 2 : 1.5} className={`navicon navicon-${view}`} />
                     </div>
                     {isSidebarExpanded && (
                         <span className="text-sm font-medium whitespace-nowrap overflow-hidden transition-all duration-300">

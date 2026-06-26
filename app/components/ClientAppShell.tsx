@@ -30,6 +30,7 @@ function moduleLabel(path: string): string {
     if (path.startsWith('/zeiterfassung')) return 'Zurück zur Zeiterfassung';
     if (path.startsWith('/kalender')) return 'Zurück zum Kalender';
     if (path.startsWith('/reporting')) return 'Zurück zum Reporting';
+    if (path.startsWith('/rechnungen')) return 'Zurück zum Rechnungsausgang';
     if (path.startsWith('/abwesenheiten')) return 'Zurück zu den Abwesenheiten';
     if (path.startsWith('/einstellungen')) return 'Zurück zu den Einstellungen';
     if (path.startsWith('/clients/')) return 'Zurück zum Kunden';
@@ -86,6 +87,7 @@ export default function ClientAppShell({ children }: { children: React.ReactNode
         if (pathname.startsWith('/einstellungen')) return 'settings';
         if (pathname.startsWith('/kalender')) return 'kalender';
         if (pathname.startsWith('/reporting')) return 'reporting';
+        if (pathname.startsWith('/rechnungen')) return 'invoices_register';
         if (pathname.startsWith('/abwesenheiten')) return 'absences';
         return 'dashboard';
     };
