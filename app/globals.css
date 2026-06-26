@@ -912,6 +912,60 @@ body {
   100% { opacity: 0; }
 }
 
+/* ------------------------------------------------------------
+   Sidebar-Icon Hover-Mikroanimationen
+   Jedes Nav-Icon bewegt eigene innere SVG-Teile (keine Skalierung),
+   ausgelöst beim Hover über das Nav-Item (.group). Pro Icon einzigartig.
+   ------------------------------------------------------------ */
+.navicon,
+.navicon * {
+  transition: transform 0.35s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+/* Dashboard (LayoutGrid): die 4 Kästchen rücken etwas auseinander */
+.group:hover .navicon-dashboard rect:nth-of-type(1) { transform: translate(-1px, -1px); }
+.group:hover .navicon-dashboard rect:nth-of-type(2) { transform: translate(1px, -1px); }
+.group:hover .navicon-dashboard rect:nth-of-type(3) { transform: translate(1px, 1px); }
+.group:hover .navicon-dashboard rect:nth-of-type(4) { transform: translate(-1px, 1px); }
+
+/* Projekte (FolderKanban): die Striche im Ordner verschieben sich gestaffelt */
+.group:hover .navicon-projects_overview path:nth-of-type(2) { transform: translateY(-1.4px); }
+.group:hover .navicon-projects_overview path:nth-of-type(3) { transform: translateY(1.2px); }
+.group:hover .navicon-projects_overview path:nth-of-type(4) { transform: translateY(-0.8px); }
+
+/* Aufgaben (Globe): dreht sich leicht */
+.group:hover .navicon-global_tasks { transform: rotate(18deg); }
+
+/* Ressourcen (CalendarRange): die Bereichs-Linien verschieben sich gegenläufig */
+.group:hover .navicon-resource_planning path:nth-of-type(4) { transform: translateX(1.6px); }
+.group:hover .navicon-resource_planning path:nth-of-type(5) { transform: translateX(-1.6px); }
+
+/* Zeiterfassung (Timer): der Zeiger tickt um den Mittelpunkt */
+.navicon-time_tracking line:nth-of-type(2) { transform-box: fill-box; transform-origin: 0% 100%; }
+.group:hover .navicon-time_tracking line:nth-of-type(2) { transform: rotate(-24deg); }
+
+/* Kalender (CalendarDays): wird von oben „umgeblättert" */
+.navicon-kalender { transform-origin: top center; }
+.group:hover .navicon-kalender { transform: perspective(120px) rotateX(32deg); }
+
+/* Reporting (BarChart3): die Balken wachsen gestaffelt */
+.group:hover .navicon-reporting path:nth-of-type(2) { transform: translateY(-1.4px); }
+.group:hover .navicon-reporting path:nth-of-type(3) { transform: translateY(-2.2px); }
+.group:hover .navicon-reporting path:nth-of-type(4) { transform: translateY(-0.8px); }
+
+/* Abwesenheiten (CalendarOff): der Schrägstrich zieht leicht durch */
+.group:hover .navicon-absences path:nth-of-type(6) { transform: translate(1.2px, 1.2px); }
+
+/* Rechnungsausgang (BookText): die Textzeilen schieben sich (wie geschrieben) */
+.group:hover .navicon-invoices_register path:nth-of-type(2) { transform: translateX(2px); }
+.group:hover .navicon-invoices_register path:nth-of-type(3) { transform: translateX(1.2px); }
+
+@media (prefers-reduced-motion: reduce) {
+  .navicon, .navicon * { transition: none; }
+  .group:hover [class*="navicon-"],
+  .group:hover [class*="navicon-"] * { transform: none !important; }
+}
+
 /* ============================================================
    REACT GRID LAYOUT OVERRIDES
    ============================================================ */
