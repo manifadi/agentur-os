@@ -53,10 +53,10 @@ export interface DashboardConfig {
     sidebar_items?: SidebarItemId[]; // Reihenfolge + Sichtbarkeit der Sidebar-Items
 }
 
-export type SidebarItemId = 'dashboard' | 'projects_overview' | 'global_tasks' | 'resource_planning' | 'time_tracking' | 'kalender' | 'reporting' | 'absences';
+export type SidebarItemId = 'dashboard' | 'projects_overview' | 'global_tasks' | 'resource_planning' | 'time_tracking' | 'kalender' | 'reporting' | 'absences' | 'invoices_register';
 
 export const DEFAULT_SIDEBAR_ITEMS: SidebarItemId[] = [
-    'dashboard', 'projects_overview', 'global_tasks', 'resource_planning', 'time_tracking', 'kalender', 'absences'
+    'dashboard', 'projects_overview', 'global_tasks', 'resource_planning', 'time_tracking', 'kalender', 'absences', 'invoices_register'
     // 'reporting' bewusst nicht im default — User kann es in Einstellungen aktivieren
 ];
 
@@ -69,6 +69,7 @@ export const ALL_SIDEBAR_ITEMS: { id: SidebarItemId; label: string; href: string
     { id: 'kalender', label: 'Kalender', href: '/kalender' },
     { id: 'absences', label: 'Abwesenheiten', href: '/abwesenheiten' },
     { id: 'reporting', label: 'Reporting', href: '/reporting' },
+    { id: 'invoices_register', label: 'Rechnungsausgang', href: '/rechnungen' },
 ];
 
 export interface Employee {
@@ -291,7 +292,16 @@ export interface ProjectInvoice {
     invoice_date: string;
     invoice_contact_id?: string | null;
     signer_employee_id?: string | null; // Unterzeichner / Ansprechperson auf der Rechnung
-    status: 'draft' | 'final';
+    status: 'draft' | 'final' | 'sent' | 'canceled';
+    // Compliance (GoBD/BAO): ab 'final' unveränderbar, lückenlose Nummer, eingefrorenes PDF
+    sequential_number?: string | null; // lückenlose Rechnungsnummer (beim Festschreiben vergeben)
+    seq_counter?: number | null;
+    finalized_at?: string | null;
+    sent_at?: string | null;
+    canceled_at?: string | null;
+    cancels_invoice_id?: string | null; // bei Stornorechnung: Verweis auf Original
+    pdf_url?: string | null; // Pfad im 'invoices'-Storage (eingefrorenes PDF)
+    pdf_sha256?: string | null;
     version: number;
     created_at: string;
 }

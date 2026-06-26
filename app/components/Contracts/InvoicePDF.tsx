@@ -255,10 +255,10 @@ export default function InvoicePDF({ project, invoice, agency, client, signer }:
                     </View>
 
                     <View style={styles.metaBlock}>
-                        {invoice.invoice_number ? (
+                        {(invoice.sequential_number || invoice.invoice_number) ? (
                             <View style={styles.metaRow}>
                                 <Text style={styles.metaLabel}>Rechnungs-Nr.</Text>
-                                <Text style={styles.metaValue}>{invoice.invoice_number}</Text>
+                                <Text style={styles.metaValue}>{invoice.sequential_number || invoice.invoice_number}</Text>
                             </View>
                         ) : null}
                         {invoice.purchase_order_number ? (

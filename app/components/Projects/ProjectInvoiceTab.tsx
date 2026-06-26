@@ -2,8 +2,8 @@ import React, { useState, useEffect, useRef } from 'react';
 import { Project, AgencySettings, OrganizationTemplate, ClientContact, ProjectInvoice, ProjectPosition, Employee } from '../../types';
 import { supabase } from '../../supabaseClient';
 import { fillPlaceholders, buildGreeting, applyGreeting, PLACEHOLDER_HINT } from '../../utils/placeholders';
-import { FileText, Eye, X, Plus, User, Calculator, History, Download, Trash2, CheckCircle, AlertCircle, Info, Receipt, Edit3, ChevronDown, TrendingUp, Layers, Circle } from 'lucide-react';
-import { PDFDownloadLink, PDFViewer } from '@react-pdf/renderer';
+import { FileText, Eye, X, Plus, User, Calculator, History, Download, Trash2, CheckCircle, AlertCircle, Info, Receipt, Edit3, ChevronDown, TrendingUp, Layers, Circle, Lock, Send, RotateCcw, ShieldCheck } from 'lucide-react';
+import { PDFDownloadLink, PDFViewer, pdf } from '@react-pdf/renderer';
 import InvoicePDF from '../Contracts/InvoicePDF';
 import ContactModal from '../Modals/ContactModal';
 import ConfirmModal from '../Modals/ConfirmModal';
@@ -41,6 +41,8 @@ export default function ProjectInvoiceTab({ project, agencySettings, templates, 
     const [activeInvoice, setActiveInvoice] = useState<Partial<ProjectInvoice> | null>(null);
     const [invoiceToDelete, setInvoiceToDelete] = useState<string | null>(null);
     const [isConfirmingDelete, setIsConfirmingDelete] = useState(false);
+    const [busyId, setBusyId] = useState<string | null>(null); // läuft gerade Festschreiben/Storno
+    const [stornoTarget, setStornoTarget] = useState<ProjectInvoice | null>(null);
 
     // Draft State
     const [billingType, setBillingType] = useState<'full' | 'fraction' | 'positions'>('full');
@@ -296,6 +298,73 @@ export default function ProjectInvoiceTab({ project, agencySettings, templates, 
         else { toast.success('Rechnung gelöscht.'); fetchInvoices(); }
         setIsConfirmingDelete(false);
         setInvoiceToDelete(null);
+    };
+
+    // ── Compliance-Lebenszyklus (GoBD/BAO) ──────────────────────────────────
+    const renderInvoiceBlob = async (inv: ProjectInvoice) => {
+        const signer = employees.find(e => e.id === inv.signer_employee_id) || null;
+        return await pdf(
+            <InvoicePDF project={project} invoice={inv} agency={agencySettings} client={project.clients || null} signer={signer} />
+        ).toBlob();
+    };
+
+    // Entwurf festschreiben: RPC vergibt zuerst die lückenlose Nummer + sperrt,
+    // danach wird das PDF MIT dieser Nummer gerendert, ins Archiv geladen und der
+    // Pfad nachgetragen (eingefrorenes WORM-PDF).
+    const finalizeInvoice = async (inv: ProjectInvoice) => {
+        if (busyId) return;
+        setBusyId(inv.id);
+        try {
+            const { data, error } = await supabase.rpc('finalize_invoice', { p_invoice_id: inv.id, p_pdf_url: null });
+            if (error) { toast.error('Festschreiben fehlgeschlagen: ' + error.message); return; }
+            const finalized = (data as ProjectInvoice) || inv;
+
+            let archived = false;
+            try {
+                const blob = await renderInvoiceBlob(finalized);
+                const path = `${project.organization_id}/${inv.id}.pdf`;
+                const up = await supabase.storage.from('invoices').upload(path, blob, { upsert: true, contentType: 'application/pdf' });
+                if (!up.error) {
+                    const { error: pdfErr } = await supabase.rpc('set_invoice_pdf', { p_invoice_id: inv.id, p_pdf_url: path });
+                    archived = !pdfErr;
+                }
+            } catch { /* PDF-Archiv optional — Festschreiben gilt trotzdem */ }
+
+            toast.success(archived
+                ? `Festgeschrieben als ${finalized.sequential_number} & archiviert.`
+                : `Festgeschrieben als ${finalized.sequential_number} (PDF-Archiv übersprungen).`);
+            fetchInvoices();
+        } finally { setBusyId(null); }
+    };
+
+    const markSent = async (inv: ProjectInvoice) => {
+        const { error } = await supabase.rpc('mark_invoice_sent', { p_invoice_id: inv.id });
+        if (error) { toast.error('Fehler: ' + error.message); return; }
+        toast.success('Als gesendet markiert.'); fetchInvoices();
+    };
+
+    const performStorno = async () => {
+        const inv = stornoTarget; if (!inv) return;
+        setStornoTarget(null); setBusyId(inv.id);
+        try {
+            const { error } = await supabase.rpc('cancel_invoice', { p_invoice_id: inv.id, p_pdf_url: null });
+            if (error) { toast.error('Storno fehlgeschlagen: ' + error.message); return; }
+            toast.success('Storniert — Stornorechnung erstellt.'); fetchInvoices();
+        } finally { setBusyId(null); }
+    };
+
+    const openFrozenPdf = async (inv: ProjectInvoice) => {
+        if (!inv.pdf_url) { toast.error('Kein archiviertes PDF vorhanden.'); return; }
+        const { data, error } = await supabase.storage.from('invoices').createSignedUrl(inv.pdf_url, 3600);
+        if (error || !data?.signedUrl) { toast.error('PDF konnte nicht geöffnet werden.'); return; }
+        window.open(data.signedUrl, '_blank');
+    };
+
+    const INVOICE_STATUS_META: Record<string, { label: string; cls: string }> = {
+        draft:    { label: 'Entwurf',         cls: 'bg-warning-subtle text-warning-text' },
+        final:    { label: 'Festgeschrieben',  cls: 'bg-info-subtle text-info-text' },
+        sent:     { label: 'Gesendet',         cls: 'bg-success-subtle text-success-text' },
+        canceled: { label: 'Storniert',        cls: 'bg-danger-subtle text-danger-text' },
     };
 
     const stats = calculateProjectStats();
@@ -721,65 +790,85 @@ export default function ProjectInvoiceTab({ project, agencySettings, templates, 
                     </div>
                 ) : (
                     <div className="divide-y divide-default">
-                        {invoices.map((inv, idx) => {
-                            const isLatest = idx === 0;
+                        {invoices.map((inv) => {
+                            const meta = INVOICE_STATUS_META[inv.status] || INVOICE_STATUS_META.draft;
                             const isDraft = inv.status === 'draft';
+                            const isStorno = !!inv.cancels_invoice_id;
+                            const canStorno = inv.status === 'final' || inv.status === 'sent';
+                            const num = inv.sequential_number || inv.invoice_number;
+                            const busy = busyId === inv.id;
                             return (
                                 <div key={inv.id} className="flex items-center justify-between px-5 py-4 hover:bg-hover transition-colors group">
                                     <div className="flex items-center gap-4 min-w-0">
-                                        <div className={`w-9 h-9 rounded-xl flex items-center justify-center shrink-0 ${isDraft ? 'bg-warning-subtle text-warning' : 'bg-success-subtle text-success'}`}>
-                                            <FileText size={16} />
+                                        <div className={`w-9 h-9 rounded-xl flex items-center justify-center shrink-0 ${meta.cls}`}>
+                                            {isDraft ? <FileText size={16} /> : <Lock size={15} />}
                                         </div>
                                         <div className="min-w-0">
                                             <div className="flex items-center gap-2 mb-0.5 flex-wrap">
-                                                <span className="font-bold text-sm text-text-primary">{inv.invoice_number} – {inv.billed_data.title}</span>
-                                                <span className={`text-[10px] font-black uppercase tracking-wider px-1.5 py-0.5 rounded ${isDraft ? 'bg-warning-subtle text-warning' : 'bg-success-subtle text-success'}`}>
-                                                    {isDraft ? 'Entwurf' : 'Final'}
-                                                </span>
-                                                {isLatest && (
-                                                    <span className="text-[10px] font-black uppercase tracking-wider text-accent bg-accent/10 px-1.5 py-0.5 rounded">Aktuell</span>
+                                                <span className="font-bold text-sm text-text-primary">{num} – {inv.billed_data.title}</span>
+                                                <span className={`text-[10px] font-black uppercase tracking-wider px-1.5 py-0.5 rounded ${meta.cls}`}>{meta.label}</span>
+                                                {isStorno && (
+                                                    <span className="text-[10px] font-black uppercase tracking-wider px-1.5 py-0.5 rounded bg-danger-subtle text-danger-text">Storno</span>
                                                 )}
                                             </div>
                                             <div className="text-xs text-text-secondary">
                                                 {new Date(inv.invoice_date).toLocaleDateString('de-DE', { day: '2-digit', month: 'short', year: 'numeric' })}
-                                                {' · '}v{inv.version}
                                                 {' · '}<span className="font-bold">{inv.total_gross.toLocaleString('de-DE', { minimumFractionDigits: 2 })} €</span>
                                             </div>
                                         </div>
                                     </div>
-                                    <div className="flex items-center gap-1 opacity-0 group-hover:opacity-100 transition-opacity">
-                                        {isDraft && (
-                                            <button
-                                                onClick={() => handleEditInvoice(inv)}
-                                                className="p-2 text-accent hover:bg-accent/10 rounded-lg transition-colors"
-                                                title="Bearbeiten"
-                                            >
-                                                <Edit3 size={15} />
-                                            </button>
+                                    <div className="flex items-center gap-1">
+                                        {isDraft ? (
+                                            <>
+                                                <button onClick={() => handleEditInvoice(inv)} className="p-2 text-accent hover:bg-accent/10 rounded-lg transition-colors opacity-0 group-hover:opacity-100" title="Bearbeiten">
+                                                    <Edit3 size={15} />
+                                                </button>
+                                                <button
+                                                    onClick={() => {
+                                                        setBillingType(inv.billing_type);
+                                                        setBillingFraction(inv.billing_fraction || 1);
+                                                        setSelectedPositions(inv.billed_data.items?.map(i => ({ position_id: i.position_id, percentage: i.percentage })) || []);
+                                                        setIntroText(inv.intro_text || '');
+                                                        setOutroText(inv.outro_text || '');
+                                                        setInvoiceContactId(inv.invoice_contact_id || '');
+                                                        setSignerEmployeeId(inv.signer_employee_id || defaultSignerId);
+                                                        setShowPDFPreview(true);
+                                                    }}
+                                                    className="p-2 text-text-muted hover:text-text-primary hover:bg-hover rounded-lg transition-colors opacity-0 group-hover:opacity-100" title="Vorschau"
+                                                >
+                                                    <Eye size={15} />
+                                                </button>
+                                                <button onClick={() => handleDeleteInvoice(inv.id)} className="p-2 text-text-muted hover:text-danger hover:bg-danger-subtle rounded-lg transition-colors opacity-0 group-hover:opacity-100" title="Löschen">
+                                                    <Trash2 size={15} />
+                                                </button>
+                                                <button
+                                                    onClick={() => finalizeInvoice(inv)}
+                                                    disabled={busy}
+                                                    className="ml-1 inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-[12px] font-bold bg-accent text-accent-text hover:brightness-110 transition disabled:opacity-50"
+                                                    title="Rechtssicher festschreiben (danach unveränderbar)"
+                                                >
+                                                    <ShieldCheck size={14} /> {busy ? 'Läuft…' : 'Festschreiben'}
+                                                </button>
+                                            </>
+                                        ) : (
+                                            <>
+                                                {inv.pdf_url && (
+                                                    <button onClick={() => openFrozenPdf(inv)} className="p-2 text-text-muted hover:text-accent hover:bg-accent/10 rounded-lg transition-colors" title="Archiviertes PDF öffnen">
+                                                        <Download size={15} />
+                                                    </button>
+                                                )}
+                                                {inv.status === 'final' && (
+                                                    <button onClick={() => markSent(inv)} disabled={busy} className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-[12px] font-bold bg-subtle border border-default text-text-primary hover:border-accent hover:text-accent transition disabled:opacity-50" title="Als an den Kunden gesendet markieren">
+                                                        <Send size={13} /> Gesendet
+                                                    </button>
+                                                )}
+                                                {canStorno && (
+                                                    <button onClick={() => setStornoTarget(inv)} disabled={busy} className="p-2 text-text-muted hover:text-danger hover:bg-danger-subtle rounded-lg transition-colors" title="Stornieren (erzeugt Stornorechnung)">
+                                                        <RotateCcw size={15} />
+                                                    </button>
+                                                )}
+                                            </>
                                         )}
-                                        <button
-                                            onClick={() => {
-                                                setBillingType(inv.billing_type);
-                                                setBillingFraction(inv.billing_fraction || 1);
-                                                setSelectedPositions(inv.billed_data.items?.map(i => ({ position_id: i.position_id, percentage: i.percentage })) || []);
-                                                setIntroText(inv.intro_text || '');
-                                                setOutroText(inv.outro_text || '');
-                                                setInvoiceContactId(inv.invoice_contact_id || '');
-                                                setSignerEmployeeId(inv.signer_employee_id || defaultSignerId);
-                                                setShowPDFPreview(true);
-                                            }}
-                                            className="p-2 text-text-muted hover:text-text-primary hover:bg-hover rounded-lg transition-colors"
-                                            title="Vorschau"
-                                        >
-                                            <Eye size={15} />
-                                        </button>
-                                        <button
-                                            onClick={() => handleDeleteInvoice(inv.id)}
-                                            className="p-2 text-text-muted hover:text-danger hover:bg-danger-subtle rounded-lg transition-colors"
-                                            title="Löschen"
-                                        >
-                                            <Trash2 size={15} />
-                                        </button>
                                     </div>
                                 </div>
                             );
@@ -874,6 +963,16 @@ export default function ProjectInvoiceTab({ project, agencySettings, templates, 
                 issues={validationIssues}
                 onIgnore={() => { setShowValidationModal(false); setShowPDFPreview(true); }}
                 onCancel={() => setShowValidationModal(false)}
+            />
+
+            <ConfirmModal
+                isOpen={!!stornoTarget}
+                title="Rechnung stornieren"
+                message="Die festgeschriebene Rechnung bleibt unverändert erhalten; es wird eine verknüpfte Stornorechnung (negative Beträge) mit eigener Nummer erzeugt. Fortfahren?"
+                confirmText="Stornieren"
+                onConfirm={performStorno}
+                onCancel={() => setStornoTarget(null)}
+                type="danger"
             />
         </div>
     );
