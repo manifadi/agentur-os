@@ -1,11 +1,11 @@
 'use client';
 
 import React, { useEffect, useMemo, useState } from 'react';
-import { useParams, useRouter } from 'next/navigation';
+import { useParams, useRouter, useSearchParams } from 'next/navigation';
 import { supabase } from '../../supabaseClient';
 import { useApp } from '../../context/AppContext';
 import { Client, ClientContact, ClientLog, Project, ProjectInvoice, ProjectLink, TimeEntry } from '../../types';
-import { ArrowLeft, Phone, Mail, Globe, MapPin, Building, Trash, Edit2, Plus, User, Save, X, Briefcase, FileText, Send, Calendar, MoreHorizontal, TrendingUp, Receipt, Activity, Folder, Users as UsersIcon, ExternalLink, ArrowRight, AlertCircle, CheckCircle2, Clock, Info, Download } from 'lucide-react';
+import { ArrowLeft, Phone, Mail, Globe, MapPin, Building, Trash, Edit2, Plus, User, Save, X, Briefcase, FileText, Send, Calendar, MoreHorizontal, TrendingUp, Receipt, Activity, Folder, Users as UsersIcon, ExternalLink, ArrowRight, AlertCircle, CheckCircle2, Clock, Info, Download, Search } from 'lucide-react';
 import Checkbox from '../../components/UI/Checkbox';
 import { PDFViewer, PDFDownloadLink } from '@react-pdf/renderer';
 import CollectivePDF from '../../components/Contracts/CollectivePDF';
@@ -179,6 +179,7 @@ function InlineHeading({ value, onSave, editable, placeholder, textClass, requir
 export default function ClientDetailPage() {
     const params = useParams();
     const router = useRouter();
+    const searchParams = useSearchParams();
     const { session, currentUser, employees, agencySettings } = useApp();
     const clientId = params.id as string;
 
@@ -197,6 +198,7 @@ export default function ClientDetailPage() {
     const [collectiveMode, setCollectiveMode] = useState(false);
     const [selectedProjectIds, setSelectedProjectIds] = useState<string[]>([]);
     const [collectiveDocType, setCollectiveDocType] = useState<'invoice' | 'offer'>('invoice');
+    const [projectFilter, setProjectFilter] = useState(''); // Suche in der Projektauswahl (Sammelabrechnung)
     const [collectiveProjects, setCollectiveProjects] = useState<Project[] | null>(null); // mit Positionen, fürs PDF
     const [collectiveBuilding, setCollectiveBuilding] = useState(false);
     const [showCollectivePreview, setShowCollectivePreview] = useState(false);
@@ -252,6 +254,17 @@ export default function ClientDetailPage() {
             fetchClientData();
         }
     }, [clientId, session]);
+
+    // Deep-Link aus dem Dashboard: ?collective=invoice|offer → direkt in den
+    // Sammel-Auswahlmodus auf dem Projekte-Tab springen.
+    useEffect(() => {
+        const c = searchParams.get('collective');
+        if (c === 'invoice' || c === 'offer') {
+            setActiveTab('projects');
+            setCollectiveMode(true);
+            setCollectiveDocType(c);
+        }
+    }, [searchParams]);
 
     const fetchClientData = async () => {
         setLoading(true);
@@ -313,7 +326,9 @@ export default function ClientDetailPage() {
         [projects]
     );
 
-    const finalInvoices = useMemo(() => invoices.filter(i => i.status === 'final'), [invoices]);
+    // „Festgeschrieben" = ausgestellt (final/sent/canceled). Storni (negative Beträge,
+    // Status final) netten so die stornierten Originale korrekt aus dem Umsatz.
+    const finalInvoices = useMemo(() => invoices.filter(i => i.status !== 'draft'), [invoices]);
     const openInvoices = useMemo(() => invoices.filter(i => i.status === 'draft'), [invoices]);
 
     const totalRevenue = useMemo(
@@ -1114,10 +1129,21 @@ export default function ClientDetailPage() {
                                     </div>
 
                                     {collectiveMode && (
-                                        <div className="mb-4 p-3 rounded-xl bg-accent-subtle/40 border border-accent/20 text-[12px] text-text-secondary flex items-center gap-2">
-                                            <Info size={14} className="text-accent shrink-0" />
-                                            Wähle die Projekte aus, die gemeinsam abgerechnet bzw. angeboten werden sollen.
-                                        </div>
+                                        <>
+                                            <div className="mb-3 p-3 rounded-xl bg-accent-subtle/40 border border-accent/20 text-[12px] text-text-secondary flex items-center gap-2">
+                                                <Info size={14} className="text-accent shrink-0" />
+                                                Wähle die Projekte aus, die gemeinsam abgerechnet bzw. angeboten werden sollen.
+                                            </div>
+                                            <div className="relative mb-4">
+                                                <Search size={15} className="absolute left-3 top-1/2 -translate-y-1/2 text-text-placeholder pointer-events-none" />
+                                                <input
+                                                    value={projectFilter}
+                                                    onChange={e => setProjectFilter(e.target.value)}
+                                                    placeholder="Projekt suchen (Titel oder Job-Nr.)…"
+                                                    className="input-field !pl-9"
+                                                />
+                                            </div>
+                                        </>
                                     )}
 
                                     {projects.length === 0 ? (
@@ -1127,7 +1153,10 @@ export default function ClientDetailPage() {
                                         </div>
                                     ) : (
                                         <div className="space-y-2">
-                                            {projects.map(p => {
+                                            {(collectiveMode && projectFilter.trim()
+                                                ? projects.filter(p => `${p.title} ${p.job_number}`.toLowerCase().includes(projectFilter.toLowerCase()))
+                                                : projects
+                                            ).map(p => {
                                                 const revenue = projectRevenueMap[p.id] || 0;
                                                 const todos = (p as any).todos as { is_done?: boolean }[] | undefined;
                                                 const todoCount = todos?.length || 0;
@@ -1185,6 +1214,9 @@ export default function ClientDetailPage() {
                                                     </a>
                                                 );
                                             })}
+                                            {collectiveMode && projectFilter.trim() && projects.filter(p => `${p.title} ${p.job_number}`.toLowerCase().includes(projectFilter.toLowerCase())).length === 0 && (
+                                                <div className="text-center py-8 text-[13px] text-text-placeholder">Keine Projekte für „{projectFilter}".</div>
+                                            )}
                                         </div>
                                     )}
 
@@ -1246,7 +1278,11 @@ export default function ClientDetailPage() {
                                             <div className="space-y-2">
                                                 {invoices.map(inv => {
                                                     const proj = projects.find(p => p.id === inv.project_id);
-                                                    const isFinal = inv.status === 'final';
+                                                    const isDraft = inv.status === 'draft';
+                                                    const sm = inv.status === 'draft' ? { label: 'Entwurf', bg: 'var(--color-warning-subtle)', fg: 'var(--color-warning-text)', pill: 'bg-warning-subtle text-warning-text' }
+                                                        : inv.status === 'sent' ? { label: 'Gesendet', bg: 'var(--color-success-subtle)', fg: 'var(--color-success-text)', pill: 'bg-success-subtle text-success-text' }
+                                                        : inv.status === 'canceled' ? { label: 'Storniert', bg: 'var(--color-danger-subtle)', fg: 'var(--color-danger-text)', pill: 'bg-danger-subtle text-danger-text' }
+                                                        : { label: 'Festgeschrieben', bg: 'var(--color-info-subtle)', fg: 'var(--color-info-text)', pill: 'bg-info-subtle text-info-text' };
                                                     return (
                                                         <a
                                                             key={inv.id}
@@ -1255,16 +1291,14 @@ export default function ClientDetailPage() {
                                                             className="group w-full flex items-center gap-4 p-4 rounded-xl bg-subtle hover:bg-hover hover:shadow-sm border border-default hover:border-accent transition-all text-left"
                                                         >
                                                             <div className="w-10 h-10 rounded-xl flex items-center justify-center flex-shrink-0"
-                                                                style={isFinal
-                                                                    ? { background: 'var(--color-success-subtle)', color: 'var(--color-success-text)' }
-                                                                    : { background: 'var(--color-warning-subtle)', color: 'var(--color-warning-text)' }}>
-                                                                {isFinal ? <CheckCircle2 size={18} /> : <AlertCircle size={18} />}
+                                                                style={{ background: sm.bg, color: sm.fg }}>
+                                                                {isDraft ? <AlertCircle size={18} /> : <CheckCircle2 size={18} />}
                                                             </div>
                                                             <div className="flex-1 min-w-0">
                                                                 <div className="flex items-center gap-2 mb-0.5">
-                                                                    <span className="text-sm font-bold text-text-primary truncate group-hover:text-accent transition-colors">{inv.invoice_number}</span>
-                                                                    <span className={`text-[10px] font-bold px-2 py-0.5 rounded-full ${isFinal ? 'bg-success-subtle text-success-text' : 'bg-warning-subtle text-warning-text'}`}>
-                                                                        {isFinal ? 'Final' : 'Entwurf'}
+                                                                    <span className="text-sm font-bold text-text-primary truncate group-hover:text-accent transition-colors">{inv.sequential_number || inv.invoice_number}</span>
+                                                                    <span className={`text-[10px] font-bold px-2 py-0.5 rounded-full ${sm.pill}`}>
+                                                                        {sm.label}
                                                                     </span>
                                                                 </div>
                                                                 <div className="flex items-center gap-2 text-[10px] text-text-muted font-medium">
