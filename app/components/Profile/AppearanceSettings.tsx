@@ -102,49 +102,88 @@ export default function AppearanceSettings() {
     const activeCustomColor = themePrefs.customAccentColor || '#3B82F6';
 
     return (
-        <div className="space-y-5 max-w-2xl">
+        <div className="space-y-5">
 
-            {/* ── 1. Light / Dark Mode ── */}
-            <Section title="Erscheinungsbild" icon={Sun}>
-                <div className="grid grid-cols-3 gap-3">
-                    {([
-                        { id: 'light' as ThemeMode, label: 'Hell',    Icon: Sun },
-                        { id: 'dark'  as ThemeMode, label: 'Dunkel',  Icon: Moon },
-                        { id: 'system'as ThemeMode, label: 'System',  Icon: Monitor },
-                    ]).map(({ id, label, Icon: ModeIcon }) => {
-                        const active = themePrefs.themeMode === id;
-                        return (
-                            <button
-                                key={id}
-                                onClick={() => updateThemePrefs({ themeMode: id })}
-                                className="relative flex flex-col items-center gap-2 p-3 rounded-xl transition-all duration-150"
-                                style={{
-                                    background: active ? 'var(--accent-subtle)' : 'var(--bg-subtle)',
-                                    border: active ? '2px solid var(--accent)' : '2px solid var(--border-default)',
-                                    color: active ? 'var(--accent)' : 'var(--text-muted)',
-                                }}
-                            >
-                                <div
-                                    className="w-full rounded-lg overflow-hidden"
-                                    style={{ height: 44, border: '1px solid var(--border-default)' }}
+            {/* ── 1. Light/Dark Mode + 4. Hintergrund — beide kompakte 3er-Auswahlen, nebeneinander ab md ── */}
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
+                <Section title="Erscheinungsbild" icon={Sun}>
+                    <div className="grid grid-cols-3 gap-2 sm:gap-3">
+                        {([
+                            { id: 'light' as ThemeMode, label: 'Hell',    Icon: Sun },
+                            { id: 'dark'  as ThemeMode, label: 'Dunkel',  Icon: Moon },
+                            { id: 'system'as ThemeMode, label: 'System',  Icon: Monitor },
+                        ]).map(({ id, label, Icon: ModeIcon }) => {
+                            const active = themePrefs.themeMode === id;
+                            return (
+                                <button
+                                    key={id}
+                                    onClick={() => updateThemePrefs({ themeMode: id })}
+                                    className="relative flex flex-col items-center gap-2 p-3 rounded-xl transition-all duration-150"
+                                    style={{
+                                        background: active ? 'var(--accent-subtle)' : 'var(--bg-subtle)',
+                                        border: active ? '2px solid var(--accent)' : '2px solid var(--border-default)',
+                                        color: active ? 'var(--accent)' : 'var(--text-muted)',
+                                    }}
                                 >
-                                    <div className="w-full h-full flex items-center justify-center" style={{
-                                        background: id === 'dark' ? '#0F0F11' : id === 'light' ? '#F5F5F7' : 'linear-gradient(135deg, #F5F5F7 50%, #0F0F11 50%)',
-                                    }}>
-                                        <ModeIcon size={16} color={id === 'dark' ? '#FAFAFA' : id === 'light' ? '#111827' : 'gray'} />
+                                    <div
+                                        className="w-full rounded-lg overflow-hidden"
+                                        style={{ height: 44, border: '1px solid var(--border-default)' }}
+                                    >
+                                        <div className="w-full h-full flex items-center justify-center" style={{
+                                            background: id === 'dark' ? '#0F0F11' : id === 'light' ? '#F5F5F7' : 'linear-gradient(135deg, #F5F5F7 50%, #0F0F11 50%)',
+                                        }}>
+                                            <ModeIcon size={16} color={id === 'dark' ? '#FAFAFA' : id === 'light' ? '#111827' : 'gray'} />
+                                        </div>
                                     </div>
-                                </div>
-                                <span className="text-xs font-semibold">{label}</span>
-                                {active && (
-                                    <div className="absolute top-1.5 right-1.5 w-4 h-4 rounded-full flex items-center justify-center" style={{ background: 'var(--accent)' }}>
-                                        <Check size={9} color="white" strokeWidth={3} />
+                                    <span className="text-xs font-semibold">{label}</span>
+                                    {active && (
+                                        <div className="absolute top-1.5 right-1.5 w-4 h-4 rounded-full flex items-center justify-center" style={{ background: 'var(--accent)' }}>
+                                            <Check size={9} color="white" strokeWidth={3} />
+                                        </div>
+                                    )}
+                                </button>
+                            );
+                        })}
+                    </div>
+                </Section>
+
+                <Section title="Hintergrund" icon={Layout}>
+                    <div className="grid grid-cols-3 gap-2 sm:gap-3">
+                        {BACKGROUNDS.map(({ id, label, description, light, dark }) => {
+                            const active = themePrefs.backgroundStyle === id;
+                            const previewColor = isDark ? dark : light;
+                            return (
+                                <button
+                                    key={id}
+                                    onClick={() => updateThemePrefs({ backgroundStyle: id })}
+                                    className="relative flex flex-col items-center gap-2 p-3 rounded-xl transition-all duration-150"
+                                    style={{
+                                        background: active ? 'var(--accent-subtle)' : 'var(--bg-subtle)',
+                                        border: active ? '2px solid var(--accent)' : '2px solid var(--border-default)',
+                                        color: active ? 'var(--accent)' : 'var(--text-muted)',
+                                    }}
+                                >
+                                    <div className="w-full rounded-lg" style={{
+                                        height: 40,
+                                        background: previewColor,
+                                        border: '1px solid var(--border-default)',
+                                        boxShadow: 'inset 0 1px 3px rgba(0,0,0,0.05)'
+                                    }} />
+                                    <div className="text-center">
+                                        <div className="text-xs font-bold">{label}</div>
+                                        <div className="text-[10px] mt-0.5 hidden sm:block" style={{ color: 'var(--text-muted)' }}>{description}</div>
                                     </div>
-                                )}
-                            </button>
-                        );
-                    })}
-                </div>
-            </Section>
+                                    {active && (
+                                        <div className="absolute top-1.5 right-1.5 w-4 h-4 rounded-full flex items-center justify-center" style={{ background: 'var(--accent)' }}>
+                                            <Check size={9} color="white" strokeWidth={3} />
+                                        </div>
+                                    )}
+                                </button>
+                            );
+                        })}
+                    </div>
+                </Section>
+            </div>
 
             {/* ── 2. Akzentfarbe ── */}
             <Section title="Akzentfarbe" icon={Palette}>
@@ -251,44 +290,6 @@ export default function AppearanceSettings() {
                             </div>
                         </div>
                     ))}
-                </div>
-            </Section>
-
-            {/* ── 4. Hintergrund ── */}
-            <Section title="Hintergrund" icon={Layout}>
-                <div className="grid grid-cols-3 gap-3">
-                    {BACKGROUNDS.map(({ id, label, description, light, dark }) => {
-                        const active = themePrefs.backgroundStyle === id;
-                        const previewColor = isDark ? dark : light;
-                        return (
-                            <button
-                                key={id}
-                                onClick={() => updateThemePrefs({ backgroundStyle: id })}
-                                className="relative flex flex-col items-center gap-2 p-3 rounded-xl transition-all duration-150"
-                                style={{
-                                    background: active ? 'var(--accent-subtle)' : 'var(--bg-subtle)',
-                                    border: active ? '2px solid var(--accent)' : '2px solid var(--border-default)',
-                                    color: active ? 'var(--accent)' : 'var(--text-muted)',
-                                }}
-                            >
-                                <div className="w-full rounded-lg" style={{
-                                    height: 40,
-                                    background: previewColor,
-                                    border: '1px solid var(--border-default)',
-                                    boxShadow: 'inset 0 1px 3px rgba(0,0,0,0.05)'
-                                }} />
-                                <div className="text-center">
-                                    <div className="text-xs font-bold">{label}</div>
-                                    <div className="text-[10px] mt-0.5" style={{ color: 'var(--text-muted)' }}>{description}</div>
-                                </div>
-                                {active && (
-                                    <div className="absolute top-1.5 right-1.5 w-4 h-4 rounded-full flex items-center justify-center" style={{ background: 'var(--accent)' }}>
-                                        <Check size={9} color="white" strokeWidth={3} />
-                                    </div>
-                                )}
-                            </button>
-                        );
-                    })}
                 </div>
             </Section>
 

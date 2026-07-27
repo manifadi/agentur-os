@@ -147,11 +147,37 @@ export default function Settings({ session, employees, departments, onUpdate }: 
     };
 
     return (
-        <div className="flex" style={{ minHeight: '100%' }}>
+        <div className="flex flex-col lg:flex-row" style={{ minHeight: '100%' }}>
 
-            {/* ── Sidebar ─────────────────────────────────── */}
+            {/* ── Navigation: horizontale Tab-Leiste bis lg, vertikale Sidebar ab lg ── */}
+            <nav
+                className="lg:hidden shrink-0 overflow-x-auto scrollbar-none px-4 py-3"
+                style={{ borderBottom: '1px solid var(--border-default)' }}
+            >
+                <div className="flex items-center gap-1.5 w-max">
+                    {NAV.flatMap(({ adminOnly, items }) => (adminOnly && !isAdmin) ? [] : items).map(({ id, labelKey, icon: Icon }) => {
+                        const active = section === id;
+                        return (
+                            <button
+                                key={id}
+                                onClick={() => setSection(id)}
+                                className="flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs font-semibold whitespace-nowrap transition-all"
+                                style={{
+                                    background: active ? 'var(--accent)' : 'var(--bg-subtle)',
+                                    color: active ? '#fff' : 'var(--text-secondary)',
+                                    border: active ? 'none' : '1px solid var(--border-default)',
+                                }}
+                            >
+                                <Icon size={13} />
+                                {t(labelKey)}
+                            </button>
+                        );
+                    })}
+                </div>
+            </nav>
+
             <aside
-                className="w-52 shrink-0 py-8 px-3 space-y-6"
+                className="hidden lg:block w-52 shrink-0 py-8 px-3 space-y-6"
                 style={{ borderRight: '1px solid var(--border-default)' }}
             >
                 {NAV.map(({ groupKey, adminOnly, items }) => {
@@ -189,55 +215,81 @@ export default function Settings({ session, employees, departments, onUpdate }: 
             </aside>
 
             {/* ── Content ─────────────────────────────────── */}
-            <main className="flex-1 overflow-y-auto px-8 py-8">
+            <main className="flex-1 overflow-y-auto px-4 sm:px-6 lg:px-8 py-6 lg:py-8">
 
                     {/* ── PROFIL ── */}
                     {section === 'profil' && (
-                        <div className="max-w-xl space-y-5">
+                        <div className="space-y-5">
                             <SectionHeader
                                 title={t('settings.profile')}
                                 subtitle={t('settings.profileSubtitle')}
                             />
 
-                            {/* Avatar */}
-                            <Card>
-                                <div className="flex items-center gap-5">
-                                    <div className="relative group shrink-0">
-                                        <UserAvatar
-                                            src={avatarUrl}
-                                            name={name}
-                                            initials={initials}
-                                            size="xl"
-                                            className="shadow-sm"
-                                        />
-                                        <label className="absolute inset-0 flex items-center justify-center bg-black/40 rounded-full opacity-0 group-hover:opacity-100 transition cursor-pointer">
-                                            <Camera size={20} className="text-white" />
-                                            <input type="file" className="hidden" accept="image/*" onChange={handleAvatarUpload} />
-                                        </label>
+                            {/* Avatar + Sprache — beide kompakt, stehen ab md nebeneinander */}
+                            <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
+                                <Card>
+                                    <div className="flex items-center gap-5">
+                                        <div className="relative group shrink-0">
+                                            <UserAvatar
+                                                src={avatarUrl}
+                                                name={name}
+                                                initials={initials}
+                                                size="xl"
+                                                className="shadow-sm"
+                                            />
+                                            <label className="absolute inset-0 flex items-center justify-center bg-black/40 rounded-full opacity-0 group-hover:opacity-100 transition cursor-pointer">
+                                                <Camera size={20} className="text-white" />
+                                                <input type="file" className="hidden" accept="image/*" onChange={handleAvatarUpload} />
+                                            </label>
+                                        </div>
+                                        <div className="min-w-0">
+                                            <p className="font-bold text-text-primary truncate">{name || '—'}</p>
+                                            <p className="text-sm text-text-muted truncate">{session?.user?.email}</p>
+                                            {currentUser?.job_title && (
+                                                <p className="text-xs text-text-muted mt-0.5 truncate">{currentUser.job_title}</p>
+                                            )}
+                                            <span
+                                                className="inline-block mt-2 text-[10px] font-bold uppercase px-2 py-0.5 rounded-full"
+                                                style={{
+                                                    background: isAdmin ? 'var(--accent-subtle)' : 'var(--bg-subtle)',
+                                                    color: isAdmin ? 'var(--accent)' : 'var(--text-muted)',
+                                                }}
+                                            >
+                                                {isAdmin ? t('settings.admin') : t('settings.employee')}
+                                            </span>
+                                        </div>
                                     </div>
-                                    <div>
-                                        <p className="font-bold text-text-primary">{name || '—'}</p>
-                                        <p className="text-sm text-text-muted">{session?.user?.email}</p>
-                                        {currentUser?.job_title && (
-                                            <p className="text-xs text-text-muted mt-0.5">{currentUser.job_title}</p>
-                                        )}
-                                        <span
-                                            className="inline-block mt-2 text-[10px] font-bold uppercase px-2 py-0.5 rounded-full"
-                                            style={{
-                                                background: isAdmin ? 'var(--accent-subtle)' : 'var(--bg-subtle)',
-                                                color: isAdmin ? 'var(--accent)' : 'var(--text-muted)',
-                                            }}
-                                        >
-                                            {isAdmin ? t('settings.admin') : t('settings.employee')}
-                                        </span>
+                                </Card>
+
+                                <Card>
+                                    <p className="text-xs font-bold uppercase tracking-wide mb-1 flex items-center gap-1.5 text-text-muted">
+                                        <Languages size={12} /> {t('settings.language')}
+                                    </p>
+                                    <p className="text-xs mb-3 text-text-muted">{t('settings.languageSubtitle')}</p>
+                                    <div className="inline-flex p-1 rounded-xl gap-1" style={{ background: 'var(--bg-subtle)', border: '1px solid var(--border-default)' }}>
+                                        {([['de', t('settings.languageGerman')], ['en', t('settings.languageEnglish')]] as [Locale, string][]).map(([loc, label]) => {
+                                            const active = currentLocale === loc;
+                                            return (
+                                                <button
+                                                    key={loc}
+                                                    onClick={() => handleSetLocale(loc)}
+                                                    className="px-4 py-1.5 rounded-lg text-sm font-semibold transition-all"
+                                                    style={active
+                                                        ? { background: 'var(--accent)', color: 'var(--accent-text)' }
+                                                        : { color: 'var(--text-secondary)' }}
+                                                >
+                                                    {label}
+                                                </button>
+                                            );
+                                        })}
                                     </div>
-                                </div>
-                            </Card>
+                                </Card>
+                            </div>
 
                             {/* Form */}
                             <Card>
                                 <Label>{t('settings.personalData')}</Label>
-                                <div className="grid grid-cols-2 gap-4 mt-4">
+                                <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 mt-4">
                                     <Field label={t('settings.name')}>
                                         <input className={INPUT} value={name} onChange={e => setName(e.target.value)} />
                                     </Field>
@@ -256,31 +308,6 @@ export default function Settings({ session, employees, departments, onUpdate }: 
                                 </div>
                                 <div className="flex justify-end pt-5">
                                     <SaveButton onClick={handleSaveProfile} loading={loading} saved={saved} />
-                                </div>
-                            </Card>
-
-                            {/* Sprache / Language */}
-                            <Card>
-                                <p className="text-xs font-bold uppercase tracking-wide mb-1 flex items-center gap-1.5 text-text-muted">
-                                    <Languages size={12} /> {t('settings.language')}
-                                </p>
-                                <p className="text-xs mb-3 text-text-muted">{t('settings.languageSubtitle')}</p>
-                                <div className="inline-flex p-1 rounded-xl gap-1" style={{ background: 'var(--bg-subtle)', border: '1px solid var(--border-default)' }}>
-                                    {([['de', t('settings.languageGerman')], ['en', t('settings.languageEnglish')]] as [Locale, string][]).map(([loc, label]) => {
-                                        const active = currentLocale === loc;
-                                        return (
-                                            <button
-                                                key={loc}
-                                                onClick={() => handleSetLocale(loc)}
-                                                className="px-4 py-1.5 rounded-lg text-sm font-semibold transition-all"
-                                                style={active
-                                                    ? { background: 'var(--accent)', color: 'var(--accent-text)' }
-                                                    : { color: 'var(--text-secondary)' }}
-                                            >
-                                                {label}
-                                            </button>
-                                        );
-                                    })}
                                 </div>
                             </Card>
 
@@ -303,9 +330,9 @@ export default function Settings({ session, employees, departments, onUpdate }: 
                         </div>
                     )}
 
-                    {/* ── KALENDER ── */}
+                    {/* ── KALENDER — volle Breite, Liste kann lang werden ── */}
                     {section === 'kalender' && currentUser && (
-                        <div className="max-w-2xl space-y-5">
+                        <div className="space-y-5">
                             <SectionHeader
                                 title="Kalender-Verbindungen"
                                 subtitle="Verbinde Google Kalender, Outlook, Troi oder Apple iCloud — jeder Nutzer verwaltet seine eigenen Verbindungen."
@@ -321,7 +348,7 @@ export default function Settings({ session, employees, departments, onUpdate }: 
 
                     {/* ── NAVIGATION ── */}
                     {section === 'navigation' && currentUser && (
-                        <div className="max-w-2xl space-y-5">
+                        <div className="space-y-5">
                             <SectionHeader
                                 title="Navigation"
                                 subtitle="Welche Einträge in der Sidebar erscheinen und in welcher Reihenfolge."
@@ -334,7 +361,7 @@ export default function Settings({ session, employees, departments, onUpdate }: 
 
                     {/* ── DESIGN ── */}
                     {section === 'design' && (
-                        <div className="max-w-xl space-y-5">
+                        <div className="space-y-5">
                             <SectionHeader
                                 title="Design & Thema"
                                 subtitle="Dark Mode, Schriftart und Akzentfarben — auf allen Geräten synchronisiert."
@@ -345,7 +372,7 @@ export default function Settings({ session, employees, departments, onUpdate }: 
 
                     {/* ── UNTERNEHMEN ── */}
                     {section === 'unternehmen' && isAdmin && (
-                        <div className="max-w-2xl space-y-5">
+                        <div className="space-y-5">
                             <SectionHeader
                                 title="Unternehmen"
                                 subtitle="Firmendaten für Angebote, Rechnungen und Verträge."
@@ -372,7 +399,7 @@ export default function Settings({ session, employees, departments, onUpdate }: 
 
                     {/* ── ABTEILUNGEN ── */}
                     {section === 'abteilungen' && isAdmin && currentUser && (
-                        <div className="max-w-2xl space-y-5">
+                        <div className="space-y-5">
                             <SectionHeader
                                 title="Abteilungen"
                                 subtitle="Lege Abteilungen an, denen du Mitarbeiter im Team-Bereich zuordnen kannst."
@@ -398,7 +425,7 @@ export default function Settings({ session, employees, departments, onUpdate }: 
 
                     {/* ── BRANDING ── */}
                     {section === 'branding' && isAdmin && (
-                        <div className="max-w-xl space-y-5">
+                        <div className="space-y-5">
                             <SectionHeader
                                 title="Branding"
                                 subtitle="App-Logo und Dokumenten-Header für PDFs."
@@ -409,7 +436,7 @@ export default function Settings({ session, employees, departments, onUpdate }: 
 
                     {/* ── VORLAGEN ── */}
                     {section === 'vorlagen' && isAdmin && (
-                        <div className="max-w-3xl space-y-5">
+                        <div className="space-y-5">
                             <SectionHeader
                                 title="Vorlagen"
                                 subtitle="Textbausteine für Einleitung und Schluss von Angeboten und Verträgen."

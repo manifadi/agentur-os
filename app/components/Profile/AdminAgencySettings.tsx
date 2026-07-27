@@ -223,80 +223,82 @@ export default function AdminAgencySettings({ section }: Props) {
             {/* ── COMPANY SECTION ── */}
             {showCompany && (
                 <>
-                    {/* Firmendaten */}
-                    <div className={CARD}>
-                        <SectionTitle>Firmendaten</SectionTitle>
-                        <div className="grid grid-cols-1 md:grid-cols-2 gap-5 mt-4">
-                            <Field label="Firmenname">
-                                <input className={INPUT} value={settings?.company_name || ''} onChange={e => set('company_name', e.target.value)} placeholder="Muster Agentur GmbH" />
-                            </Field>
-                            <Field label="Adresse">
-                                <textarea className={INPUT + ' h-10 resize-none'} value={settings?.address || ''} onChange={e => set('address', e.target.value)} placeholder="Musterstraße 1, 1010 Wien" />
-                            </Field>
-                            <Field label="UID-Nummer / Steuernummer">
-                                <input className={INPUT} value={settings?.tax_id || ''} onChange={e => set('tax_id', e.target.value)} placeholder="ATU12345678" />
-                            </Field>
-                            <Field label="Firmenbuchnummer">
-                                <input className={INPUT} value={settings?.commercial_register || ''} onChange={e => set('commercial_register', e.target.value)} placeholder="FN 123456 x" />
-                            </Field>
+                    {/* Firmendaten + Kontakt & Web — beide moderat groß, nebeneinander ab lg */}
+                    <div className="grid grid-cols-1 lg:grid-cols-2 gap-5">
+                        <div className={CARD}>
+                            <SectionTitle>Firmendaten</SectionTitle>
+                            <div className="grid grid-cols-1 sm:grid-cols-2 gap-5 mt-4">
+                                <Field label="Firmenname">
+                                    <input className={INPUT} value={settings?.company_name || ''} onChange={e => set('company_name', e.target.value)} placeholder="Muster Agentur GmbH" />
+                                </Field>
+                                <Field label="Adresse">
+                                    <textarea className={INPUT + ' h-10 resize-none'} value={settings?.address || ''} onChange={e => set('address', e.target.value)} placeholder="Musterstraße 1, 1010 Wien" />
+                                </Field>
+                                <Field label="UID-Nummer / Steuernummer">
+                                    <input className={INPUT} value={settings?.tax_id || ''} onChange={e => set('tax_id', e.target.value)} placeholder="ATU12345678" />
+                                </Field>
+                                <Field label="Firmenbuchnummer">
+                                    <input className={INPUT} value={settings?.commercial_register || ''} onChange={e => set('commercial_register', e.target.value)} placeholder="FN 123456 x" />
+                                </Field>
+                            </div>
+                        </div>
+
+                        <div className={CARD}>
+                            <SectionTitle>Kontakt & Web</SectionTitle>
+                            <div className="grid grid-cols-1 sm:grid-cols-2 gap-5 mt-4">
+                                <Field label="E-Mail">
+                                    <input className={INPUT} value={settings?.general_email || ''} onChange={e => set('general_email', e.target.value)} placeholder="office@agentur.com" />
+                                </Field>
+                                <Field label="Telefon">
+                                    <input className={INPUT} value={settings?.general_phone || ''} onChange={e => set('general_phone', e.target.value)} placeholder="+43 1 234 56 78" />
+                                </Field>
+                                <Field label="Webseite">
+                                    <input className={INPUT} value={settings?.website || ''} onChange={e => set('website', e.target.value)} placeholder="www.agentur.com" />
+                                </Field>
+                            </div>
                         </div>
                     </div>
 
-                    {/* Kontakt */}
-                    <div className={CARD}>
-                        <SectionTitle>Kontakt & Web</SectionTitle>
-                        <div className="grid grid-cols-1 md:grid-cols-3 gap-5 mt-4">
-                            <Field label="E-Mail">
-                                <input className={INPUT} value={settings?.general_email || ''} onChange={e => set('general_email', e.target.value)} placeholder="office@agentur.com" />
-                            </Field>
-                            <Field label="Telefon">
-                                <input className={INPUT} value={settings?.general_phone || ''} onChange={e => set('general_phone', e.target.value)} placeholder="+43 1 234 56 78" />
-                            </Field>
-                            <Field label="Webseite">
-                                <input className={INPUT} value={settings?.website || ''} onChange={e => set('website', e.target.value)} placeholder="www.agentur.com" />
-                            </Field>
+                    {/* Bankverbindung + Rechnungen — ebenfalls nebeneinander ab lg */}
+                    <div className="grid grid-cols-1 lg:grid-cols-2 gap-5">
+                        <div className={CARD}>
+                            <SectionTitle>Bankverbindung</SectionTitle>
+                            <div className="grid grid-cols-1 sm:grid-cols-2 gap-5 mt-4">
+                                <Field label="Bank">
+                                    <input className={INPUT} value={settings?.bank_name || ''} onChange={e => set('bank_name', e.target.value)} />
+                                </Field>
+                                <Field label="IBAN">
+                                    <input className={INPUT} value={settings?.iban || ''} onChange={e => set('iban', e.target.value)} />
+                                </Field>
+                                <Field label="BIC">
+                                    <input className={INPUT} value={settings?.bic || ''} onChange={e => set('bic', e.target.value)} />
+                                </Field>
+                            </div>
                         </div>
-                    </div>
 
-                    {/* Bankverbindung */}
-                    <div className={CARD}>
-                        <SectionTitle>Bankverbindung</SectionTitle>
-                        <div className="grid grid-cols-1 md:grid-cols-3 gap-5 mt-4">
-                            <Field label="Bank">
-                                <input className={INPUT} value={settings?.bank_name || ''} onChange={e => set('bank_name', e.target.value)} />
-                            </Field>
-                            <Field label="IBAN">
-                                <input className={INPUT} value={settings?.iban || ''} onChange={e => set('iban', e.target.value)} />
-                            </Field>
-                            <Field label="BIC">
-                                <input className={INPUT} value={settings?.bic || ''} onChange={e => set('bic', e.target.value)} />
-                            </Field>
-                        </div>
-                    </div>
-
-                    {/* Rechnungen */}
-                    <div className={CARD}>
-                        <SectionTitle>Rechnungen</SectionTitle>
-                        <div className="grid grid-cols-1 md:grid-cols-2 gap-5 mt-4">
-                            <Field label="Standard-Mehrwertsteuer (%)">
-                                <input className={INPUT} type="number" min="0" max="100"
-                                    value={settings?.default_tax_rate ?? 20}
-                                    onChange={e => set('default_tax_rate', parseFloat(e.target.value) || 0)}
-                                    placeholder="20" />
-                                <p className="text-xs text-text-muted mt-1">z.B. 20 für Österreich, 19 für Deutschland</p>
-                            </Field>
-                            <Field label="Rechnungsnummer-Präfix">
-                                <input className={INPUT} value={settings?.invoice_number_prefix || 'RE'}
-                                    onChange={e => set('invoice_number_prefix', e.target.value)} placeholder="RE" />
-                                <p className="text-xs text-text-muted mt-1">z.B. "RE" → RE-2025-001</p>
-                            </Field>
-                        </div>
-                        <div className="mt-5">
-                            <Field label="Footer Text (erscheint auf allen Dokumenten)">
-                                <textarea className={INPUT + ' h-20 mt-1'} value={settings?.footer_text || ''}
-                                    onChange={e => set('footer_text', e.target.value)}
-                                    placeholder="z.B. Geschäftsführung: Max Mustermann | Gerichtsstand: Wien" />
-                            </Field>
+                        <div className={CARD}>
+                            <SectionTitle>Rechnungen</SectionTitle>
+                            <div className="grid grid-cols-1 sm:grid-cols-2 gap-5 mt-4">
+                                <Field label="Standard-Mehrwertsteuer (%)">
+                                    <input className={INPUT} type="number" min="0" max="100"
+                                        value={settings?.default_tax_rate ?? 20}
+                                        onChange={e => set('default_tax_rate', parseFloat(e.target.value) || 0)}
+                                        placeholder="20" />
+                                    <p className="text-xs text-text-muted mt-1">z.B. 20 für Österreich, 19 für Deutschland</p>
+                                </Field>
+                                <Field label="Rechnungsnummer-Präfix">
+                                    <input className={INPUT} value={settings?.invoice_number_prefix || 'RE'}
+                                        onChange={e => set('invoice_number_prefix', e.target.value)} placeholder="RE" />
+                                    <p className="text-xs text-text-muted mt-1">z.B. "RE" → RE-2025-001</p>
+                                </Field>
+                            </div>
+                            <div className="mt-5">
+                                <Field label="Footer Text (erscheint auf allen Dokumenten)">
+                                    <textarea className={INPUT + ' h-20 mt-1'} value={settings?.footer_text || ''}
+                                        onChange={e => set('footer_text', e.target.value)}
+                                        placeholder="z.B. Geschäftsführung: Max Mustermann | Gerichtsstand: Wien" />
+                                </Field>
+                            </div>
                         </div>
                     </div>
 
@@ -342,7 +344,7 @@ export default function AdminAgencySettings({ section }: Props) {
 
             {/* ── BRANDING SECTION ── */}
             {showBranding && (
-                <>
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
                     {/* App Logo */}
                     <div className={CARD}>
                         <SectionTitle>App Logo</SectionTitle>
@@ -386,7 +388,7 @@ export default function AdminAgencySettings({ section }: Props) {
                             <button onClick={() => set('document_header_url', '')} className="ml-3 text-xs text-text-muted hover:text-red-500 transition">Entfernen</button>
                         )}
                     </div>
-                </>
+                </div>
             )}
 
             {/* ── TEMPLATES SECTION ── */}
