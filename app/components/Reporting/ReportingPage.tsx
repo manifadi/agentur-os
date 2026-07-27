@@ -1,12 +1,12 @@
 'use client';
 import React, { useState, useMemo } from 'react';
-import { Download, Users, User, Calendar, Folder, Building2, Clock, Pencil, Trash2, Plus, FileText } from 'lucide-react';
+import { Download, Users, User, Calendar, Folder, Building2, Clock, Pencil, Trash2, Plus, FileText, ArrowRight, ArrowLeft, Pause } from 'lucide-react';
 import { useApp } from '../../context/AppContext';
 import { supabase } from '../../supabaseClient';
 import { TimeEntry, Employee, AttendanceEntry } from '../../types';
 import {
     startOfWeek, endOfWeek, startOfMonth, endOfMonth,
-    isoDate, formatRangeLabel, aggregatePeriod, aggregateAttendance, attendanceHours,
+    isoDate, formatRangeLabel, aggregatePeriod, aggregateAttendance, attendanceHours, buildAttendanceSegments,
     buildCsv, buildAttendanceCsv, buildTimeEntriesCsv, downloadCsv,
 } from '../../utils/reporting';
 import { useRealtimeTable } from '../../hooks/useRealtimeTable';
@@ -421,23 +421,39 @@ function AttendanceSection({
                                         <div className="text-xs font-bold tabular-nums" style={{ color: 'var(--text-secondary)' }}>{formatHours(day.hours)} h</div>
                                     </div>
                                     <div className="space-y-1.5">
-                                        {day.sessions.map(s => (
-                                            <div key={s.id} className="group flex items-center gap-3 px-3 py-2 rounded-lg"
-                                                style={{ background: 'var(--bg-subtle)', border: '1px solid var(--border-default)' }}>
-                                                <span className="text-xs tabular-nums font-semibold" style={{ color: 'var(--text-primary)' }}>
-                                                    {fmtClock(s.clock_in)} – {s.clock_out ? fmtClock(s.clock_out) : <span style={{ color: 'var(--color-success)' }}>läuft…</span>}
-                                                </span>
-                                                <span className="text-[11px] tabular-nums" style={{ color: 'var(--text-muted)' }}>
-                                                    {formatHours(attendanceHours(s))} h
-                                                </span>
-                                                {s.note && <span className="text-[11px] truncate" style={{ color: 'var(--text-muted)' }}>· {s.note}</span>}
-                                                {canEdit && (
-                                                    <div className="ml-auto flex items-center gap-0.5 opacity-0 group-hover:opacity-100 transition">
-                                                        <button onClick={() => onEdit(s)} title="Bearbeiten" className="p-1 rounded" style={{ color: 'var(--text-muted)' }}><Pencil size={13} /></button>
-                                                        <button onClick={() => onDelete(s)} title="Löschen" className="p-1 rounded" style={{ color: 'var(--text-muted)' }}><Trash2 size={13} /></button>
-                                                    </div>
-                                                )}
-                                            </div>
+                                        {buildAttendanceSegments(day.sessions).map((seg, i) => (
+                                            seg.type === 'work' && seg.session ? (
+                                                <div key={i} className="group flex items-center gap-3 px-3 py-2 rounded-lg"
+                                                    style={{ background: 'var(--bg-subtle)', border: '1px solid var(--border-default)' }}>
+                                                    <span className="flex items-center gap-1 shrink-0">
+                                                        <ArrowRight size={11} style={{ color: 'var(--color-success)' }} strokeWidth={2.5} />
+                                                        <ArrowLeft size={11} style={{ color: 'var(--color-danger)' }} strokeWidth={2.5} />
+                                                    </span>
+                                                    <span className="text-xs tabular-nums font-semibold" style={{ color: 'var(--text-primary)' }}>
+                                                        {fmtClock(seg.session.clock_in)} – {seg.session.clock_out ? fmtClock(seg.session.clock_out) : <span style={{ color: 'var(--color-success)' }}>läuft…</span>}
+                                                    </span>
+                                                    <span className="text-[11px] tabular-nums" style={{ color: 'var(--text-muted)' }}>
+                                                        {formatHours(attendanceHours(seg.session))} h
+                                                    </span>
+                                                    {seg.session.note && <span className="text-[11px] truncate" style={{ color: 'var(--text-muted)' }}>· {seg.session.note}</span>}
+                                                    {canEdit && (
+                                                        <div className="ml-auto flex items-center gap-0.5 opacity-0 group-hover:opacity-100 transition">
+                                                            <button onClick={() => onEdit(seg.session!)} title="Bearbeiten" className="p-1 rounded" style={{ color: 'var(--text-muted)' }}><Pencil size={13} /></button>
+                                                            <button onClick={() => onDelete(seg.session!)} title="Löschen" className="p-1 rounded" style={{ color: 'var(--text-muted)' }}><Trash2 size={13} /></button>
+                                                        </div>
+                                                    )}
+                                                </div>
+                                            ) : (
+                                                <div key={i} className="flex items-center gap-3 px-3 py-2 rounded-lg">
+                                                    <span className="shrink-0">
+                                                        <Pause size={11} style={{ color: 'var(--color-warning)' }} fill="currentColor" />
+                                                    </span>
+                                                    <span className="text-xs tabular-nums font-medium" style={{ color: 'var(--text-muted)' }}>
+                                                        {fmtClock(seg.start)} – {seg.end ? fmtClock(seg.end) : '…'}
+                                                    </span>
+                                                    <span className="text-[11px] tabular-nums" style={{ color: 'var(--text-placeholder)' }}>Pause</span>
+                                                </div>
+                                            )
                                         ))}
                                     </div>
                                 </div>

@@ -207,6 +207,26 @@ export function aggregateAttendance(
     };
 }
 
+export interface AttendanceSegment {
+    type: 'work' | 'pause';
+    start: string;
+    end: string | null;
+    session?: AttendanceEntry; // nur bei 'work' gesetzt — die Session zum Bearbeiten
+}
+
+/** Baut aus chronologisch sortierten Sessions eines Tages die Timeline: jede
+ *  Lücke zwischen zwei Sessions wird als Pause-Segment eingeschoben. Genutzt
+ *  von Dashboard-Widget und Reporting, damit beide dieselbe Darstellung zeigen. */
+export function buildAttendanceSegments(sessions: AttendanceEntry[]): AttendanceSegment[] {
+    const rows: AttendanceSegment[] = [];
+    sessions.forEach((e, i) => {
+        rows.push({ type: 'work', start: e.clock_in, end: e.clock_out ?? null, session: e });
+        const next = sessions[i + 1];
+        if (e.clock_out && next) rows.push({ type: 'pause', start: e.clock_out, end: next.clock_in });
+    });
+    return rows;
+}
+
 export function countBusinessDays(from: Date, to: Date): number {
     let count = 0;
     const cursor = new Date(from);

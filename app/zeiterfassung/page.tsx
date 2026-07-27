@@ -4,8 +4,7 @@ import React, { useState, useEffect } from 'react';
 import { useApp } from '../context/AppContext';
 import { supabase } from '../supabaseClient';
 import DaySwitcher from '../components/TimeTracking/DaySwitcher';
-import TimeStats from '../components/TimeTracking/TimeStats';
-import TimeStream from '../components/TimeTracking/TimeStream';
+import ProjectTimeCard from '../components/TimeTracking/ProjectTimeCard';
 import TimeEntryModal from '../components/Modals/TimeEntryModal';
 import ConfirmModal from '../components/Modals/ConfirmModal';
 import { Plus } from 'lucide-react';
@@ -116,8 +115,6 @@ export default function ZeiterfassungPage() {
         setIsModalOpen(true);
     };
 
-    const totalHours = entries.reduce((sum, e) => sum + Number(e.hours), 0);
-
     return (
         <div className="flex h-screen bg-surface">
             <main className="flex-1 flex flex-col h-full overflow-hidden">
@@ -134,35 +131,29 @@ export default function ZeiterfassungPage() {
                             Stunden erfassen & überblicken
                         </p>
                     </div>
-                    <DaySwitcher currentDate={currentDate} onDateChange={setCurrentDate} markedDates={entryDates} />
+                    <div className="flex items-center gap-3 flex-wrap">
+                        <DaySwitcher currentDate={currentDate} onDateChange={setCurrentDate} markedDates={entryDates} />
+                        <button
+                            onClick={() => { setEditingEntry(null); setIsModalOpen(true); }}
+                            className="inline-flex items-center justify-center gap-2 px-5 py-3.5 rounded-full text-[13px] font-semibold transition-all active:scale-[0.98] shadow-sm shrink-0"
+                            style={{ background: 'var(--accent)', color: 'var(--accent-text)' }}
+                            onMouseEnter={e => (e.currentTarget.style.filter = 'brightness(1.08)')}
+                            onMouseLeave={e => (e.currentTarget.style.filter = '')}
+                        >
+                            <Plus size={16} />
+                            Zeit erfassen
+                        </button>
+                    </div>
                 </header>
 
                 <div className="flex-1 overflow-y-auto p-8 bg-subtle/30">
-                    <div className="max-w-3xl mx-auto space-y-8">
-                        {/* Summary & Stats */}
-                        <div className="flex flex-col md:flex-row gap-6">
-                            <div className="flex-1">
-                                <TimeStats totalHours={totalHours} />
-                            </div>
-                            <button
-                                onClick={() => { setEditingEntry(null); setIsModalOpen(true); }}
-                                className="inline-flex items-center justify-center gap-2 px-5 py-3 rounded-xl text-[13px] font-semibold transition-all active:scale-[0.98] shadow-sm"
-                                style={{ background: 'var(--accent)', color: 'var(--accent-text)' }}
-                                onMouseEnter={e => (e.currentTarget.style.filter = 'brightness(1.08)')}
-                                onMouseLeave={e => (e.currentTarget.style.filter = '')}
-                            >
-                                <Plus size={16} />
-                                Zeit erfassen
-                            </button>
-                        </div>
-
-                        {/* Stream */}
-                        <TimeStream
-                            entries={entries}
-                            onEdit={handleEdit}
-                            onDelete={handleDelete}
-                        />
-                    </div>
+                    <ProjectTimeCard
+                        entries={entries}
+                        currentUser={currentUser}
+                        selectedDate={currentDate}
+                        onEdit={handleEdit}
+                        onDelete={handleDelete}
+                    />
                 </div>
 
                 {currentUser && (
