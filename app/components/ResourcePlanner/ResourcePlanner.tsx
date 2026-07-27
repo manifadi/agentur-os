@@ -1,11 +1,9 @@
 import React, { useState, useEffect, useMemo } from 'react';
-import { ChevronLeft, ChevronRight, CalendarRange, Trash2, LayoutGrid, Table2 } from 'lucide-react';
+import { ChevronRight, CalendarRange, Trash2, Search } from 'lucide-react';
 import { supabase } from '../../supabaseClient';
 import { Employee, Project, ResourceAllocation, AllocationRow, Client, Absence } from '../../types';
 import { useApp } from '../../context/AppContext';
-import ResourceGrid from './ResourceGrid';
-import ResourceCards from './ResourceCards';
-import ViewSwitcher from '../UI/ViewSwitcher';
+import ResourceList from './ResourceList';
 import PeriodNavigator from '../UI/PeriodNavigator';
 import { toast } from 'sonner';
 
@@ -19,13 +17,10 @@ export default function ResourcePlanner({ employees: propsEmployees, projects, c
     const { fetchData, departments: contextDepartments, agencySettings, clients } = useApp();
     const [currentDate, setCurrentDate] = useState(new Date());
     const [selectedDeptId, setSelectedDeptId] = useState<string>(currentUser?.department_id || '');
+    const [searchQuery, setSearchQuery] = useState('');
     const [allocations, setAllocations] = useState<ResourceAllocation[]>([]);
     const [absences, setAbsences] = useState<Absence[]>([]);
     const [loading, setLoading] = useState(false);
-    const [viewMode, setViewMode] = useState<'cards' | 'table'>(() => {
-        if (typeof window === 'undefined') return 'cards';
-        return (localStorage.getItem('resourcePlanner.viewMode') as 'cards' | 'table') || 'cards';
-    });
 
     // Custom Modal State
     const [deleteConfirm, setDeleteConfirm] = useState<{ id: string | null; open: boolean }>({ id: null, open: false });
@@ -163,7 +158,10 @@ export default function ResourcePlanner({ employees: propsEmployees, projects, c
 
     const gridData = useMemo(() => {
         const rows: AllocationRow[] = [];
-        const deptEmployees = employees.filter(e => e.department_id === selectedDeptId);
+        const q = searchQuery.trim().toLowerCase();
+        const deptEmployees = employees
+            .filter(e => e.department_id === selectedDeptId)
+            .filter(e => !q || e.name.toLowerCase().includes(q));
 
         deptEmployees.forEach(emp => {
             const empAllocations = joinedAllocations.filter(a => a.employee_id === emp.id);
@@ -174,7 +172,7 @@ export default function ResourcePlanner({ employees: propsEmployees, projects, c
         });
 
         return rows;
-    }, [employees, selectedDeptId, joinedAllocations]);
+    }, [employees, selectedDeptId, searchQuery, joinedAllocations]);
 
     const handleUpdateAllocation = async (id: string, field: string, value: any) => {
         // Optimistic update
@@ -287,6 +285,18 @@ export default function ResourcePlanner({ employees: propsEmployees, projects, c
                 </div>
 
                 <div className="flex items-center gap-3 flex-wrap">
+                    {/* Mitarbeiter-Suche — Substring-Match über den vollen Namen */}
+                    <div className="relative">
+                        <Search size={14} className="absolute left-3.5 top-1/2 -translate-y-1/2 text-text-muted pointer-events-none" />
+                        <input
+                            type="text"
+                            value={searchQuery}
+                            onChange={e => setSearchQuery(e.target.value)}
+                            placeholder="Suche nach einem Mitarbeiter"
+                            className="bg-surface border border-default text-text-primary text-sm rounded-full pl-9 pr-4 py-2.5 w-56 focus:ring-2 focus:ring-accent outline-none shadow-sm placeholder:text-text-placeholder"
+                        />
+                    </div>
+
                     {/* Week navigation */}
                     <PeriodNavigator
                         onPrev={() => changeWeek(-1)}
@@ -301,7 +311,7 @@ export default function ResourcePlanner({ employees: propsEmployees, projects, c
                     {/* Department filter */}
                     <div className="relative group">
                         <select
-                            className="appearance-none bg-surface border border-default text-text-primary text-sm font-bold rounded-xl pl-4 pr-8 py-2.5 min-w-[140px] focus:ring-2 focus:ring-accent outline-none shadow-sm cursor-pointer"
+                            className="appearance-none bg-surface border border-default text-text-primary text-sm font-bold rounded-full pl-4 pr-8 py-2.5 min-w-[140px] focus:ring-2 focus:ring-accent outline-none shadow-sm cursor-pointer"
                             value={selectedDeptId}
                             onChange={(e) => setSelectedDeptId(e.target.value)}
                         >
@@ -311,44 +321,20 @@ export default function ResourcePlanner({ employees: propsEmployees, projects, c
                             <ChevronRight size={13} className="rotate-90" />
                         </div>
                     </div>
-
-                    {/* View toggle */}
-                    <ViewSwitcher<'cards' | 'table'>
-                        options={[
-                            { value: 'cards', label: 'Karten',  icon: LayoutGrid },
-                            { value: 'table', label: 'Tabelle', icon: Table2 },
-                        ]}
-                        value={viewMode}
-                        onChange={v => { setViewMode(v); localStorage.setItem('resourcePlanner.viewMode', v); }}
-                    />
                 </div>
             </header>
 
-            <div className={`flex-1 overflow-auto rounded-xl shadow-sm border border-default ${viewMode === 'cards' ? 'bg-subtle/30' : 'bg-surface'}`}>
+            <div className="flex-1 overflow-auto rounded-xl shadow-sm border border-default bg-surface">
                 {loading && allocations.length === 0 ? (
                     <div className="flex h-64 items-center justify-center text-text-muted text-sm">Lade Plan...</div>
-                ) : viewMode === 'cards' ? (
-                    <ResourceCards
-                        rows={gridData}
-                        projects={projects}
-                        allClients={clients}
-                        absences={absences}
-                        weekStart={weekRange.from}
-                        onToggleHomeoffice={handleToggleHomeoffice}
-                        onUpdateAllocation={handleUpdateAllocation}
-                        onCreateAllocation={handleCreateAllocation}
-                        onDeleteAllocation={(id) => setDeleteConfirm({ id, open: true })}
-                    />
                 ) : (
-                    <ResourceGrid
+                    <ResourceList
                         rows={gridData}
                         projects={projects}
-                        employees={employees}
                         allClients={clients}
-                        weekNumber={currentWeek}
-                        year={currentYear}
                         absences={absences}
                         weekStart={weekRange.from}
+                        emptyMessage={searchQuery.trim() ? `Kein Mitarbeiter gefunden für „${searchQuery.trim()}".` : undefined}
                         onToggleHomeoffice={handleToggleHomeoffice}
                         onUpdateAllocation={handleUpdateAllocation}
                         onCreateAllocation={handleCreateAllocation}
