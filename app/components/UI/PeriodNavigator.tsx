@@ -40,9 +40,12 @@ export default function PeriodNavigator({
     centerTitle,
     className = '',
 }: PeriodNavigatorProps) {
+    // Höhe abgestimmt auf DaySwitcher (36px Zellen + p-1 außen = 44px) und
+    // die begleitenden Action-Buttons (z.B. "Zeit erfassen") — alle Controls
+    // in derselben Kopfzeile landen so auf identischer Gesamthöhe.
     const arrowSize = size === 'sm' ? 14 : 16;
-    const padding   = size === 'sm' ? 'p-1.5' : 'p-2';
-    const centerPad = size === 'sm' ? 'px-2.5 py-1' : 'px-3 py-1.5';
+    const padding   = size === 'sm' ? 'p-1.5' : 'p-2.5';
+    const centerPad = size === 'sm' ? 'px-2.5 py-1' : 'px-3.5 py-2';
     const fontSize  = size === 'sm' ? 'text-[11px]' : 'text-[12px]';
 
     const interactive = !!onCenterClick;
@@ -51,7 +54,7 @@ export default function PeriodNavigator({
 
     return (
         <div
-            className={`inline-flex items-center gap-0.5 p-1 rounded-xl ${className}`}
+            className={`inline-flex items-center gap-0.5 p-1 rounded-full ${className}`}
             style={{
                 background: 'var(--bg-surface)',
                 border: '1px solid var(--border-default)',
@@ -62,7 +65,7 @@ export default function PeriodNavigator({
                 type="button"
                 onClick={onPrev}
                 title={prevTitle}
-                className={`${padding} rounded-lg transition-colors`}
+                className={`${padding} rounded-full transition-colors`}
                 style={{ color: 'var(--text-secondary)' }}
                 onMouseEnter={e => (e.currentTarget.style.background = 'var(--bg-hover)')}
                 onMouseLeave={e => (e.currentTarget.style.background = '')}
@@ -75,7 +78,7 @@ export default function PeriodNavigator({
                 onClick={onCenterClick}
                 disabled={!interactive}
                 title={centerTitle}
-                className={`${centerPad} rounded-lg ${fontSize} font-semibold whitespace-nowrap transition-colors text-center`}
+                className={`${centerPad} rounded-full ${fontSize} font-semibold whitespace-nowrap transition-colors text-center`}
                 style={{
                     color: showHover ? 'var(--accent)' : 'var(--text-primary)',
                     minWidth: centerMinWidth,
@@ -91,7 +94,7 @@ export default function PeriodNavigator({
                 type="button"
                 onClick={onNext}
                 title={nextTitle}
-                className={`${padding} rounded-lg transition-colors`}
+                className={`${padding} rounded-full transition-colors`}
                 style={{ color: 'var(--text-secondary)' }}
                 onMouseEnter={e => (e.currentTarget.style.background = 'var(--bg-hover)')}
                 onMouseLeave={e => (e.currentTarget.style.background = '')}

@@ -89,9 +89,9 @@ export default function DaySwitcher({ currentDate, onDateChange, markedDates }: 
                 nextTitle="Nächste Woche"
             />
 
-            {/* Week Strip */}
+            {/* Week Strip — Höhe exakt wie PeriodNavigator (p-1 außen, 36px quadratische Zellen innen → echter Kreis) */}
             <div
-                className="inline-flex items-stretch gap-0.5 p-1 rounded-xl"
+                className="inline-flex items-center gap-0.5 p-1 rounded-full"
                 style={{
                     background: 'var(--bg-surface)',
                     border: '1px solid var(--border-default)',
@@ -104,65 +104,38 @@ export default function DaySwitcher({ currentDate, onDateChange, markedDates }: 
                     const isWeekend  = date.getDay() === 0 || date.getDay() === 6;
                     const hasEntry   = !!markedDates?.has(dateKey(date));
 
-                    const baseStyle: React.CSSProperties = {
-                        cursor: 'pointer',
-                        transition: 'background 150ms ease, color 150ms ease',
-                    };
-
-                    let style: React.CSSProperties = { ...baseStyle };
+                    // Ausgewählter Tag: die GANZE Zelle (Label + Zahl + Punkt) wird markiert.
+                    let cellStyle: React.CSSProperties = { color: 'var(--text-secondary)' };
                     if (isSelected) {
-                        style.background = 'var(--accent)';
-                        style.color = 'var(--accent-text)';
+                        cellStyle = { background: 'var(--accent)', color: 'var(--accent-text)' };
                     } else if (isToday) {
-                        style.background = 'var(--accent-subtle)';
-                        style.color = 'var(--accent)';
+                        cellStyle = { background: 'var(--accent-subtle)', color: 'var(--accent)' };
                     } else if (isWeekend) {
-                        style.color = 'var(--text-placeholder)';
-                    } else {
-                        style.color = 'var(--text-secondary)';
+                        cellStyle = { color: 'var(--text-placeholder)' };
                     }
-
-                    const dayLabelColor =
-                        isSelected ? 'rgba(255,255,255,0.7)' :
-                        isToday    ? 'var(--accent)' :
-                        isWeekend  ? 'var(--text-placeholder)' :
-                                     'var(--text-muted)';
+                    const labelColor = isSelected ? 'inherit' : isWeekend ? 'var(--text-placeholder)' : 'var(--text-muted)';
+                    const dotColor = isSelected ? 'var(--accent-text)' : 'var(--accent)';
 
                     return (
                         <button
                             type="button"
                             key={date.toISOString()}
                             onClick={() => onDateChange(date)}
-                            className="flex flex-col items-center justify-center px-2.5 py-1 rounded-lg relative select-none min-w-[40px]"
-                            style={style}
-                            onMouseEnter={e => {
-                                if (!isSelected && !isToday) (e.currentTarget as HTMLElement).style.background = 'var(--bg-hover)';
-                            }}
-                            onMouseLeave={e => {
-                                if (!isSelected && !isToday) (e.currentTarget as HTMLElement).style.background = '';
-                            }}
+                            className="flex flex-col items-center justify-center gap-0.5 w-9 h-9 rounded-full relative select-none transition-colors"
+                            style={cellStyle}
+                            onMouseEnter={e => { if (!isSelected && !isToday) (e.currentTarget as HTMLElement).style.background = 'var(--bg-hover)'; }}
+                            onMouseLeave={e => { if (!isSelected && !isToday) (e.currentTarget as HTMLElement).style.background = ''; }}
                         >
-                            <span
-                                className="text-[9px] font-bold uppercase tracking-wider leading-none mb-1"
-                                style={{ color: dayLabelColor }}
-                            >
+                            <span className="text-[8px] font-bold uppercase tracking-wider leading-none" style={{ color: labelColor }}>
                                 {formatDayName(date)}
                             </span>
-                            <span className="text-[13px] font-semibold leading-none">
+                            <span className="text-[12px] font-bold leading-none tabular-nums">
                                 {date.getDate()}
                             </span>
-                            {/* Punkt für Tage mit Einträgen */}
-                            <span className="h-1.5 mt-1 flex items-center justify-center">
-                                {hasEntry && (
-                                    <span
-                                        className="w-1 h-1 rounded-full"
-                                        style={{
-                                            background: isSelected ? 'var(--accent-text)' : 'var(--accent)',
-                                            opacity: isSelected ? 0.85 : 1,
-                                        }}
-                                    />
-                                )}
-                            </span>
+                            <span
+                                className="w-1 h-1 rounded-full"
+                                style={{ background: dotColor, opacity: hasEntry ? 1 : 0 }}
+                            />
                         </button>
                     );
                 })}
