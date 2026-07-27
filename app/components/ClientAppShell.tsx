@@ -426,12 +426,22 @@ export default function ClientAppShell({ children }: { children: React.ReactNode
         };
     }, [orgId, currentUser?.id, fetchClients, fetchEmployees, fetchDepartments, fetchProjects, fetchPersonalTodos, fetchMembers, fetchAllocations, fetchTimeEntries, fetchAttendanceToday, fetchAgencySettings, fetchOrgFeatures]);
 
-    // GATEKEEPER: Check if user is approved
+    // GATEKEEPER: Passwort-Pflicht + Employee-Zuordnung prüfen.
+    // Läuft zentral hier statt nur in /auth/callback, weil der Supabase-Client
+    // die Session global aus dem URL-Hash parst (detectSessionInUrl) — landet der
+    // Magic-Link-Klick z.B. wegen Redirect-URL-Mismatch nicht exakt auf /auth/callback,
+    // wäre die Passwort-Pflicht sonst komplett umgehbar.
     useEffect(() => {
-        if (!loadingSession && session && !loading && pathname !== '/onboarding' && pathname !== '/reset-password' && pathname !== '/set-password' && pathname !== '/auth/callback') {
-            const found = employees.find(e => e.email === session.user.email);
-            if (!found) router.replace('/onboarding');
+        if (loadingSession || !session || loading) return;
+        if (['/onboarding', '/reset-password', '/set-password', '/auth/callback'].includes(pathname || '')) return;
+
+        if (session.user?.user_metadata?.password_set !== true) {
+            router.replace('/set-password');
+            return;
         }
+
+        const found = employees.find(e => e.email === session.user.email);
+        if (!found) router.replace('/onboarding');
     }, [loadingSession, session, loading, pathname, router, employees]);
 
     // Welcome modal: show once for users who haven't seen it
