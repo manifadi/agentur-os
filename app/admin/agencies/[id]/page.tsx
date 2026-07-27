@@ -9,7 +9,7 @@ import { toast } from 'sonner';
 import {
     ArrowLeft, Building2, Users, Sparkles, BarChart3, ShieldAlert,
     Save, UserPlus, Trash, Loader2, Eye, Pause, Play, Power,
-    Download, Mail, CalendarPlus,
+    Download, Mail, CalendarPlus, RefreshCw,
 } from 'lucide-react';
 import InviteEmployeeModal from '../../../components/SuperAdmin/InviteEmployeeModal';
 import ConfirmModal from '../../../components/Modals/ConfirmModal';
@@ -244,6 +244,7 @@ function OverviewTab({ org, onSaved }: { org: Organization; onSaved: () => void 
 function EmployeesTab({ org, employees, onChange }: { org: Organization; employees: Employee[]; onChange: () => void }) {
     const [showInvite, setShowInvite] = useState(false);
     const [confirmRemove, setConfirmRemove] = useState<Employee | null>(null);
+    const [resendingId, setResendingId] = useState<string | null>(null);
 
     const handleRoleChange = async (emp: Employee, newRole: string) => {
         const { error } = await supabase.rpc('update_employee_role_super_admin', {
@@ -261,6 +262,24 @@ function EmployeesTab({ org, employees, onChange }: { org: Organization; employe
         if (error) toast.error('Fehler: ' + error.message);
         else { toast.success(`${confirmRemove.name} entfernt.`); onChange(); }
         setConfirmRemove(null);
+    };
+
+    const handleResend = async (emp: Employee) => {
+        if (!emp.email || resendingId) return;
+        setResendingId(emp.id);
+        const { data: { session } } = await supabase.auth.getSession();
+        const res = await fetch('/api/invite', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${session?.access_token ?? ''}` },
+            body: JSON.stringify({ email: emp.email, name: emp.name, organizationId: org.id, role: emp.role || 'user' }),
+        });
+        setResendingId(null);
+        if (!res.ok) {
+            const d = await res.json().catch(() => ({}));
+            toast.error('Mail fehlgeschlagen: ' + (d.error || res.statusText));
+        } else {
+            toast.success(`Link erneut an ${emp.email} gesendet.`);
+        }
     };
 
     return (
@@ -317,14 +336,27 @@ function EmployeesTab({ org, employees, onChange }: { org: Organization; employe
                                         </select>
                                     </td>
                                     <td className="px-5 py-3 text-right">
-                                        <button
-                                            onClick={() => setConfirmRemove(emp)}
-                                            className="btn-ghost p-1.5"
-                                            style={{ color: 'var(--text-muted)' }}
-                                            title="Entfernen"
-                                        >
-                                            <Trash size={14} />
-                                        </button>
+                                        <div className="flex items-center justify-end gap-1">
+                                            <button
+                                                onClick={() => handleResend(emp)}
+                                                disabled={resendingId === emp.id}
+                                                className="btn-ghost p-1.5 disabled:opacity-50"
+                                                style={{ color: 'var(--text-muted)' }}
+                                                title="Link erneut senden"
+                                            >
+                                                {resendingId === emp.id
+                                                    ? <Loader2 size={14} className="animate-spin" />
+                                                    : <RefreshCw size={14} />}
+                                            </button>
+                                            <button
+                                                onClick={() => setConfirmRemove(emp)}
+                                                className="btn-ghost p-1.5"
+                                                style={{ color: 'var(--text-muted)' }}
+                                                title="Entfernen"
+                                            >
+                                                <Trash size={14} />
+                                            </button>
+                                        </div>
                                     </td>
                                 </tr>
                             ))}

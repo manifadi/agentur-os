@@ -1,4 +1,5 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
+import { useSearchParams } from 'next/navigation';
 import { supabase } from '../supabaseClient';
 import { Lock, Check } from 'lucide-react';
 
@@ -7,15 +8,34 @@ interface ResetPasswordProps {
     mode?: 'reset' | 'setup';
 }
 
+interface AgencyBranding {
+    company_name: string | null;
+    logo_url: string | null;
+}
+
 export default function ResetPassword({ mode = 'reset' }: ResetPasswordProps) {
+    const searchParams = useSearchParams();
+    const org = searchParams.get('org');
+
     const [password, setPassword] = useState('');
     const [confirmPassword, setConfirmPassword] = useState('');
     const [loading, setLoading] = useState(false);
     const [msg, setMsg] = useState('');
     const [msgType, setMsgType] = useState<'error' | 'success'>('error');
     const [isDone, setIsDone] = useState(false);
+    const [branding, setBranding] = useState<AgencyBranding | null>(null);
 
     const isSetup = mode === 'setup';
+
+    // Twin-Branding: welcher Agentur der Einladungs-Link gehört, damit auf einen
+    // Blick klar ist, wo man sich gerade anmeldet — der ?org-Parameter kommt vom
+    // Invite-Link (siehe app/api/invite/route.ts) und wurde in /auth/callback
+    // bereits als aktive Organisation gesetzt, RLS matched hier also korrekt.
+    useEffect(() => {
+        if (!isSetup || !org) return;
+        supabase.from('agency_settings').select('company_name, logo_url').eq('organization_id', org).maybeSingle()
+            .then(({ data }) => { if (data) setBranding(data); });
+    }, [isSetup, org]);
     const title = isSetup ? 'Passwort festlegen' : 'Neues Passwort';
     const subtitle = isSetup
         ? 'Lege ein Passwort für deinen Account fest, damit du dich künftig direkt anmelden kannst.'
@@ -58,11 +78,32 @@ export default function ResetPassword({ mode = 'reset' }: ResetPasswordProps) {
     return (
         <div className="min-h-screen flex items-center justify-center bg-subtle font-sans p-4">
             <div className="bg-surface p-8 rounded-2xl shadow-xl w-full max-w-sm border border-default">
-                <div className="flex justify-center mb-6">
-                    <div className="w-12 h-12 bg-text-primary rounded-xl flex items-center justify-center text-surface">
-                        {isDone ? <Check size={24} /> : <Lock size={24} />}
+                {isSetup && org ? (
+                    <div className="flex items-center justify-center gap-3 mb-6">
+                        {/* eslint-disable-next-line @next/next/no-img-element */}
+                        <img src="/vela-logo.svg" alt="Vela" className="w-9 h-9 dark:invert" />
+                        <div className="w-px h-8" style={{ background: 'var(--border-subtle)' }} />
+                        <div
+                            className="w-9 h-9 rounded-xl flex items-center justify-center overflow-hidden shrink-0"
+                            style={{ background: 'var(--bg-subtle)', border: '1px solid var(--border-default)' }}
+                        >
+                            {branding?.logo_url ? (
+                                // eslint-disable-next-line @next/next/no-img-element
+                                <img src={branding.logo_url} alt="" className="w-full h-full object-contain p-1.5" />
+                            ) : (
+                                <span className="text-[13px] font-bold" style={{ color: 'var(--text-secondary)' }}>
+                                    {(branding?.company_name || '?').slice(0, 1).toUpperCase()}
+                                </span>
+                            )}
+                        </div>
                     </div>
-                </div>
+                ) : (
+                    <div className="flex justify-center mb-6">
+                        <div className="w-12 h-12 bg-text-primary rounded-xl flex items-center justify-center text-surface">
+                            {isDone ? <Check size={24} /> : <Lock size={24} />}
+                        </div>
+                    </div>
+                )}
                 <h1 className="text-2xl font-bold text-center mb-1 text-text-primary">{title}</h1>
                 <p className="text-center text-text-secondary text-sm mb-8">
                     {subtitle}

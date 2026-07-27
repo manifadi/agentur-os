@@ -49,11 +49,23 @@ export async function requireUser(req: NextRequest, admin: SupabaseClient): Prom
     const { data: { user }, error } = await admin.auth.getUser(token);
     if (error || !user) throw new ApiError(401, 'Sitzung ungültig.');
 
-    const { data: emp } = await admin
-        .from('employees')
-        .select('id, organization_id, role, is_super_admin')
+    // Service-Role-Client hat keinen auth.uid()-Kontext → get_my_organization_id()
+    // kann hier nicht greifen. Bei Multi-Org-Mitgliedschaft (mehrere employees-
+    // Zeilen für denselben user_id) stattdessen gezielt auf die aktive Organisation
+    // filtern, sonst würde .maybeSingle() bei mehreren Treffern einen Fehler werfen.
+    const { data: activeOrgRow } = await admin
+        .from('user_active_organization')
+        .select('organization_id')
         .eq('user_id', user.id)
         .maybeSingle();
+
+    let empQuery = admin
+        .from('employees')
+        .select('id, organization_id, role, is_super_admin')
+        .eq('user_id', user.id);
+    if (activeOrgRow?.organization_id) empQuery = empQuery.eq('organization_id', activeOrgRow.organization_id);
+
+    const { data: emp } = await empQuery.limit(1).maybeSingle();
 
     return {
         userId: user.id,

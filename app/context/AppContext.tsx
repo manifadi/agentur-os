@@ -2,6 +2,7 @@ import React, { createContext, useContext } from 'react';
 import { Project, Client, Employee, Department, TimeEntry, Todo, AgencySettings, AttendanceEntry } from '../types';
 import { ThemePreferences } from '../hooks/useTheme';
 import { StoredAccount } from '../utils/accountVault';
+import { MyOrganization } from '../components/OrgPicker';
 
 interface AppContextType {
     session: any;
@@ -28,12 +29,17 @@ interface AppContextType {
     // Feature-Flags (pro Organisation, vom Super-Admin gesteuert)
     isFeatureEnabled: (key: string) => boolean;
 
-    // Multi-Account / Agentur-Switcher
+    // Multi-Account / Agentur-Switcher (verschiedene E-Mails, separate Sessions)
     accounts: StoredAccount[];
     activeAccountId?: string;
     switchAccount: (id: string) => Promise<void>;
     startAddAccount: () => void;
     switchingAccount: boolean;
+
+    // Multi-Org (gleiche E-Mail, mehrere Agentur-Mitgliedschaften)
+    myOrganizations: MyOrganization[];
+    activeOrganizationId?: string;
+    switchOrganization: (organizationId: string) => Promise<void>;
 
     // Setters / Refreshers
     setProjects: (projects: any[]) => void;
@@ -86,6 +92,9 @@ export const AppContext = createContext<AppContextType>({
     switchAccount: async () => { },
     startAddAccount: () => { },
     switchingAccount: false,
+    myOrganizations: [],
+    activeOrganizationId: undefined,
+    switchOrganization: async () => { },
     setProjects: () => { },
     setClients: () => { },
     setEmployees: () => { },

@@ -8,6 +8,7 @@ import { AppContext } from '../context/AppContext';
 import { CalendarDataProvider } from '../context/CalendarDataContext';
 import MainSidebar from './MainSidebar';
 import LoginScreen from './LoginScreen';
+import OrgPicker, { MyOrganization } from './OrgPicker';
 import GlobalSearch from './GlobalSearch';
 import WelcomeModal from './UI/WelcomeModal';
 import ImpersonationBanner from './SuperAdmin/ImpersonationBanner';
@@ -61,18 +62,24 @@ export default function ClientAppShell({ children }: { children: React.ReactNode
     const [showWelcome, setShowWelcome] = useState(false);
     const [previousModule, setPreviousModule] = useState<{ path: string; label: string }>({ path: '/uebersicht', label: 'Zurück zur Projektliste' });
 
-    // Multi-Account / Agentur-Switcher
+    // Multi-Account / Agentur-Switcher (verschiedene E-Mails, separate Sessions im Vault)
     const [accounts, setAccounts] = useState<StoredAccount[]>([]);
     const [addingAccount, setAddingAccount] = useState(false);
     const [switchingAccount, setSwitchingAccount] = useState(false);
     const prevSessionUserIdRef = useRef<string | undefined>(undefined);
+
+    // Multi-Org / Agentur-Auswahl (dieselbe E-Mail, mehrere employees-Zeilen —
+    // eine pro Organisations-Mitgliedschaft, siehe supabase/multi_org_migration.sql)
+    const [myOrganizations, setMyOrganizations] = useState<MyOrganization[]>([]);
+    const [activeOrganizationId, setActiveOrganizationId] = useState<string | undefined>(undefined);
+    const [showOrgPicker, setShowOrgPicker] = useState(false);
 
     // Resolve current user after employees load — bevorzugt über die eindeutige
     // user_id (robust gegen doppelte E-Mail-Zeilen), mit E-Mail-Fallback.
     const currentUser =
         employees.find(e => e.user_id && e.user_id === session?.user?.id)
         ?? employees.find(e => e.email === session?.user?.email);
-    const orgId = currentUser?.organization_id;
+    const orgId = activeOrganizationId;
 
     // Theme — pass employeeId so prefs sync to Supabase
     const { prefs: themePrefs, updateThemePrefs, isSidebarExpanded, setSidebarExpanded, loaded: themeLoaded } = useTheme(currentUser?.id);
@@ -291,20 +298,55 @@ export default function ClientAppShell({ children }: { children: React.ReactNode
             });
         } catch { /* best-effort, unten via Query gegengeprüft */ }
 
-        // Mitarbeiter-Eintrag über die eindeutige user_id auflösen (kein 406 bei
-        // doppelten E-Mail-Zeilen aus Alt-Tests).
-        const { data: currentUserData } = await supabase.from('employees')
-            .select('*')
-            .eq('user_id', session.user.id)
-            .limit(1)
-            .maybeSingle();
+        // Aktive Organisation auflösen (Multi-Org: ein User kann mehrere
+        // employees-Zeilen haben — eine pro Organisations-Mitgliedschaft).
+        const [{ data: activeRow }, { data: myOrgsRaw }] = await Promise.all([
+            supabase.from('user_active_organization').select('organization_id').eq('user_id', session.user.id).maybeSingle(),
+            supabase.rpc('get_my_organizations'),
+        ]);
 
-        if (!currentUserData || !currentUserData.organization_id) {
+        const orgList = (myOrgsRaw as MyOrganization[]) || [];
+        setMyOrganizations(orgList);
+
+        // Stale Referenz (Mitgliedschaft wurde inzwischen entfernt) ignorieren.
+        let organizationId: string | undefined =
+            activeRow?.organization_id && orgList.some(o => o.organization_id === activeRow.organization_id)
+                ? activeRow.organization_id
+                : undefined;
+
+        if (!organizationId && orgList.length > 1) {
+            // Mehrdeutig und noch nie explizit gewählt → Auswahl-Screen zeigen.
+            setShowOrgPicker(true);
+            setLoading(false);
+            return;
+        }
+        setShowOrgPicker(false);
+
+        if (!organizationId && orgList.length === 1) {
+            // Genau eine Mitgliedschaft → automatisch als aktiv persistieren.
+            organizationId = orgList[0].organization_id;
+            await supabase.rpc('switch_active_organization', { p_org_id: organizationId });
+        }
+
+        setActiveOrganizationId(organizationId);
+
+        if (!organizationId) {
             setLoading(false);
             return;
         }
 
-        const organizationId = currentUserData.organization_id;
+        // Mitarbeiter-Eintrag für die aktive Organisation auflösen.
+        const { data: currentUserData } = await supabase.from('employees')
+            .select('*')
+            .eq('user_id', session.user.id)
+            .eq('organization_id', organizationId)
+            .maybeSingle();
+
+        if (!currentUserData) {
+            setLoading(false);
+            return;
+        }
+
         const employeeId = currentUserData.id;
 
         try {
@@ -432,7 +474,7 @@ export default function ClientAppShell({ children }: { children: React.ReactNode
     // Magic-Link-Klick z.B. wegen Redirect-URL-Mismatch nicht exakt auf /auth/callback,
     // wäre die Passwort-Pflicht sonst komplett umgehbar.
     useEffect(() => {
-        if (loadingSession || !session || loading) return;
+        if (loadingSession || !session || loading || showOrgPicker) return;
         if (['/onboarding', '/reset-password', '/set-password', '/auth/callback'].includes(pathname || '')) return;
 
         if (session.user?.user_metadata?.password_set !== true) {
@@ -442,7 +484,7 @@ export default function ClientAppShell({ children }: { children: React.ReactNode
 
         const found = employees.find(e => e.email === session.user.email);
         if (!found) router.replace('/onboarding');
-    }, [loadingSession, session, loading, pathname, router, employees]);
+    }, [loadingSession, session, loading, showOrgPicker, pathname, router, employees]);
 
     // Welcome modal: show once for users who haven't seen it
     useEffect(() => {
@@ -514,6 +556,29 @@ export default function ClientAppShell({ children }: { children: React.ReactNode
 
     const startAddAccount = useCallback(() => setAddingAccount(true), []);
 
+    // Zwischen eigenen Organisations-Mitgliedschaften wechseln (gleicher Login,
+    // kein Session-Tausch nötig — im Gegensatz zu switchAccount oben).
+    const switchOrganization = useCallback(async (organizationId: string) => {
+        if (organizationId === activeOrganizationId) return;
+        setLoading(true);
+        const { error } = await supabase.rpc('switch_active_organization', { p_org_id: organizationId });
+        if (error) {
+            setLoading(false);
+            toast.error('Wechsel fehlgeschlagen: ' + error.message);
+            return;
+        }
+        await fetchData();
+        toast.success('Organisation gewechselt.');
+    }, [activeOrganizationId, fetchData]);
+
+    // Erste Wahl im Org-Picker (mehrdeutiger Login, noch nie explizit entschieden).
+    const handlePickOrg = useCallback(async (organizationId: string) => {
+        setShowOrgPicker(false);
+        setLoading(true);
+        await supabase.rpc('switch_active_organization', { p_org_id: organizationId });
+        await fetchData();
+    }, [fetchData]);
+
     const handleLogout = async () => {
         const currentId = session?.user?.id;
         await supabase.auth.signOut({ scope: 'local' });
@@ -559,6 +624,14 @@ export default function ClientAppShell({ children }: { children: React.ReactNode
     // dürfen kein linkes Sidebar-Padding bekommen, sonst sind sie nicht zentriert.
     const isChromeless = ['/login', '/onboarding', '/reset-password', '/set-password', '/auth/callback'].includes(pathname || '');
 
+    // Auf den Auth-Chromeless-Routen NIE übers eigene Screen legen — /auth/callback
+    // setzt die aktive Org bereits selbst (per ?org-Parameter) und leitet gezielt
+    // weiter. Erst danach (auf einer normalen Seite) greift die Auswahl, falls die
+    // Mehrdeutigkeit dann noch besteht.
+    if (showOrgPicker && !isChromeless) {
+        return <OrgPicker organizations={myOrganizations} onPick={handlePickOrg} />;
+    }
+
     return (
         <AppContext.Provider value={{
             session,
@@ -577,6 +650,9 @@ export default function ClientAppShell({ children }: { children: React.ReactNode
             switchAccount,
             startAddAccount,
             switchingAccount,
+            myOrganizations,
+            activeOrganizationId,
+            switchOrganization,
             setProjects,
             setClients,
             setEmployees,

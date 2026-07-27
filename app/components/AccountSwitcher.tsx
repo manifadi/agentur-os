@@ -13,7 +13,10 @@ interface AccountSwitcherProps {
 }
 
 export default function AccountSwitcher({ open, onClose, anchorRef }: AccountSwitcherProps) {
-    const { accounts, activeAccountId, switchAccount, startAddAccount, switchingAccount } = useApp();
+    const {
+        accounts, activeAccountId, switchAccount, startAddAccount, switchingAccount,
+        myOrganizations, activeOrganizationId, switchOrganization,
+    } = useApp();
     const [pos, setPos] = useState<{ top: number; left: number } | null>(null);
     const [mounted, setMounted] = useState(false);
 
@@ -48,8 +51,53 @@ export default function AccountSwitcher({ open, onClose, anchorRef }: AccountSwi
                     background: 'var(--bg-card)', border: '1px solid var(--border-default)',
                 }}
             >
+                {myOrganizations.length > 1 && (
+                    <>
+                        <div className="px-3 pt-3 pb-1.5">
+                            <span className="ds-caption">Deine Organisationen</span>
+                        </div>
+                        <div className="px-1.5 pb-1.5">
+                            {myOrganizations.map(org => {
+                                const active = org.organization_id === activeOrganizationId;
+                                const baseBg = active ? 'var(--accent-subtle)' : 'transparent';
+                                const hoverBg = active ? 'var(--accent-subtle-hover)' : 'var(--bg-hover)';
+                                return (
+                                    <div
+                                        key={org.organization_id}
+                                        onClick={() => { if (!active) { onClose(); switchOrganization(org.organization_id); } }}
+                                        className="group flex items-center gap-3 px-2 py-2 rounded-xl cursor-pointer transition"
+                                        style={{ background: baseBg }}
+                                        onMouseEnter={e => { (e.currentTarget as HTMLElement).style.background = hoverBg; }}
+                                        onMouseLeave={e => { (e.currentTarget as HTMLElement).style.background = baseBg; }}
+                                    >
+                                        <div className="w-9 h-9 rounded-xl flex items-center justify-center overflow-hidden shrink-0"
+                                            style={{
+                                                background: 'var(--bg-subtle)',
+                                                border: active ? '1px solid var(--accent)' : '1px solid var(--border-default)',
+                                            }}>
+                                            {org.logo_url ? (
+                                                // eslint-disable-next-line @next/next/no-img-element
+                                                <img src={org.logo_url} alt="" className="w-full h-full object-contain p-1.5" />
+                                            ) : (
+                                                <span className="text-[13px] font-bold" style={{ color: 'var(--text-secondary)' }}>
+                                                    {(org.name || '?').slice(0, 1).toUpperCase()}
+                                                </span>
+                                            )}
+                                        </div>
+                                        <span className="text-[13px] font-semibold truncate flex-1" style={{ color: 'var(--text-primary)' }}>
+                                            {org.name}
+                                        </span>
+                                        {active && <Check size={16} className="shrink-0" style={{ color: 'var(--accent)' }} />}
+                                    </div>
+                                );
+                            })}
+                        </div>
+                        <div className="h-px mx-1.5" style={{ background: 'var(--border-subtle)' }} />
+                    </>
+                )}
+
                 <div className="px-3 pt-3 pb-1.5">
-                    <span className="ds-caption">Agenturen</span>
+                    <span className="ds-caption">Weitere Accounts</span>
                 </div>
 
                 <div className="px-1.5 pb-1.5 max-h-[320px] overflow-y-auto">

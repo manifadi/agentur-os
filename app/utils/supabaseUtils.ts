@@ -2,16 +2,12 @@ import { supabase } from '../supabaseClient';
 
 // Ermittelt den Organisations-Prefix des aktuellen Users für Storage-Pfade.
 // Dateien werden unter `<organization_id>/<datei>` abgelegt, damit eine spätere
-// pfadbasierte Storage-RLS Mandanten sauber trennen kann.
+// pfadbasierte Storage-RLS Mandanten sauber trennen kann. get_my_organization_id()
+// respektiert die aktive Multi-Org-Auswahl (statt einer eigenen employees-Query,
+// die bei mehreren Org-Mitgliedschaften nicht mehr eindeutig wäre).
 async function orgPrefix(): Promise<string> {
-    const { data: { user } } = await supabase.auth.getUser();
-    if (!user) return '';
-    const { data: emp } = await supabase
-        .from('employees')
-        .select('organization_id')
-        .eq('user_id', user.id)
-        .maybeSingle();
-    return emp?.organization_id ? `${emp.organization_id}/` : '';
+    const { data: organizationId } = await supabase.rpc('get_my_organization_id');
+    return organizationId ? `${organizationId}/` : '';
 }
 
 export const uploadFileToSupabase = async (file: File, bucket: string): Promise<string> => {

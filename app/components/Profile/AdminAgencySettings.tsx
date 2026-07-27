@@ -53,18 +53,19 @@ export default function AdminAgencySettings({ section }: Props) {
             // Self-Heal: Account mit Mitarbeiter-Eintrag verknüpfen, falls noch nicht geschehen
             await supabase.rpc('link_invited_employee');
 
-            // limit(1) statt einfachem maybeSingle: wirft nicht, falls mehrere Treffer
-            const { data: emp, error: empError } = await supabase
-                .from('employees').select('organization_id').eq('user_id', user.id).limit(1).maybeSingle();
+            // Aktive Organisation auflösen (respektiert Multi-Org-Auswahl + Impersonation —
+            // dieselbe Quelle wie überall sonst in der App, statt einer eigenen employees-Query,
+            // die bei mehreren Org-Mitgliedschaften nicht mehr eindeutig wäre).
+            const { data: organizationId, error: orgError } = await supabase.rpc('get_my_organization_id');
 
-            if (empError || !emp) {
-                setErrorMsg('Kein Mitarbeiter-Profil für diesen Login gefunden. Prüfe, ob dieser Account in dieser Agentur als Mitarbeiter verknüpft ist (eine E-Mail = eine Agentur).');
+            if (orgError || !organizationId) {
+                setErrorMsg('Kein Mitarbeiter-Profil für diesen Login gefunden. Prüfe, ob dieser Account in dieser Agentur als Mitarbeiter verknüpft ist.');
                 setLoading(false);
                 return;
             }
 
             const { data, error: settingsError } = await supabase
-                .from('agency_settings').select('*').eq('organization_id', emp.organization_id).maybeSingle();
+                .from('agency_settings').select('*').eq('organization_id', organizationId).maybeSingle();
 
             if (settingsError) {
                 setErrorMsg('Fehler beim Laden der Einstellungen: ' + settingsError.message);
@@ -74,15 +75,15 @@ export default function AdminAgencySettings({ section }: Props) {
                 fetchDepartments(data.organization_id);
             } else {
                 const defaults: AgencySettings = {
-                    id: '', organization_id: emp.organization_id,
+                    id: '', organization_id: organizationId,
                     company_name: '', address: '', tax_id: '', bank_name: '',
                     iban: '', bic: '', commercial_register: '', footer_text: '',
                     logo_url: '', resource_planner_departments: [],
                     default_tax_rate: 20, invoice_number_prefix: 'RE'
                 };
                 setSettings(defaults);
-                fetchTemplates(emp.organization_id);
-                fetchDepartments(emp.organization_id);
+                fetchTemplates(organizationId);
+                fetchDepartments(organizationId);
             }
         } catch (e: any) {
             setErrorMsg('Unerwarteter Fehler: ' + e.message);

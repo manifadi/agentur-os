@@ -22,11 +22,19 @@ export async function GET(request: NextRequest) {
     if (!user) {
         return NextResponse.redirect(`${appUrl}/kalender?error=not_authenticated`);
     }
-    const { data: emp } = await admin
-        .from('employees')
-        .select('id, organization_id')
+    // Multi-Org: user_id kann mehrere employees-Zeilen haben → auf die aktive
+    // Organisation filtern, sonst würde .maybeSingle() bei mehreren Treffern
+    // (statt eines sauberen Redirects) einen Fehler werfen.
+    const { data: activeOrgRow } = await admin
+        .from('user_active_organization')
+        .select('organization_id')
         .eq('user_id', user.id)
         .maybeSingle();
+
+    let empQuery = admin.from('employees').select('id, organization_id').eq('user_id', user.id);
+    if (activeOrgRow?.organization_id) empQuery = empQuery.eq('organization_id', activeOrgRow.organization_id);
+    const { data: emp } = await empQuery.limit(1).maybeSingle();
+
     if (!emp?.id || !emp.organization_id) {
         return NextResponse.redirect(`${appUrl}/kalender?error=no_profile`);
     }

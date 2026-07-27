@@ -43,6 +43,7 @@ Die meisten Migrationen sind unabhängig; die Grundlage zuerst:
    - Feedback: `feedback_migration`
 4. Super-Admin: `super_admin_migration` → `super_admin_patch_*` (backup, backups_v2, restore, rls, fixes, fixes_v2)
 5. `security_hardening_migration` — Pre-Pilot-Audit-Fixes (zuletzt, baut auf allem auf)
+6. `multi_org_migration` — Multi-Org-Mitgliedschaft (baut auf `rls_migration` + `super_admin_migration` auf, wegen `impersonation_sessions`)
 
 ## Fallen (aus CLAUDE.md)
 

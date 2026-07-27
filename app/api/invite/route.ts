@@ -38,14 +38,16 @@ export async function POST(req: NextRequest) {
         if (userErr || !user) {
             return NextResponse.json({ error: 'Sitzung ungültig.' }, { status: 401 });
         }
-        const { data: caller } = await admin
+        // Alle Mitgliedschaften des Aufrufers (Multi-Org: kann mehrere employees-
+        // Zeilen haben) — .maybeSingle() würde hier bei mehreren Treffern einen
+        // Fehler werfen, daher als Liste abfragen und explizit gegen die Ziel-Org prüfen.
+        const { data: callerRows } = await admin
             .from('employees')
             .select('is_super_admin, role, organization_id')
-            .eq('user_id', user.id)
-            .maybeSingle();
+            .eq('user_id', user.id);
 
-        const isSuperAdmin = caller?.is_super_admin === true;
-        const isOrgAdmin = caller?.role === 'admin' && caller?.organization_id === organizationId;
+        const isSuperAdmin = (callerRows || []).some(r => r.is_super_admin === true);
+        const isOrgAdmin = (callerRows || []).some(r => r.role === 'admin' && r.organization_id === organizationId);
         if (!isSuperAdmin && !isOrgAdmin) {
             return NextResponse.json({ error: 'Keine Berechtigung, in diese Agentur einzuladen.' }, { status: 403 });
         }
@@ -78,8 +80,10 @@ export async function POST(req: NextRequest) {
 
         // ── Login-Link erzeugen (ohne Supabase-Mail) ──
         const origin = req.headers.get('origin') || process.env.NEXT_PUBLIC_APP_URL || supabaseUrl;
+        // org macht den Link eindeutig einer Agentur zuordenbar (Multi-Org-Mitgliedschaft:
+        // dieselbe E-Mail kann in mehreren Orgs eingeladen sein — der Link muss wissen, welche).
         // UTM für lückenloses Tracking der Einladungs-Mails (Brevo-Klicks + Analytics)
-        const redirectTo = `${origin}/auth/callback?utm_source=email&utm_medium=invite&utm_campaign=team_invite`;
+        const redirectTo = `${origin}/auth/callback?org=${organizationId}&utm_source=email&utm_medium=invite&utm_campaign=team_invite`;
 
         const generate = async (type: 'invite' | 'magiclink') =>
             admin.auth.admin.generateLink({ type, email: normalizedEmail, options: { redirectTo } });

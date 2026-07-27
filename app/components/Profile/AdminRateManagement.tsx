@@ -56,14 +56,15 @@ export default function AdminRateManagement() {
         if (!newPos.title) { toast.error('Bitte gib eine Bezeichnung ein.'); return; }
         if (!newPos.hourly_rate) { toast.error('Bitte gib einen Stundensatz ein.'); return; }
 
-        const { data: { user } } = await supabase.auth.getUser();
-        // Fallback: fetch user's org
-        const { data: emp } = await supabase.from('employees').select('organization_id').eq('email', user?.email).single();
+        // Aktive Organisation auflösen (respektiert Multi-Org-Auswahl) statt einer
+        // eigenen employees-Query per E-Mail, die bei mehreren Org-Mitgliedschaften
+        // nicht mehr eindeutig wäre.
+        const { data: organizationId } = await supabase.rpc('get_my_organization_id');
 
-        if (emp) {
+        if (organizationId) {
             const { error } = await supabase.from('agency_positions').insert([{
                 ...newPos,
-                organization_id: emp.organization_id
+                organization_id: organizationId
             }]);
 
             if (!error) {

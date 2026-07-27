@@ -14,11 +14,22 @@ export default function AuthCallbackPage() {
 
         // Einladung / Magic-Link: hat der User schon ein Passwort?
         // Falls nicht (frisch eingeladen) → erst Passwort festlegen, sonst Onboarding.
-        const routeBySession = (session: any) => {
+        const routeBySession = async (session: any) => {
             if (handled || !session) return;
             handled = true;
+
+            // org macht den Link eindeutig einer Agentur zuordenbar (Multi-Org-
+            // Mitgliedschaft) — vor dem Weiterleiten als aktive Org setzen, damit
+            // RLS-Queries auf /set-password (agency_settings fürs Branding) und
+            // danach direkt die richtige Organisation treffen.
+            const org = searchParams.get('org');
+            if (org) {
+                try { await supabase.rpc('switch_active_organization', { p_org_id: org }); }
+                catch { /* best-effort — get_my_organization_id() fällt sonst auf eine bestehende Mitgliedschaft zurück */ }
+            }
+
             const pwSet = session.user?.user_metadata?.password_set;
-            router.replace(pwSet ? '/onboarding' : '/set-password');
+            router.replace(pwSet ? '/onboarding' : `/set-password${org ? `?org=${org}` : ''}`);
         };
 
         // PKCE-Variante (falls jemals client-seitig initiiert)
