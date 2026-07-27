@@ -3,8 +3,8 @@ import React, { useMemo, useState, useEffect, useCallback } from 'react';
 import { Responsive, WidthProvider } from 'react-grid-layout/legacy';
 import 'react-grid-layout/css/styles.css';
 import 'react-resizable/css/styles.css';
-import { Employee, Project, Todo, TimeEntry, DashboardConfig, WidgetId, DashboardWidgetConfig } from '../../types';
-import { CheckSquare, Briefcase, Clock, Calendar, ArrowRight, Check, Plus, Search, Settings2, Minus, Star, Users, Briefcase as BriefcaseIcon, CheckCircle2, Filter, Layout, FolderOpen, Timer, Play, Square, Receipt, FileText, X, SlidersHorizontal } from 'lucide-react';
+import { Employee, Project, Todo, TimeEntry, AttendanceEntry, DashboardConfig, WidgetId, DashboardWidgetConfig } from '../../types';
+import { CheckSquare, Briefcase, Clock, Calendar, ArrowRight, ArrowLeft, Check, Plus, Search, Settings2, Minus, Star, Users, Briefcase as BriefcaseIcon, CheckCircle2, Filter, Layout, FolderOpen, Timer, Play, Square, Pause, Receipt, FileText, X, SlidersHorizontal } from 'lucide-react';
 import { getStatusStyle, getDeadlineColorClass } from '../../utils';
 import { spaLinkClick } from '../../lib/navlink';
 import { useApp } from '../../context/AppContext';
@@ -16,7 +16,8 @@ import { useRouter } from 'next/navigation';
 import Link from 'next/link';
 import ConfirmModal from '../Modals/ConfirmModal';
 import { DashboardSkeleton } from '../UI/Skeleton';
-import { attendanceHours } from '../../utils/reporting';
+import { attendanceHours, buildAttendanceSegments } from '../../utils/reporting';
+import AttendanceEntryModal from '../Modals/AttendanceEntryModal';
 
 const ResponsiveGridLayout = WidthProvider(Responsive);
 
@@ -124,6 +125,43 @@ function migrateConfig(savedWidgets: any[]): DashboardWidgetConfig[] {
             h: height
         };
     });
+}
+
+// ─── Stempeluhr: Schicht-Tracking (Start…Stopp, mit Pausen dazwischen) ─────
+// Läuft rein lokal (localStorage) — keine neue DB-Spalte nötig. Ein "Schicht"-
+// Fenster merkt sich nur, WANN die aktuelle Schicht begonnen hat und ob sie
+// bereits per "Stopp" beendet wurde. Die eigentlichen Zeiten kommen weiterhin
+// aus attendance_entries (clock_in/clock_out) — die Schicht ist nur die Klammer,
+// die bestimmt, ob der große Timer live zählt/eingefroren ist oder auf 0 steht.
+interface ShiftState {
+    date: string;           // YYYY-MM-DD (lokal) — Schicht gilt nur für "heute"
+    startedAt: string | null;
+    ended: boolean;
+}
+const EMPTY_SHIFT: ShiftState = { date: '', startedAt: null, ended: false };
+
+function localDateStr(d: Date | string): string {
+    const date = typeof d === 'string' ? new Date(d) : d;
+    return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}-${String(date.getDate()).padStart(2, '0')}`;
+}
+
+function shiftKey(employeeId: string): string {
+    return `vela:shift:${employeeId}`;
+}
+
+function readShift(employeeId: string): ShiftState {
+    try {
+        const raw = window.localStorage.getItem(shiftKey(employeeId));
+        if (!raw) return EMPTY_SHIFT;
+        const parsed = JSON.parse(raw) as ShiftState;
+        return parsed.date === localDateStr(new Date()) ? parsed : EMPTY_SHIFT;
+    } catch {
+        return EMPTY_SHIFT;
+    }
+}
+
+function writeShift(employeeId: string, shift: ShiftState) {
+    try { window.localStorage.setItem(shiftKey(employeeId), JSON.stringify(shift)); } catch { /* ignore */ }
 }
 
 // ─── Component ────────────────────────────────────────────────────
@@ -250,11 +288,81 @@ export default function UserDashboard({ onSelectProject, onToggleTodo, onQuickAc
         return () => clearInterval(id);
     }, [openAttendance]);
 
-    // Heute eingestempelte Gesamtzeit (alle Sessions, offene bis jetzt)
+    // Heute eingestempelte Gesamtzeit (alle Sessions, offene bis jetzt) — für
+    // die "Heute gesamt"-Kennzahl, unabhängig von Schicht-Start/Stopp unten.
     const attendanceTotalToday = useMemo(() => {
         const now = new Date(nowTick);
         return (attendanceToday || []).reduce((acc, e) => acc + attendanceHours(e, now), 0);
     }, [attendanceToday, nowTick]);
+
+    // Aktuelle Schicht (Start…Stopp, mit Pausen dazwischen) — für den großen
+    // Timer im Widget. Wird aus localStorage geladen/geschrieben (kein DB-Feld
+    // nötig) und bei einer offenen Session ohne bekannte Schicht selbstheilend
+    // aus deren clock_in übernommen (z.B. nach Login auf einem anderen Gerät).
+    const [shift, setShift] = useState<ShiftState>(EMPTY_SHIFT);
+
+    useEffect(() => {
+        if (!currentUser?.id) return;
+        setShift(readShift(currentUser.id));
+    }, [currentUser?.id]);
+
+    useEffect(() => {
+        if (!currentUser?.id) return;
+        if (openAttendance && !shift.startedAt) {
+            const healed: ShiftState = { date: localDateStr(new Date()), startedAt: openAttendance.clock_in, ended: false };
+            setShift(healed);
+            writeShift(currentUser.id, healed);
+        }
+    }, [currentUser?.id, openAttendance, shift.startedAt]);
+
+    const persistShift = useCallback((next: ShiftState) => {
+        if (!currentUser?.id) return;
+        setShift(next);
+        writeShift(currentUser.id, next);
+    }, [currentUser?.id]);
+
+    const isRunning = !!openAttendance;
+    const isPaused = !isRunning && !!shift.startedAt && !shift.ended;
+    const isIdle = !isRunning && !isPaused;
+
+    // Aktuelle Schicht live — alle Sessions seit shift.startedAt (schließt Pausen
+    // dazwischen automatisch ein, da nur die Lücke selbst nicht mitzählt).
+    const shiftTotal = useMemo(() => {
+        if (isIdle || !shift.startedAt) return 0;
+        const start = new Date(shift.startedAt).getTime();
+        const now = new Date(nowTick);
+        return (attendanceToday || [])
+            .filter(e => new Date(e.clock_in).getTime() >= start)
+            .reduce((acc, e) => acc + attendanceHours(e, now), 0);
+    }, [attendanceToday, shift.startedAt, isIdle, nowTick]);
+
+    // Tages-Timeline: Arbeits-Segmente aus den heutigen Sessions, mit einer
+    // eingeschobenen Pause für jede Lücke zwischen zwei Sessions.
+    const todayAttendanceSegments = useMemo(() => {
+        const todayStr = localDateStr(new Date());
+        const sessions = (attendanceToday || [])
+            .filter(e => localDateStr(e.clock_in) === todayStr)
+            .slice()
+            .sort((a, b) => new Date(a.clock_in).getTime() - new Date(b.clock_in).getTime());
+        return buildAttendanceSegments(sessions);
+    }, [attendanceToday]);
+
+    // Klick auf ein Arbeits-Segment im Widget → direkt bearbeiten
+    const [attendanceEntryToEdit, setAttendanceEntryToEdit] = useState<AttendanceEntry | null>(null);
+    const [showAttendanceModal, setShowAttendanceModal] = useState(false);
+
+    const handleShiftStart = useCallback(() => {
+        clockIn();
+        persistShift({ date: localDateStr(new Date()), startedAt: new Date().toISOString(), ended: false });
+    }, [clockIn, persistShift]);
+
+    const handleShiftPause = useCallback(() => { clockOut(); }, [clockOut]);
+    const handleShiftResume = useCallback(() => { clockIn(); }, [clockIn]);
+
+    const handleShiftStop = useCallback(() => {
+        if (isRunning) clockOut();
+        persistShift({ ...shift, ended: true });
+    }, [isRunning, clockOut, persistShift, shift]);
 
     const deadlines = projects
         .filter(p => {
@@ -411,7 +519,12 @@ export default function UserDashboard({ onSelectProject, onToggleTodo, onQuickAc
 
     // ─── Render Widget Content ────────────────────────────────────
     const renderWidgetContent = (id: string, w: number, h: number) => {
-        const isSmall = w < 4 && h < 4;
+        // Grid-Einheiten (12 Spalten, ROW_HEIGHT=60px) — Widgets können vom Nutzer
+        // frei verkleinert werden, daher pro Widget gezielt Sekundäres weglassen
+        // bzw. verkleinern statt einfach zu überlaufen/abzuschneiden.
+        const isNarrow = w <= 3;
+        const isVeryNarrow = w <= 2;
+        const isShort = h <= 4;
 
         switch (id) {
             case 'assigned_todos':
@@ -433,7 +546,7 @@ export default function UserDashboard({ onSelectProject, onToggleTodo, onQuickAc
                                         <div
                                             key={t.id}
                                             onClick={() => setSelectedTask(t as any)}
-                                            className="group/item relative flex items-start gap-3 p-4 rounded-2xl hover:bg-hover transition-all border border-transparent hover:border-default hover:shadow-sm cursor-pointer"
+                                            className={`group/item relative flex items-start gap-3 rounded-2xl hover:bg-hover transition-all border border-transparent hover:border-default hover:shadow-sm cursor-pointer ${isShort ? 'p-3' : 'p-4'}`}
                                         >
                                             <button
                                                 onClick={(e) => { e.stopPropagation(); handleToggleTodoWithDelay(t.id, isDoneEffective); }}
@@ -447,7 +560,9 @@ export default function UserDashboard({ onSelectProject, onToggleTodo, onQuickAc
                                                     {t.title}
                                                 </div>
                                                 <div className="flex items-center gap-2 mt-1">
-                                                    <span className="text-[10px] font-bold text-text-placeholder uppercase tracking-widest truncate">{t.project?.title}</span>
+                                                    {!isNarrow && t.project?.title && (
+                                                        <span className="text-[10px] font-bold text-text-placeholder uppercase tracking-widest truncate">{t.project.title}</span>
+                                                    )}
                                                     {t.deadline && (
                                                         <span className={`flex items-center gap-1 text-[10px] font-medium shrink-0 ${isOverdue ? 'text-danger' : 'text-text-muted'}`}>
                                                             <Calendar size={10} />
@@ -457,8 +572,8 @@ export default function UserDashboard({ onSelectProject, onToggleTodo, onQuickAc
                                                 </div>
                                             </div>
 
-                                            {/* Hover Action: Zum Projekt */}
-                                            {t.project_id && (
+                                            {/* Hover Action: Zum Projekt — bei schmalen Widgets kein Platz dafür */}
+                                            {!isNarrow && t.project_id && (
                                                 <a
                                                     href={`/projekte/${t.project_id}?highlight_task_id=${t.id}`}
                                                     onClick={(e) => spaLinkClick(e, () => router.push(`/projekte/${t.project_id}?highlight_task_id=${t.id}`), { stopPropagation: true })}
@@ -477,7 +592,6 @@ export default function UserDashboard({ onSelectProject, onToggleTodo, onQuickAc
                     </div>
                 );
             case 'time_clock': {
-                const elapsed = openAttendance ? attendanceHours(openAttendance, new Date(nowTick)) : 0;
                 const fmtHms = (h: number) => {
                     const total = Math.floor(h * 3600);
                     const hh = Math.floor(total / 3600);
@@ -489,44 +603,97 @@ export default function UserDashboard({ onSelectProject, onToggleTodo, onQuickAc
                 const fmtHm = (iso?: string | null) => iso
                     ? new Date(iso).toLocaleTimeString('de-DE', { hour: '2-digit', minute: '2-digit' })
                     : '';
-                const isIn = !!openAttendance;
+                const statusLabel = isRunning ? 'Eingestempelt' : isPaused ? 'Pausiert' : 'Ausgestempelt';
+                const statusDotClass = isRunning ? 'bg-success animate-pulse' : isPaused ? 'bg-warning' : 'bg-text-placeholder';
                 return (
-                    <div className="h-full flex flex-col items-center justify-center text-center px-2">
-                        {/* Status-Dot */}
-                        <div className="flex items-center gap-2 mb-3">
-                            <span className={`w-2 h-2 rounded-full ${isIn ? 'bg-success animate-pulse' : 'bg-text-placeholder'}`} />
-                            <span className="text-[10px] font-bold uppercase tracking-widest text-text-muted">
-                                {isIn ? 'Eingestempelt' : 'Ausgestempelt'}
-                            </span>
-                        </div>
-
-                        {/* Großer Timer */}
-                        <div className={`font-black tabular-nums tracking-tight ${isIn ? 'text-text-primary' : 'text-text-placeholder'} text-4xl`}>
-                            {isIn ? fmtHms(elapsed) : fmtHms(0)}
-                        </div>
-                        {isIn && openAttendance && (
-                            <div className="text-[11px] text-text-muted mt-1">
-                                seit {fmtHm(openAttendance.clock_in)} Uhr
+                    <div className="h-full flex flex-col items-center text-center px-2 overflow-y-auto custom-scrollbar">
+                        <div className="flex-1 flex flex-col items-center justify-center min-h-0">
+                            {/* Status-Dot */}
+                            <div className={`flex items-center gap-2 ${isShort ? 'mb-1.5' : 'mb-3'}`}>
+                                <span className={`w-2 h-2 rounded-full ${statusDotClass}`} />
+                                <span className="text-[10px] font-bold uppercase tracking-widest text-text-muted">{statusLabel}</span>
                             </div>
-                        )}
 
-                        {/* Ein-/Ausstempeln */}
-                        <button
-                            onClick={() => { isIn ? clockOut() : clockIn(); }}
-                            className={`mt-5 flex items-center gap-2 px-6 py-3 rounded-2xl text-sm font-bold transition-all shadow-lg ${
-                                isIn
-                                    ? 'bg-danger text-white hover:brightness-110 shadow-danger/20'
-                                    : 'bg-success text-white hover:brightness-110 shadow-success/20'
-                            }`}
-                        >
-                            {isIn ? <Square size={15} fill="currentColor" /> : <Play size={15} fill="currentColor" />}
-                            {isIn ? 'Ausstempeln' : 'Einstempeln'}
-                        </button>
+                            {/* Großer Timer — läuft weiter über Pausen hinweg, nur Stopp setzt zurück */}
+                            <div className={`font-black tabular-nums tracking-tight ${isIdle ? 'text-text-placeholder' : 'text-text-primary'} ${isNarrow ? 'text-2xl' : 'text-4xl'}`}>
+                                {fmtHms(shiftTotal)}
+                            </div>
+                            {!isIdle && shift.startedAt && !isVeryNarrow && (
+                                <div className="text-[11px] text-text-muted mt-1">
+                                    seit {fmtHm(shift.startedAt)} Uhr
+                                </div>
+                            )}
 
-                        {/* Heute gesamt */}
-                        <div className="mt-5 pt-4 border-t border-default w-full max-w-[200px]">
-                            <div className="text-[10px] font-bold text-text-muted uppercase tracking-widest">Heute gesamt</div>
-                            <div className="text-lg font-black text-text-primary tabular-nums">{attendanceTotalToday.toFixed(2)} h</div>
+                            {/* Start/Stopp + Pause/Weiter */}
+                            <div className={`flex items-center gap-2 ${isShort ? 'mt-3' : 'mt-5'}`}>
+                                <button
+                                    onClick={isIdle ? handleShiftStart : handleShiftStop}
+                                    className={`flex items-center gap-2 rounded-2xl font-bold transition-all shadow-lg ${isNarrow ? 'px-3 py-2 text-xs' : 'px-5 py-3 text-sm'} ${
+                                        isIdle
+                                            ? 'bg-success text-white hover:brightness-110 shadow-success/20'
+                                            : 'bg-danger text-white hover:brightness-110 shadow-danger/20'
+                                    }`}
+                                >
+                                    {isIdle ? <Play size={isNarrow ? 12 : 15} fill="currentColor" /> : <Square size={isNarrow ? 12 : 15} fill="currentColor" />}
+                                    {isIdle ? 'Start' : 'Stopp'}
+                                </button>
+                                <button
+                                    onClick={isRunning ? handleShiftPause : isPaused ? handleShiftResume : undefined}
+                                    disabled={isIdle}
+                                    title={isIdle ? 'Erst starten, um zu pausieren' : isPaused ? 'Weiterarbeiten' : 'Pausieren'}
+                                    className={`flex items-center gap-2 rounded-2xl font-bold transition-all ${isNarrow ? 'px-3 py-2 text-xs' : 'px-5 py-3 text-sm'} ${
+                                        isRunning
+                                            ? 'bg-warning text-white hover:brightness-110 shadow-lg shadow-warning/20'
+                                            : isPaused
+                                                ? 'bg-success text-white hover:brightness-110 shadow-lg shadow-success/20'
+                                                : 'bg-subtle text-text-placeholder cursor-not-allowed opacity-60'
+                                    }`}
+                                >
+                                    {isPaused ? <Play size={isNarrow ? 12 : 15} fill="currentColor" /> : <Pause size={isNarrow ? 12 : 15} fill="currentColor" />}
+                                    {isPaused ? 'Weiter' : 'Pause'}
+                                </button>
+                            </div>
+                        </div>
+
+                        {/* Heute gesamt + Tages-Timeline — Timeline entfällt bei wenig Höhe */}
+                        <div className={`border-t border-default w-full shrink-0 ${isShort ? 'mt-2 pt-2' : 'mt-4 pt-4'}`}>
+                            <div className="flex items-baseline justify-between">
+                                <div className="text-[10px] font-bold text-text-muted uppercase tracking-widest">Heute gesamt</div>
+                                <div className="text-base font-black text-text-primary tabular-nums">{attendanceTotalToday.toFixed(2)} h</div>
+                            </div>
+
+                            {!isShort && todayAttendanceSegments.length > 0 && (
+                                <div className="mt-2.5 flex items-stretch gap-1.5 overflow-x-auto custom-scrollbar pb-1 snap-x snap-mandatory">
+                                    {todayAttendanceSegments.map((seg, i) => (
+                                        seg.type === 'work' ? (
+                                            <button
+                                                key={i}
+                                                onClick={() => { if (seg.session) { setAttendanceEntryToEdit(seg.session); setShowAttendanceModal(true); } }}
+                                                title="Bearbeiten"
+                                                className="shrink-0 snap-start flex flex-col items-center gap-1 px-3 py-2 rounded-xl border border-default hover:border-accent hover:bg-hover transition text-center"
+                                            >
+                                                <span className="flex items-center gap-1">
+                                                    <ArrowRight size={10} className="text-success" strokeWidth={2.5} />
+                                                    <ArrowLeft size={10} className="text-danger" strokeWidth={2.5} />
+                                                </span>
+                                                <span className="text-[11px] text-text-secondary font-medium tabular-nums whitespace-nowrap">
+                                                    {fmtHm(seg.start)}–{seg.end ? fmtHm(seg.end) : '…'}
+                                                </span>
+                                            </button>
+                                        ) : (
+                                            <div
+                                                key={i}
+                                                className="shrink-0 snap-start flex flex-col items-center gap-1 px-3 py-2 rounded-xl border border-transparent text-center"
+                                            >
+                                                <Pause size={10} className="text-warning" fill="currentColor" />
+                                                <span className="text-[11px] text-text-placeholder font-medium tabular-nums whitespace-nowrap">
+                                                    {fmtHm(seg.start)}–{seg.end ? fmtHm(seg.end) : '…'}
+                                                </span>
+                                            </div>
+                                        )
+                                    ))}
+                                </div>
+                            )}
                         </div>
                     </div>
                 );
@@ -552,7 +719,9 @@ export default function UserDashboard({ onSelectProject, onToggleTodo, onQuickAc
                                                 <span className="text-sm font-bold text-text-primary">{entry.hours}h</span>
                                                 <span className="text-xs text-text-muted truncate">{entry.projects?.title || 'Intern'}</span>
                                             </div>
-                                            <div className="text-[10px] text-text-placeholder truncate mt-0.5">{entry.description || 'Keine Beschreibung'}</div>
+                                            {!isNarrow && (
+                                                <div className="text-[10px] text-text-placeholder truncate mt-0.5">{entry.description || 'Keine Beschreibung'}</div>
+                                            )}
                                         </div>
                                         <button
                                             onClick={(e) => { e.stopPropagation(); setEntryToEdit(entry); setShowAddTimeModal(true); }}
@@ -565,13 +734,13 @@ export default function UserDashboard({ onSelectProject, onToggleTodo, onQuickAc
                             )}
                         </div>
                         <div className="absolute bottom-4 left-4 right-4 flex items-center justify-between bg-surface/80 backdrop-blur-md p-3 rounded-2xl border border-default shadow-lg">
-                            <div className="flex flex-col">
+                            <div className="flex flex-col min-w-0">
                                 <span className="text-[10px] font-bold text-text-muted uppercase tracking-widest">Heute Gesamt</span>
                                 <span className="text-xl font-black text-text-primary">{todayTotal.toFixed(2)}h</span>
                             </div>
                             <button
                                 onClick={() => { setEntryToEdit(undefined); setShowAddTimeModal(true); }}
-                                className="w-10 h-10 bg-text-primary text-surface rounded-xl flex items-center justify-center hover:scale-105 transition-all shadow-md shadow-gray-200"
+                                className="w-10 h-10 bg-text-primary text-surface rounded-full flex items-center justify-center hover:scale-105 transition-all shadow-md shadow-gray-200 shrink-0"
                             >
                                 <Plus size={18} strokeWidth={3} />
                             </button>
@@ -595,12 +764,14 @@ export default function UserDashboard({ onSelectProject, onToggleTodo, onQuickAc
                                             key={p.id}
                                             href={`/projekte/${p.id}`}
                                             onClick={(e) => spaLinkClick(e, () => onSelectProject(p))}
-                                            className="group/item w-full flex items-center gap-3 p-3 rounded-2xl bg-warning-subtle border border-warning-border hover:border-accent hover:bg-accent-subtle/30 hover:shadow-sm transition-all text-left cursor-pointer"
+                                            className={`group/item w-full flex items-center gap-3 rounded-2xl bg-warning-subtle border border-warning-border hover:border-accent hover:bg-accent-subtle/30 hover:shadow-sm transition-all text-left cursor-pointer ${isShort ? 'p-2.5' : 'p-3'}`}
                                         >
                                             <div className={`w-2 h-2 rounded-full flex-shrink-0 ${getDeadlineColorClass(p.deadline!)}`} />
                                             <span className="text-sm font-bold text-text-primary truncate flex-1 group-hover/item:text-accent transition-colors">{p.title}</span>
                                             <span className={`text-[10px] font-bold shrink-0 ${isOverdue ? 'text-danger' : 'text-text-muted'}`}>{new Date(p.deadline!).toLocaleDateString('de-DE', { day: '2-digit', month: '2-digit' })}.</span>
-                                            <ArrowRight size={12} className="text-text-placeholder opacity-0 group-hover/item:opacity-100 group-hover/item:translate-x-0 -translate-x-1 transition-all flex-shrink-0" />
+                                            {!isVeryNarrow && (
+                                                <ArrowRight size={12} className="text-text-placeholder opacity-0 group-hover/item:opacity-100 group-hover/item:translate-x-0 -translate-x-1 transition-all flex-shrink-0" />
+                                            )}
                                         </a>
                                     );
                                 })}
@@ -630,17 +801,33 @@ export default function UserDashboard({ onSelectProject, onToggleTodo, onQuickAc
                     sum + days.reduce((s, d) => s + (Number(a[d]) || 0), 0), 0
                 );
 
+                // Bei wenig Breite passt die Mo-Fr-Aufschlüsselung nicht mehr lesbar
+                // hin — dann nur Projekt + Wochensumme zeigen, Detail bleibt im
+                // vollen Ressourcenplan.
+                const compact = w <= 6;
+
                 return (
                     <div className="h-full flex flex-col">
-                        <div className="grid grid-cols-6 gap-1 text-[10px] font-bold text-text-placeholder uppercase tracking-widest text-center pb-2 mb-2 border-b border-default">
-                            <span className="text-left">Projekt</span>
-                            {dayLabels.map(d => <span key={d}>{d}</span>)}
-                        </div>
+                        {compact ? (
+                            <div className="text-[10px] font-bold text-text-placeholder uppercase tracking-widest pb-2 mb-2 border-b border-default">
+                                Projekte diese Woche
+                            </div>
+                        ) : (
+                            <div className="grid grid-cols-6 gap-1 text-[10px] font-bold text-text-placeholder uppercase tracking-widest text-center pb-2 mb-2 border-b border-default">
+                                <span className="text-left">Projekt</span>
+                                {dayLabels.map(d => <span key={d}>{d}</span>)}
+                            </div>
+                        )}
                         <div className="flex-1 overflow-y-auto space-y-1 custom-scrollbar">
                             {weekAllocations.map((a: any) => {
                                 const proj = projects.find(p => p.id === a.project_id);
                                 const rowTotal = days.reduce((s, d) => s + (Number(a[d]) || 0), 0);
-                                return (
+                                return compact ? (
+                                    <div key={a.id} className="flex items-center justify-between gap-2 py-2 px-1 rounded-xl hover:bg-hover transition-colors">
+                                        <span className="text-xs font-semibold text-text-primary truncate leading-tight">{proj?.title || '—'}</span>
+                                        <span className="text-xs font-bold text-accent bg-accent/10 rounded-lg px-1.5 py-0.5 shrink-0">{rowTotal}h</span>
+                                    </div>
+                                ) : (
                                     <div key={a.id} className="grid grid-cols-6 gap-1 items-center py-2 px-1 rounded-xl hover:bg-hover transition-colors group">
                                         <div className="flex flex-col min-w-0">
                                             <span className="text-xs font-semibold text-text-primary truncate leading-tight">{proj?.title || '—'}</span>
@@ -683,16 +870,20 @@ export default function UserDashboard({ onSelectProject, onToggleTodo, onQuickAc
                                     key={p.id}
                                     href={`/projekte/${p.id}`}
                                     onClick={(e) => spaLinkClick(e, () => onSelectProject(p))}
-                                    className="group relative flex items-center gap-4 p-4 bg-surface/50 backdrop-blur-sm border border-default hover:border-accent/40 hover:bg-accent-subtle/30 rounded-2xl transition-all w-full text-left shadow-sm hover:shadow-md"
+                                    className={`group relative flex items-center gap-4 bg-surface/50 backdrop-blur-sm border border-default hover:border-accent/40 hover:bg-accent-subtle/30 rounded-2xl transition-all w-full text-left shadow-sm hover:shadow-md ${isShort ? 'p-3' : 'p-4'}`}
                                 >
-                                    <div className="w-10 h-10 rounded-xl bg-surface border border-default flex items-center justify-center text-warning group-hover:scale-110 transition-transform">
-                                        <Star size={18} fill="currentColor" />
+                                    <div className={`rounded-xl bg-surface border border-default flex items-center justify-center text-warning group-hover:scale-110 transition-transform shrink-0 ${isNarrow ? 'w-8 h-8' : 'w-10 h-10'}`}>
+                                        <Star size={isNarrow ? 14 : 18} fill="currentColor" />
                                     </div>
                                     <div className="flex-1 min-w-0">
                                         <span className="block text-sm font-bold text-text-primary truncate">{p.title}</span>
-                                        <span className="block text-[10px] font-medium text-text-muted uppercase tracking-widest mt-0.5">{p.clients?.name}</span>
+                                        {!isNarrow && p.clients?.name && (
+                                            <span className="block text-[10px] font-medium text-text-muted uppercase tracking-widest mt-0.5">{p.clients.name}</span>
+                                        )}
                                     </div>
-                                    <ArrowRight size={16} className="text-text-placeholder opacity-0 group-hover:opacity-100 group-hover:translate-x-1 transition-all" />
+                                    {!isVeryNarrow && (
+                                        <ArrowRight size={16} className="text-text-placeholder opacity-0 group-hover:opacity-100 group-hover:translate-x-1 transition-all" />
+                                    )}
                                 </a>
                             ))
                         )}
@@ -717,7 +908,7 @@ export default function UserDashboard({ onSelectProject, onToggleTodo, onQuickAc
                                         <div
                                             key={t.id}
                                             onClick={() => setSelectedTask(t as any)}
-                                            className="group/item relative flex items-start gap-3 p-4 rounded-2xl hover:bg-hover transition-all border border-transparent hover:border-default hover:shadow-sm cursor-pointer"
+                                            className={`group/item relative flex items-start gap-3 rounded-2xl hover:bg-hover transition-all border border-transparent hover:border-default hover:shadow-sm cursor-pointer ${isShort ? 'p-3' : 'p-4'}`}
                                         >
                                             <button
                                                 onClick={(e) => { e.stopPropagation(); handleToggleTodoWithDelay(t.id, isDoneEffective); }}
@@ -741,10 +932,12 @@ export default function UserDashboard({ onSelectProject, onToggleTodo, onQuickAc
                                             </div>
 
                                             {/* Subtle hover indicator */}
-                                            <ArrowRight
-                                                size={14}
-                                                className="text-text-placeholder opacity-0 group-hover/item:opacity-100 group-hover/item:translate-x-0 -translate-x-1 transition-all duration-200 mt-1 flex-shrink-0"
-                                            />
+                                            {!isVeryNarrow && (
+                                                <ArrowRight
+                                                    size={14}
+                                                    className="text-text-placeholder opacity-0 group-hover/item:opacity-100 group-hover/item:translate-x-0 -translate-x-1 transition-all duration-200 mt-1 flex-shrink-0"
+                                                />
+                                            )}
                                         </div>
                                     );
                                 })
@@ -868,25 +1061,27 @@ export default function UserDashboard({ onSelectProject, onToggleTodo, onQuickAc
                         const info = allAvailableWidgets.find(i => i.id === widget.id);
                         if (!info) return <div key={widget.id} data-grid={{ x: 0, y: 0, w: 4, h: 6 }}>Unknown Widget</div>;
 
+                        const headerNarrow = widget.w <= 3;
                         return (
                             <div key={widget.id} className="group relative flex flex-col bg-surface rounded-3xl shadow-[var(--shadow-sm)] hover:shadow-[var(--shadow-md)] border border-transparent dark:border-default transition-shadow">
                                 {/* Header */}
-                                <div className="p-6 pb-2 flex items-center gap-3 shrink-0 drag-handle !opacity-100 hover:!opacity-100 cursor-grab active:cursor-grabbing">
-                                    <div className={`w-8 h-8 rounded-xl bg-accent-subtle/30 ${widgetIconColor(info.color)} flex items-center justify-center`}>
-                                        <info.icon size={16} strokeWidth={2.5} />
+                                <div className={`flex items-center gap-3 shrink-0 drag-handle !opacity-100 hover:!opacity-100 cursor-grab active:cursor-grabbing ${headerNarrow ? 'p-4 pb-2' : 'p-6 pb-2'}`}>
+                                    <div className={`rounded-xl bg-accent-subtle/30 ${widgetIconColor(info.color)} flex items-center justify-center shrink-0 ${headerNarrow ? 'w-7 h-7' : 'w-8 h-8'}`}>
+                                        <info.icon size={headerNarrow ? 14 : 16} strokeWidth={2.5} />
                                     </div>
-                                    <span className="text-base font-bold text-text-primary tracking-tight">{info.title}</span>
+                                    <span className="text-base font-bold text-text-primary tracking-tight truncate min-w-0">{info.title}</span>
 
-                                    <div className="ml-auto flex items-center gap-4">
+                                    <div className="ml-auto flex items-center gap-4 shrink-0">
                                         {/* Sort Selection for tasks */}
                                         {(widget.id === 'assigned_todos' || widget.id === 'private_todos') && (
                                             <div className="relative">
                                                 <button
                                                     onClick={() => widget.id === 'assigned_todos' ? setShowAssignedSortMenu(!showAssignedSortMenu) : setShowPersonalSortMenu(!showPersonalSortMenu)}
+                                                    title="Sortieren"
                                                     className="flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-subtle border border-default text-text-muted hover:text-text-primary hover:border-accent transition-all font-bold text-[10px] uppercase tracking-widest"
                                                 >
                                                     <Filter size={12} />
-                                                    <span>Sortieren</span>
+                                                    {!headerNarrow && <span>Sortieren</span>}
                                                 </button>
 
                                                 {(widget.id === 'assigned_todos' ? showAssignedSortMenu : showPersonalSortMenu) && (
@@ -938,7 +1133,7 @@ export default function UserDashboard({ onSelectProject, onToggleTodo, onQuickAc
                                 </div>
 
                                 {/* Content */}
-                                <div className="flex-1 p-6 pt-2 overflow-hidden">
+                                <div className={`flex-1 overflow-hidden ${headerNarrow ? 'p-4 pt-2' : 'p-6 pt-2'}`}>
                                     {renderWidgetContent(widget.id, widget.w, widget.h)}
                                 </div>
 
@@ -1003,6 +1198,17 @@ export default function UserDashboard({ onSelectProject, onToggleTodo, onQuickAc
             )}
 
             <TimeEntryModal isOpen={showAddTimeModal} onClose={() => setShowAddTimeModal(false)} currentUser={currentUser} projects={projects} entryToEdit={entryToEdit} onEntryCreated={() => { fetchData(); setShowAddTimeModal(false); }} />
+
+            {currentUser?.organization_id && (
+                <AttendanceEntryModal
+                    isOpen={showAttendanceModal}
+                    onClose={() => setShowAttendanceModal(false)}
+                    organizationId={currentUser.organization_id}
+                    employeeId={currentUser.id}
+                    entryToEdit={attendanceEntryToEdit}
+                    onSaved={() => { fetchData(); setShowAttendanceModal(false); }}
+                />
+            )}
 
             {/* Sammeldokument: Kunde auswählen → zur Projektauswahl im Kunden-Cockpit */}
             {collectivePicker && (
