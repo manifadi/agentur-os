@@ -301,19 +301,29 @@ export default function UserDashboard({ onSelectProject, onToggleTodo, onQuickAc
     // aus deren clock_in übernommen (z.B. nach Login auf einem anderen Gerät).
     const [shift, setShift] = useState<ShiftState>(EMPTY_SHIFT);
 
+    // Ein einziger Effekt, der synchron aus localStorage liest und nur dann
+    // heilt, wenn dort wirklich nichts hinterlegt ist — zwei getrennte Effekte
+    // (lesen + heilen) liefen sonst bei einem Remount während einer laufenden,
+    // bereits fortgesetzten Session (nach Pause→Weiter) in einen Race: der
+    // Heil-Effekt sah noch den alten (leeren) `shift`-State aus demselben
+    // Render und überschrieb den gerade gelesenen, korrekten Schicht-Start mit
+    // dem Start der aktuellen Session — der große Timer zeigte dann nur noch
+    // die Zeit seit der Pause statt der gesamten Schicht.
     useEffect(() => {
         if (!currentUser?.id) return;
-        setShift(readShift(currentUser.id));
-    }, [currentUser?.id]);
-
-    useEffect(() => {
-        if (!currentUser?.id) return;
-        if (openAttendance && !shift.startedAt) {
+        const persisted = readShift(currentUser.id);
+        if (persisted.startedAt) {
+            setShift(persisted);
+            return;
+        }
+        if (openAttendance) {
             const healed: ShiftState = { date: localDateStr(new Date()), startedAt: openAttendance.clock_in, ended: false };
             setShift(healed);
             writeShift(currentUser.id, healed);
+        } else {
+            setShift(EMPTY_SHIFT);
         }
-    }, [currentUser?.id, openAttendance, shift.startedAt]);
+    }, [currentUser?.id, openAttendance]);
 
     const persistShift = useCallback((next: ShiftState) => {
         if (!currentUser?.id) return;
@@ -672,9 +682,9 @@ export default function UserDashboard({ onSelectProject, onToggleTodo, onQuickAc
                                                 title="Bearbeiten"
                                                 className="shrink-0 snap-start flex flex-col items-center gap-1 px-3 py-2 rounded-xl border border-default hover:border-accent hover:bg-hover transition text-center"
                                             >
-                                                <span className="flex items-center gap-1">
-                                                    <ArrowRight size={10} className="text-success" strokeWidth={2.5} />
-                                                    <ArrowLeft size={10} className="text-danger" strokeWidth={2.5} />
+                                                <span className="flex flex-col items-center">
+                                                    <ArrowRight size={10} className="text-success translate-x-0.5" strokeWidth={2.5} />
+                                                    <ArrowLeft size={10} className="text-danger -translate-x-0.5" strokeWidth={2.5} />
                                                 </span>
                                                 <span className="text-[11px] text-text-secondary font-medium tabular-nums whitespace-nowrap">
                                                     {fmtHm(seg.start)}–{seg.end ? fmtHm(seg.end) : '…'}

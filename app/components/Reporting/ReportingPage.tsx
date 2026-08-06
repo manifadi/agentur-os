@@ -425,9 +425,9 @@ function AttendanceSection({
                                             seg.type === 'work' && seg.session ? (
                                                 <div key={i} className="group flex items-center gap-3 px-3 py-2 rounded-lg"
                                                     style={{ background: 'var(--bg-subtle)', border: '1px solid var(--border-default)' }}>
-                                                    <span className="flex items-center gap-1 shrink-0">
-                                                        <ArrowRight size={11} style={{ color: 'var(--color-success)' }} strokeWidth={2.5} />
-                                                        <ArrowLeft size={11} style={{ color: 'var(--color-danger)' }} strokeWidth={2.5} />
+                                                    <span className="flex flex-col items-center shrink-0">
+                                                        <ArrowRight size={11} style={{ color: 'var(--color-success)', transform: 'translateX(2px)' }} strokeWidth={2.5} />
+                                                        <ArrowLeft size={11} style={{ color: 'var(--color-danger)', transform: 'translateX(-2px)' }} strokeWidth={2.5} />
                                                     </span>
                                                     <span className="text-xs tabular-nums font-semibold" style={{ color: 'var(--text-primary)' }}>
                                                         {fmtClock(seg.session.clock_in)} – {seg.session.clock_out ? fmtClock(seg.session.clock_out) : <span style={{ color: 'var(--color-success)' }}>läuft…</span>}

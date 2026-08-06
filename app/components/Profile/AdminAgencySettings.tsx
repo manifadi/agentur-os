@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import { supabase } from '../../supabaseClient';
 import { uploadFileToSupabase } from '../../utils/supabaseUtils';
 import { AgencySettings, OrganizationTemplate } from '../../types';
@@ -229,10 +229,10 @@ export default function AdminAgencySettings({ section }: Props) {
                             <SectionTitle>Firmendaten</SectionTitle>
                             <div className="grid grid-cols-1 sm:grid-cols-2 gap-5 mt-4">
                                 <Field label="Firmenname">
-                                    <input className={INPUT} value={settings?.company_name || ''} onChange={e => set('company_name', e.target.value)} placeholder="Muster Agentur GmbH" />
+                                    <AutoGrowTextarea singleLine className={INPUT} value={settings?.company_name || ''} onChange={e => set('company_name', e.target.value)} placeholder="Muster Agentur GmbH" />
                                 </Field>
                                 <Field label="Adresse">
-                                    <textarea className={INPUT + ' h-10 resize-none'} value={settings?.address || ''} onChange={e => set('address', e.target.value)} placeholder="Musterstraße 1, 1010 Wien" />
+                                    <AutoGrowTextarea className={INPUT} value={settings?.address || ''} onChange={e => set('address', e.target.value)} placeholder="Musterstraße 1, 1010 Wien" />
                                 </Field>
                                 <Field label="UID-Nummer / Steuernummer">
                                     <input className={INPUT} value={settings?.tax_id || ''} onChange={e => set('tax_id', e.target.value)} placeholder="ATU12345678" />
@@ -247,13 +247,13 @@ export default function AdminAgencySettings({ section }: Props) {
                             <SectionTitle>Kontakt & Web</SectionTitle>
                             <div className="grid grid-cols-1 sm:grid-cols-2 gap-5 mt-4">
                                 <Field label="E-Mail">
-                                    <input className={INPUT} value={settings?.general_email || ''} onChange={e => set('general_email', e.target.value)} placeholder="office@agentur.com" />
+                                    <AutoGrowTextarea singleLine className={INPUT} value={settings?.general_email || ''} onChange={e => set('general_email', e.target.value)} placeholder="office@agentur.com" />
                                 </Field>
                                 <Field label="Telefon">
                                     <input className={INPUT} value={settings?.general_phone || ''} onChange={e => set('general_phone', e.target.value)} placeholder="+43 1 234 56 78" />
                                 </Field>
                                 <Field label="Webseite">
-                                    <input className={INPUT} value={settings?.website || ''} onChange={e => set('website', e.target.value)} placeholder="www.agentur.com" />
+                                    <AutoGrowTextarea singleLine className={INPUT} value={settings?.website || ''} onChange={e => set('website', e.target.value)} placeholder="www.agentur.com" />
                                 </Field>
                             </div>
                         </div>
@@ -265,10 +265,10 @@ export default function AdminAgencySettings({ section }: Props) {
                             <SectionTitle>Bankverbindung</SectionTitle>
                             <div className="grid grid-cols-1 sm:grid-cols-2 gap-5 mt-4">
                                 <Field label="Bank">
-                                    <input className={INPUT} value={settings?.bank_name || ''} onChange={e => set('bank_name', e.target.value)} />
+                                    <AutoGrowTextarea singleLine className={INPUT} value={settings?.bank_name || ''} onChange={e => set('bank_name', e.target.value)} />
                                 </Field>
                                 <Field label="IBAN">
-                                    <input className={INPUT} value={settings?.iban || ''} onChange={e => set('iban', e.target.value)} />
+                                    <AutoGrowTextarea singleLine className={INPUT} value={settings?.iban || ''} onChange={e => set('iban', e.target.value)} />
                                 </Field>
                                 <Field label="BIC">
                                     <input className={INPUT} value={settings?.bic || ''} onChange={e => set('bic', e.target.value)} />
@@ -294,7 +294,7 @@ export default function AdminAgencySettings({ section }: Props) {
                             </div>
                             <div className="mt-5">
                                 <Field label="Footer Text (erscheint auf allen Dokumenten)">
-                                    <textarea className={INPUT + ' h-20 mt-1'} value={settings?.footer_text || ''}
+                                    <AutoGrowTextarea minRows={2} className={INPUT + ' mt-1'} value={settings?.footer_text || ''}
                                         onChange={e => set('footer_text', e.target.value)}
                                         placeholder="z.B. Geschäftsführung: Max Mustermann | Gerichtsstand: Wien" />
                                 </Field>
@@ -534,8 +534,9 @@ export default function AdminAgencySettings({ section }: Props) {
                                 value={newTemplate.name}
                                 onChange={e => setNewTemplate({ ...newTemplate, name: e.target.value })}
                             />
-                            <textarea
-                                className={INPUT + ' h-28 resize-none'}
+                            <AutoGrowTextarea
+                                minRows={4}
+                                className={INPUT}
                                 placeholder="Textinhalt… z.B. Sehr geehrte/r [anrede] [nachname], anbei …"
                                 value={newTemplate.content}
                                 onChange={e => setNewTemplate({ ...newTemplate, content: e.target.value })}
@@ -580,6 +581,41 @@ function Field({ label, children }: { label: string; children: React.ReactNode }
             <label className="block text-xs font-bold uppercase tracking-wide mb-1.5 text-text-muted">{label}</label>
             {children}
         </div>
+    );
+}
+
+// Wächst mit dem Inhalt statt ihn bei fester Höhe abzuschneiden — für Adresse,
+// Footer-Text und Vorlagen-Inhalte, die je nach Agentur unterschiedlich lang sind.
+function AutoGrowTextarea({ className, value, onChange, placeholder, minRows = 1, singleLine }: {
+    className?: string;
+    value: string;
+    onChange: (e: React.ChangeEvent<HTMLTextAreaElement>) => void;
+    placeholder?: string;
+    minRows?: number;
+    /** Verhindert Zeilenumbrüche per Enter — für einzeilige Felder (z.B. Firmenname),
+     *  die trotzdem umbrechen/wachsen sollen, wenn der Text breiter als das Feld ist. */
+    singleLine?: boolean;
+}) {
+    const ref = useRef<HTMLTextAreaElement>(null);
+
+    const resize = (el: HTMLTextAreaElement | null) => {
+        if (!el) return;
+        el.style.height = 'auto';
+        el.style.height = `${el.scrollHeight}px`;
+    };
+
+    useEffect(() => { resize(ref.current); }, [value]);
+
+    return (
+        <textarea
+            ref={ref}
+            rows={minRows}
+            className={`${className} resize-none overflow-hidden`}
+            value={value}
+            onChange={e => { onChange(e); resize(e.target); }}
+            onKeyDown={singleLine ? (e => { if (e.key === 'Enter') e.preventDefault(); }) : undefined}
+            placeholder={placeholder}
+        />
     );
 }
 
