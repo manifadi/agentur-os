@@ -1,7 +1,8 @@
-import React, { useState, useEffect } from 'react';
-import { X, Calendar, Check, Clock } from 'lucide-react';
+import React, { useState, useEffect, useMemo } from 'react';
+import { X, Calendar, Check, Clock, AlertCircle } from 'lucide-react';
 import { supabase } from '../../supabaseClient';
 import { AttendanceEntry } from '../../types';
+import { validateAttendanceEntry } from '../../utils/attendanceValidation';
 import { toast } from 'sonner';
 
 interface AttendanceEntryModalProps {
@@ -40,6 +41,25 @@ export default function AttendanceEntryModal({
     const [endTime, setEndTime] = useState('');
     const [note, setNote] = useState('');
     const [isSubmitting, setIsSubmitting] = useState(false);
+    // Andere Sessions desselben Mitarbeiters — Grundlage der Überschneidungs-Prüfung.
+    const [existing, setExisting] = useState<AttendanceEntry[]>([]);
+
+    // Sessions rund um das gewählte Datum laden (plus jede offene Session).
+    useEffect(() => {
+        if (!isOpen || !employeeId || !date) return;
+        let cancelled = false;
+        (async () => {
+            const dayStart = new Date(`${date}T00:00`);
+            const from = new Date(dayStart); from.setDate(from.getDate() - 1);
+            const to = new Date(dayStart); to.setDate(to.getDate() + 2);
+            const { data } = await supabase.from('attendance_entries')
+                .select('*')
+                .eq('employee_id', employeeId)
+                .or(`and(clock_in.gte.${from.toISOString()},clock_in.lt.${to.toISOString()}),clock_out.is.null`);
+            if (!cancelled && data) setExisting(data as AttendanceEntry[]);
+        })();
+        return () => { cancelled = true; };
+    }, [isOpen, employeeId, date]);
 
     useEffect(() => {
         if (!isOpen) return;
@@ -56,14 +76,33 @@ export default function AttendanceEntryModal({
         }
     }, [isOpen, entryToEdit]);
 
+    // Live-Prüfung: Fehler stehen im Formular, statt erst beim Speichern zu kommen.
+    const { error: validationError, durationLabel } = useMemo(() => {
+        if (!date || !startTime) {
+            return { error: null as string | null, durationLabel: null as string | null };
+        }
+        const clockIn = new Date(`${date}T${startTime}`);
+        const clockOut = endTime ? new Date(`${date}T${endTime}`) : null;
+        const err = validateAttendanceEntry({
+            draft: { clockIn, clockOut },
+            existing,
+            editingId: entryToEdit?.id ?? null,
+        });
+        let label: string | null = null;
+        if (!err && clockOut) {
+            const mins = Math.round((clockOut.getTime() - clockIn.getTime()) / 60000);
+            label = `${Math.floor(mins / 60)} h ${String(mins % 60).padStart(2, '0')} min`;
+        }
+        return { error: err, durationLabel: label };
+    }, [date, startTime, endTime, existing, entryToEdit?.id]);
+
+    const canSave = !!date && !!startTime && !validationError && !isSubmitting;
+
     const handleSave = async () => {
         if (!date || !startTime) { toast.error('Bitte Datum und Beginn angeben.'); return; }
+        if (validationError) { toast.error(validationError); return; }
         const clockIn = toIso(date, startTime);
         const clockOut = endTime ? toIso(date, endTime) : null;
-        if (clockOut && new Date(clockOut) < new Date(clockIn)) {
-            toast.error('Das Ende muss nach dem Beginn liegen.');
-            return;
-        }
         setIsSubmitting(true);
 
         const payload: any = {
@@ -144,7 +183,18 @@ export default function AttendanceEntryModal({
                             </div>
                         </div>
                     </div>
-                    <p className="text-[11px] text-text-muted -mt-2">Ohne Ende läuft die Session weiter (offen).</p>
+                    {validationError ? (
+                        <div className="-mt-2 flex items-start gap-2 rounded-xl border border-danger-border bg-danger-subtle px-3 py-2.5">
+                            <AlertCircle size={14} className="text-danger-text shrink-0 mt-0.5" />
+                            <span className="text-[12px] text-danger-text leading-snug">{validationError}</span>
+                        </div>
+                    ) : (
+                        <p className="text-[11px] text-text-muted -mt-2">
+                            {durationLabel
+                                ? <>Dauer: <span className="font-semibold text-text-secondary">{durationLabel}</span></>
+                                : 'Ohne Ende läuft die Session weiter (offen).'}
+                        </p>
+                    )}
 
                     <div>
                         <label className="section-header-label mb-2 block">Notiz <span className="font-normal text-text-muted normal-case">(optional)</span></label>
@@ -157,7 +207,12 @@ export default function AttendanceEntryModal({
                         />
                     </div>
 
-                    <button onClick={handleSave} disabled={isSubmitting} className="btn-primary w-full py-3 justify-center">
+                    <button
+                        onClick={handleSave}
+                        disabled={!canSave}
+                        title={validationError || undefined}
+                        className="btn-primary w-full py-3 justify-center disabled:opacity-50 disabled:cursor-not-allowed"
+                    >
                         {isSubmitting
                             ? <span className="w-4 h-4 border-2 border-white/30 border-t-white rounded-full animate-spin" />
                             : <Check size={16} />}

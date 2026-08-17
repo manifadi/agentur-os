@@ -335,16 +335,30 @@ export default function UserDashboard({ onSelectProject, onToggleTodo, onQuickAc
     const isPaused = !isRunning && !!shift.startedAt && !shift.ended;
     const isIdle = !isRunning && !isPaused;
 
-    // Aktuelle Schicht live — alle Sessions seit shift.startedAt (schließt Pausen
-    // dazwischen automatisch ein, da nur die Lücke selbst nicht mitzählt).
+    // Heutige Sessions — Quelle der Wahrheit für den großen Timer.
+    //
+    // Bewusst NICHT mehr über shift.startedAt gefiltert: dieser Wert lebt nur im
+    // localStorage und ist unzuverlässig (Reload mit leerem Storage, anderes
+    // Gerät, anderer Browser). In diesen Fällen heilt er sich aus der GERADE
+    // laufenden Session — also aus der Zeit nach der Pause — und der Vormittag
+    // fiel aus der Summe. Die Schicht-Klammer steuert deshalb nur noch den
+    // Zustand (läuft / pausiert / gestoppt), die Zahl kommt aus der Datenbank.
+    const todaySessions = useMemo(() => {
+        const todayStr = localDateStr(new Date());
+        return (attendanceToday || []).filter(e => localDateStr(e.clock_in) === todayStr);
+    }, [attendanceToday]);
+
+    // Gesamte heute gearbeitete Zeit: Vormittag + Zeit nach der Pause. Die
+    // Pausen-Lücken zählen nicht mit, da nur die Dauer der Sessions summiert wird.
     const shiftTotal = useMemo(() => {
-        if (isIdle || !shift.startedAt) return 0;
-        const start = new Date(shift.startedAt).getTime();
+        if (isIdle) return 0;
         const now = new Date(nowTick);
-        return (attendanceToday || [])
-            .filter(e => new Date(e.clock_in).getTime() >= start)
-            .reduce((acc, e) => acc + attendanceHours(e, now), 0);
-    }, [attendanceToday, shift.startedAt, isIdle, nowTick]);
+        return todaySessions.reduce((acc, e) => acc + attendanceHours(e, now), 0);
+    }, [todaySessions, isIdle, nowTick]);
+
+    // „seit HH:MM" = tatsächlicher Arbeitsbeginn heute (erste Session), nicht der
+    // im localStorage vermerkte Schicht-Start.
+    const firstClockInToday = todaySessions[0]?.clock_in ?? shift.startedAt;
 
     // Tages-Timeline: Arbeits-Segmente aus den heutigen Sessions, mit einer
     // eingeschobenen Pause für jede Lücke zwischen zwei Sessions.
@@ -362,12 +376,22 @@ export default function UserDashboard({ onSelectProject, onToggleTodo, onQuickAc
     const [showAttendanceModal, setShowAttendanceModal] = useState(false);
 
     const handleShiftStart = useCallback(() => {
+        // Zeitstempel VOR clockIn() nehmen: clockIn setzt clock_in auf "jetzt",
+        // und der Schicht-Start muss garantiert <= diesem clock_in liegen —
+        // sonst fällt die erste Session aus dem Schicht-Filter unten heraus.
+        const startedAt = new Date().toISOString();
         clockIn();
-        persistShift({ date: localDateStr(new Date()), startedAt: new Date().toISOString(), ended: false });
+        persistShift({ date: localDateStr(new Date()), startedAt, ended: false });
     }, [clockIn, persistShift]);
 
     const handleShiftPause = useCallback(() => { clockOut(); }, [clockOut]);
-    const handleShiftResume = useCallback(() => { clockIn(); }, [clockIn]);
+
+    // Weiterarbeiten startet nur eine neue Session — die Schicht-Klammer bleibt,
+    // damit der große Timer die Vormittags-Zeit weiter mitzählt.
+    const handleShiftResume = useCallback(() => {
+        clockIn();
+        if (shift.startedAt) persistShift({ ...shift, ended: false });
+    }, [clockIn, persistShift, shift]);
 
     const handleShiftStop = useCallback(() => {
         if (isRunning) clockOut();
@@ -628,9 +652,9 @@ export default function UserDashboard({ onSelectProject, onToggleTodo, onQuickAc
                             <div className={`font-black tabular-nums tracking-tight ${isIdle ? 'text-text-placeholder' : 'text-text-primary'} ${isNarrow ? 'text-2xl' : 'text-4xl'}`}>
                                 {fmtHms(shiftTotal)}
                             </div>
-                            {!isIdle && shift.startedAt && !isVeryNarrow && (
+                            {!isIdle && firstClockInToday && !isVeryNarrow && (
                                 <div className="text-[11px] text-text-muted mt-1">
-                                    seit {fmtHm(shift.startedAt)} Uhr
+                                    seit {fmtHm(firstClockInToday)} Uhr
                                 </div>
                             )}
 

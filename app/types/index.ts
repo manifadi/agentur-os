@@ -254,6 +254,13 @@ export interface Project {
     contract_outro?: string; // NEW
     invoice_contact_id?: string | null; // NEW // NEW
 
+    // Beauftragung — Voraussetzung, um eine Rechnung stellen zu dürfen.
+    // Neue Projekte starten immer auf false ("nicht beauftragt").
+    is_commissioned?: boolean;
+    commissioned_at?: string | null;
+    commissioned_by?: string | null;
+    commission_reference?: string | null; // optionale Auftrags-/Bestellreferenz des Kunden
+
     // Joined data
     clients?: Client;
     employees?: Employee;

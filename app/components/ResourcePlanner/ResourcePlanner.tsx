@@ -292,7 +292,7 @@ export default function ResourcePlanner({ employees: propsEmployees, projects, c
                             type="text"
                             value={searchQuery}
                             onChange={e => setSearchQuery(e.target.value)}
-                            placeholder="Suche nach einem Mitarbeiter"
+                            placeholder="Mitarbeiter suchen"
                             className="bg-surface border border-default text-text-primary text-sm rounded-full pl-9 pr-4 py-2.5 w-56 focus:ring-2 focus:ring-accent outline-none shadow-sm placeholder:text-text-placeholder"
                         />
                     </div>
@@ -324,7 +324,7 @@ export default function ResourcePlanner({ employees: propsEmployees, projects, c
                 </div>
             </header>
 
-            <div className="flex-1 overflow-auto rounded-xl shadow-sm border border-default bg-surface">
+            <div className="flex-1 overflow-auto">
                 {loading && allocations.length === 0 ? (
                     <div className="flex h-64 items-center justify-center text-text-muted text-sm">Lade Plan...</div>
                 ) : (

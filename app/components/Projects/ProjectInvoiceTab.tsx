@@ -2,7 +2,7 @@ import React, { useState, useEffect, useRef } from 'react';
 import { Project, AgencySettings, OrganizationTemplate, ClientContact, ProjectInvoice, ProjectPosition, Employee } from '../../types';
 import { supabase } from '../../supabaseClient';
 import { fillPlaceholders, buildGreeting, applyGreeting, PLACEHOLDER_HINT } from '../../utils/placeholders';
-import { FileText, Eye, X, Plus, User, Calculator, History, Download, Trash2, CheckCircle, AlertCircle, Info, Receipt, Edit3, ChevronDown, TrendingUp, Layers, Circle, Lock, Send, RotateCcw, ShieldCheck } from 'lucide-react';
+import { FileText, Eye, X, Plus, User, History, Download, Trash2, AlertCircle, Receipt, Edit3, Lock, Send, RotateCcw, ShieldCheck } from 'lucide-react';
 import { PDFDownloadLink, PDFViewer, pdf } from '@react-pdf/renderer';
 import InvoicePDF from '../Contracts/InvoicePDF';
 import ContactModal from '../Modals/ContactModal';
@@ -10,6 +10,7 @@ import ConfirmModal from '../Modals/ConfirmModal';
 import PDFValidationModal from '../Modals/PDFValidationModal';
 import TemplateSelect from '../UI/TemplateSelect';
 import { validateInvoicePdf, PdfFieldIssue } from '../../lib/pdfValidation';
+import { SelectRow, Field, SectionDivider, Disclosure, Segmented } from './documentTabShared';
 import { toast } from 'sonner';
 
 interface ProjectInvoiceTabProps {
@@ -17,22 +18,46 @@ interface ProjectInvoiceTabProps {
     agencySettings: AgencySettings | null;
     templates: OrganizationTemplate[];
     employees: Employee[];
-    onUpdateProject: (id: string, updates: Partial<Project>) => Promise<void>;
+    // Rückgabe optional: false = Speichern fehlgeschlagen (siehe /projekte/[id]).
+    onUpdateProject: (id: string, updates: Partial<Project>) => Promise<void | boolean>;
 }
 
-function StepHeader({ n, title, hint }: { n: number; title: string; hint?: string }) {
-    return (
-        <div className="flex items-start gap-2.5 mb-4">
-            <div className="w-6 h-6 rounded-full bg-accent/10 text-accent flex items-center justify-center text-xs font-black shrink-0 mt-0.5">{n}</div>
-            <div className="min-w-0">
-                <div className="text-sm font-bold text-text-primary leading-tight">{title}</div>
-                {hint && <div className="text-[11px] text-text-muted mt-0.5">{hint}</div>}
-            </div>
-        </div>
-    );
+// ── Entwurf-Persistenz ──────────────────────────────────────────────────────
+// Wie im Angebots-Tab: ProjectDetail hängt den Tab beim Wechsel aus, wodurch
+// ein halbfertiges Rechnungs-Formular verloren ginge. Der Entwurf liegt daher
+// im localStorage und wird entfernt, sobald das Formular wieder leer ist.
+const INVOICE_DRAFT_PREFIX = 'vela:invoice-draft:';
+
+interface InvoiceDraft {
+    billingType: 'full' | 'fraction' | 'positions';
+    billingFraction: number;
+    customPercentage: string;
+    selectedPositions: { position_id: string; percentage: number }[];
+    introText: string;
+    outroText: string;
+    purchaseOrderNumber: string;
+    documentDate: string;
+    serviceDateFrom: string;
+    serviceDateTo: string;
+    invoiceContactId: string;
+    signerEmployeeId: string;
+}
+
+function readInvoiceDraft(projectId: string): Partial<InvoiceDraft> | null {
+    if (typeof window === 'undefined') return null;
+    try {
+        const raw = window.localStorage.getItem(INVOICE_DRAFT_PREFIX + projectId);
+        if (!raw) return null;
+        const parsed = JSON.parse(raw);
+        return parsed && typeof parsed === 'object' ? parsed as Partial<InvoiceDraft> : null;
+    } catch {
+        return null;
+    }
 }
 
 export default function ProjectInvoiceTab({ project, agencySettings, templates, employees, onUpdateProject }: ProjectInvoiceTabProps) {
+    // Einmalig beim Mounten lesen (lazy Initializer), nicht bei jedem Render.
+    const [initialDraft] = useState(() => readInvoiceDraft(project.id));
     const [invoices, setInvoices] = useState<ProjectInvoice[]>([]);
     const [loading, setLoading] = useState(true);
     const [showPDFPreview, setShowPDFPreview] = useState(false);
@@ -43,22 +68,39 @@ export default function ProjectInvoiceTab({ project, agencySettings, templates, 
     const [isConfirmingDelete, setIsConfirmingDelete] = useState(false);
     const [busyId, setBusyId] = useState<string | null>(null); // läuft gerade Festschreiben/Storno
     const [stornoTarget, setStornoTarget] = useState<ProjectInvoice | null>(null);
+    // Beauftragungs-Sperre: ohne Auftrag darf keine Rechnung entstehen.
+    const [commissionPrompt, setCommissionPrompt] = useState<null | 'create' | 'finalize'>(null);
+    const [commissionBusy, setCommissionBusy] = useState(false);
+    // Rechnung, die gerade festgeschrieben werden soll, aber Pflichtangaben vermissen lässt
+    const [finalizeTarget, setFinalizeTarget] = useState<ProjectInvoice | null>(null);
+    // Das Formular ist bewusst eingeklappt, sobald es schon Rechnungen gibt —
+    // der Tab soll zuerst zeigen, was existiert, statt ein langes Formular.
+    // Bei wiederhergestelltem Entwurf direkt offen — sonst läge die angefangene
+    // Rechnung unsichtbar hinter einem zugeklappten Formular.
+    const [showForm, setShowForm] = useState(!!initialDraft);
 
-    // Draft State
-    const [billingType, setBillingType] = useState<'full' | 'fraction' | 'positions'>('full');
-    const [billingFraction, setBillingFraction] = useState<number>(1);
-    const [customPercentage, setCustomPercentage] = useState<string>('');
-    const [selectedPositions, setSelectedPositions] = useState<{ position_id: string, percentage: number }[]>([]);
-    const [introText, setIntroText] = useState('');
-    const [outroText, setOutroText] = useState('');
-    const [purchaseOrderNumber, setPurchaseOrderNumber] = useState('');
-    const [documentDate, setDocumentDate] = useState(''); // Belegdatum (optional)
-    const [serviceDateFrom, setServiceDateFrom] = useState(''); // Leistungsdatum von (optional)
-    const [serviceDateTo, setServiceDateTo] = useState(''); // Leistungsdatum bis (optional)
-    const [invoiceContactId, setInvoiceContactId] = useState(project.invoice_contact_id || '');
+    const isCommissioned = !!project.is_commissioned;
+
+    // Steuersatz aus den Agentur-Einstellungen (§ 11 UStG verlangt Satz UND Betrag —
+    // beides muss zum tatsächlich gerechneten Wert passen, daher nicht hartkodiert).
+    const taxRatePct = agencySettings?.default_tax_rate ?? 20;
+    const taxRate = taxRatePct / 100;
+
+    // Draft State — Startwerte kommen aus dem gespeicherten Entwurf, sofern vorhanden.
+    const [billingType, setBillingType] = useState<'full' | 'fraction' | 'positions'>(initialDraft?.billingType ?? 'full');
+    const [billingFraction, setBillingFraction] = useState<number>(initialDraft?.billingFraction ?? 1);
+    const [customPercentage, setCustomPercentage] = useState<string>(initialDraft?.customPercentage ?? '');
+    const [selectedPositions, setSelectedPositions] = useState<{ position_id: string, percentage: number }[]>(initialDraft?.selectedPositions ?? []);
+    const [introText, setIntroText] = useState(initialDraft?.introText ?? '');
+    const [outroText, setOutroText] = useState(initialDraft?.outroText ?? '');
+    const [purchaseOrderNumber, setPurchaseOrderNumber] = useState(initialDraft?.purchaseOrderNumber ?? '');
+    const [documentDate, setDocumentDate] = useState(initialDraft?.documentDate ?? ''); // Belegdatum (optional)
+    const [serviceDateFrom, setServiceDateFrom] = useState(initialDraft?.serviceDateFrom ?? ''); // Leistungsdatum von
+    const [serviceDateTo, setServiceDateTo] = useState(initialDraft?.serviceDateTo ?? ''); // Leistungsdatum bis
+    const [invoiceContactId, setInvoiceContactId] = useState(initialDraft?.invoiceContactId ?? (project.invoice_contact_id || ''));
     // Unterzeichner / Ansprechperson im PDF — default: Projektleiter.
     const defaultSignerId = project.project_manager_id || project.employees?.id || '';
-    const [signerEmployeeId, setSignerEmployeeId] = useState(defaultSignerId);
+    const [signerEmployeeId, setSignerEmployeeId] = useState(initialDraft?.signerEmployeeId ?? defaultSignerId);
     const signer = employees.find(e => e.id === signerEmployeeId) || null;
 
     const [contacts, setContacts] = useState<ClientContact[]>([]);
@@ -101,6 +143,8 @@ export default function ProjectInvoiceTab({ project, agencySettings, templates, 
             .eq('project_id', project.id)
             .order('created_at', { ascending: false });
         if (data) setInvoices(data);
+        // Ohne bestehende Rechnung ist „neu anlegen" die einzig sinnvolle Aktion.
+        if (!data || data.length === 0) setShowForm(true);
         setLoading(false);
     };
 
@@ -129,7 +173,6 @@ export default function ProjectInvoiceTab({ project, agencySettings, templates, 
             return sum + (p.unit_price * p.quantity * (alreadyBilled / 100));
         }, 0);
         const remainingNet = Math.max(0, totalNet - billedNet);
-        const taxRate = 0.20;
         return {
             totalNet, totalGross: totalNet * (1 + taxRate),
             billedNet, billedGross: billedNet * (1 + taxRate),
@@ -161,11 +204,14 @@ export default function ProjectInvoiceTab({ project, agencySettings, templates, 
                 return sum + (pos.unit_price * pos.quantity * (sp.percentage / 100));
             }, 0);
         }
-        const tax = net * 0.20;
+        const tax = net * taxRate;
         return { net, tax, gross: net + tax };
     };
 
     const handleSaveInvoice = async (status: 'draft' | 'final' = 'draft') => {
+        // Sicherungsautomatismus: ohne erteilten Auftrag entsteht keine Rechnung.
+        // Der Dialog stellt nur die Beauftragung um — angelegt wird bewusst nichts.
+        if (!isCommissioned) { setCommissionPrompt('create'); return; }
         // Leistungszeitraum: von darf nicht nach bis liegen.
         if (serviceDateFrom && serviceDateTo && serviceDateFrom > serviceDateTo) {
             toast.error('Das Leistungsdatum „von" darf nicht nach „bis" liegen.');
@@ -214,19 +260,31 @@ export default function ProjectInvoiceTab({ project, agencySettings, templates, 
         } else {
             fetchInvoices();
             resetDraft();
+            // Nach dem Speichern zurück zur Liste — die neue Rechnung ist dort
+            // sofort sichtbar, statt hinter dem noch offenen Formular zu liegen.
+            setShowForm(false);
             toast.success(status === 'final' ? 'Rechnung finalisiert.' : 'Rechnung gespeichert.');
         }
     };
 
     // Vor der Vorschau/dem Export auf Pflichtangaben (§ 11 UStG) prüfen.
     const openInvoicePreview = () => {
+        const t = calculateTotals();
         const issues = validateInvoicePdf({
             agency: agencySettings,
             client: project.clients || null,
             invoice: {
-                total_gross: calculateTotals().gross,
+                total_net: t.net,
+                total_tax: t.tax,
+                total_gross: t.gross,
                 service_date_from: serviceDateFrom || null,
                 service_date_to: serviceDateTo || null,
+                outro_text: outroText,
+                billed_data: {
+                    title: billingType === 'full'
+                        ? 'Gesamtabrechnung'
+                        : billingType === 'fraction' ? 'Teilabrechnung' : 'Einzelaufstellung',
+                },
             },
             signer,
         });
@@ -237,6 +295,43 @@ export default function ProjectInvoiceTab({ project, agencySettings, templates, 
             setShowPDFPreview(true);
         }
     };
+
+    // Entwurf spiegeln, solange das Formular nicht dem Ausgangszustand entspricht
+    // (identisch zu dem, was resetDraft() herstellt). Dadurch übersteht eine
+    // halbfertige Rechnung Tab-Wechsel, Fensterwechsel und Reload.
+    useEffect(() => {
+        if (typeof window === 'undefined') return;
+        const key = INVOICE_DRAFT_PREFIX + project.id;
+        const isPristine =
+            billingType === 'full' &&
+            billingFraction === 1 &&
+            customPercentage === '' &&
+            selectedPositions.length === 0 &&
+            introText === '' &&
+            outroText === '' &&
+            purchaseOrderNumber === '' &&
+            documentDate === '' &&
+            serviceDateFrom === '' &&
+            serviceDateTo === '' &&
+            invoiceContactId === (project.invoice_contact_id || '') &&
+            signerEmployeeId === defaultSignerId;
+        try {
+            if (isPristine) {
+                window.localStorage.removeItem(key);
+            } else {
+                window.localStorage.setItem(key, JSON.stringify({
+                    billingType, billingFraction, customPercentage, selectedPositions,
+                    introText, outroText, purchaseOrderNumber, documentDate,
+                    serviceDateFrom, serviceDateTo, invoiceContactId, signerEmployeeId,
+                }));
+            }
+        } catch { /* z.B. Private Mode / Quota — Entwurf ist nur Komfort */ }
+    }, [
+        project.id, project.invoice_contact_id, defaultSignerId,
+        billingType, billingFraction, customPercentage, selectedPositions,
+        introText, outroText, purchaseOrderNumber, documentDate,
+        serviceDateFrom, serviceDateTo, invoiceContactId, signerEmployeeId,
+    ]);
 
     const resetDraft = () => {
         setBillingType('full');
@@ -256,6 +351,7 @@ export default function ProjectInvoiceTab({ project, agencySettings, templates, 
     };
 
     const handleEditInvoice = (inv: ProjectInvoice) => {
+        setShowForm(true);
         setBillingType(inv.billing_type);
         if (inv.billing_fraction) {
             const standardFractions = [1, 0.5, 0.33, 0.25];
@@ -311,8 +407,28 @@ export default function ProjectInvoiceTab({ project, agencySettings, templates, 
     // Entwurf festschreiben: RPC vergibt zuerst die lückenlose Nummer + sperrt,
     // danach wird das PDF MIT dieser Nummer gerendert, ins Archiv geladen und der
     // Pfad nachgetragen (eingefrorenes WORM-PDF).
-    const finalizeInvoice = async (inv: ProjectInvoice) => {
+    const finalizeInvoice = async (inv: ProjectInvoice, skipValidation = false) => {
         if (busyId) return;
+        // Festschreiben vergibt die lückenlose Nummer — das ist der Moment, in dem
+        // die Rechnung rechtlich entsteht. Ohne Auftrag bleibt der Schritt gesperrt.
+        if (!isCommissioned) { setCommissionPrompt('finalize'); return; }
+
+        // Letzter Pflichtangaben-Check vor dem Festschreiben: danach ist die
+        // Rechnung unveränderbar und nur noch per Storno korrigierbar.
+        if (!skipValidation) {
+            const issues = validateInvoicePdf({
+                agency: agencySettings,
+                client: project.clients || null,
+                invoice: inv,
+                signer: employees.find(e => e.id === inv.signer_employee_id) || null,
+            }).filter(i => i.severity === 'pflicht');
+            if (issues.length > 0) {
+                setFinalizeTarget(inv);
+                setValidationIssues(issues);
+                return;
+            }
+        }
+
         setBusyId(inv.id);
         try {
             const { data, error } = await supabase.rpc('finalize_invoice', { p_invoice_id: inv.id, p_pdf_url: null });
@@ -360,6 +476,24 @@ export default function ProjectInvoiceTab({ project, agencySettings, templates, 
         window.open(data.signedUrl, '_blank');
     };
 
+    // „Ja, ist beauftragt" — stellt ausschließlich das Projekt um. Die Rechnung
+    // wird bewusst NICHT miterstellt: der Nutzer soll den Beleg danach nochmals
+    // bewusst auslösen (Vier-Augen-Gedanke bei einer rechtsverbindlichen Forderung).
+    const confirmCommissioned = async () => {
+        setCommissionBusy(true);
+        try {
+            const ok = await onUpdateProject(project.id, {
+                is_commissioned: true,
+                commissioned_at: new Date().toISOString(),
+            });
+            if (ok === false) return; // Fehler-Toast kommt vom Aufrufer
+            setCommissionPrompt(null);
+            toast.success('Projekt ist jetzt beauftragt — Rechnung kann nun erstellt werden.');
+        } finally {
+            setCommissionBusy(false);
+        }
+    };
+
     const INVOICE_STATUS_META: Record<string, { label: string; cls: string }> = {
         draft:    { label: 'Entwurf',         cls: 'bg-warning-subtle text-warning-text' },
         final:    { label: 'Festgeschrieben',  cls: 'bg-info-subtle text-info-text' },
@@ -372,271 +506,222 @@ export default function ProjectInvoiceTab({ project, agencySettings, templates, 
     const billedPct = stats.totalGross > 0 ? Math.round((stats.billedGross / stats.totalGross) * 100) : 0;
 
     return (
-        <div className="space-y-6 pb-16 animate-in fade-in slide-in-from-bottom-2 duration-300">
+        <div className="space-y-5 pb-16 animate-in fade-in slide-in-from-bottom-2 duration-300">
 
-            {/* ─ Finanzübersicht ──────────────────────────────────── */}
-            <div>
-                <div className="text-[11px] font-black uppercase tracking-widest text-text-muted mb-3">Finanzübersicht</div>
-                <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
-                <div className="bg-surface border border-default rounded-2xl p-5 shadow-sm">
-                    <div className="text-[10px] font-black uppercase tracking-widest text-text-muted mb-2">Gesamtvolumen</div>
-                    <div className="text-2xl font-black text-text-primary leading-none mb-1">
-                        {stats.totalGross.toLocaleString('de-DE', { minimumFractionDigits: 0, maximumFractionDigits: 0 })} €
+            {/* ─ Beauftragungs-Sperre ─────────────────────────────── */}
+            {!isCommissioned && (
+                <div className="rounded-2xl border border-warning-border bg-warning-subtle px-4 py-3.5 flex flex-wrap items-center gap-x-3 gap-y-2">
+                    <AlertCircle size={16} className="text-warning-text shrink-0" />
+                    <div className="min-w-0 flex-1">
+                        <span className="text-[13px] font-bold text-warning-text">Projekt ist nicht beauftragt.</span>{' '}
+                        <span className="text-[13px] text-warning-text/85">
+                            Ohne Auftrag fehlt der Rechnung der Rechtsgrund — Erstellen und Festschreiben sind gesperrt.
+                        </span>
                     </div>
-                    <div className="text-xs text-text-muted">{stats.totalNet.toLocaleString('de-DE', { minimumFractionDigits: 0, maximumFractionDigits: 0 })} € netto</div>
+                    <button
+                        onClick={() => setCommissionPrompt('create')}
+                        className="inline-flex items-center gap-1.5 bg-surface border border-warning-border text-warning-text px-3 py-1.5 rounded-lg text-[12px] font-bold hover:brightness-95 transition shrink-0"
+                    >
+                        <ShieldCheck size={13} /> Beauftragung bestätigen
+                    </button>
                 </div>
-                <div className="bg-surface border border-default rounded-2xl p-5 shadow-sm">
-                    <div className="text-[10px] font-black uppercase tracking-widest text-text-muted mb-2">Bereits abgerechnet</div>
-                    <div className="text-2xl font-black text-success leading-none mb-1">
-                        {stats.billedGross.toLocaleString('de-DE', { minimumFractionDigits: 0, maximumFractionDigits: 0 })} €
-                    </div>
-                    <div className="flex items-center gap-2 mt-1.5">
-                        <div className="flex-1 h-1.5 bg-subtle rounded-full overflow-hidden">
-                            <div className="h-full bg-success rounded-full transition-all duration-700" style={{ width: `${billedPct}%` }} />
+            )}
+
+            {/* ─ Finanz-Strip ─────────────────────────────────────── */}
+            <div className="card">
+                <div className="grid grid-cols-1 sm:grid-cols-3 divide-y sm:divide-y-0 sm:divide-x divide-[var(--border-default)]">
+                    <div className="px-5 py-4">
+                        <div className="text-[10px] font-bold uppercase tracking-wider text-text-muted mb-1.5">Gesamtvolumen</div>
+                        <div className="text-[20px] font-bold text-text-primary leading-none tabular-nums">
+                            {stats.totalGross.toLocaleString('de-DE', { maximumFractionDigits: 0 })} €
                         </div>
-                        <span className="text-[10px] font-bold text-text-muted">{billedPct}%</span>
+                        <div className="text-[11px] text-text-muted mt-1">{stats.totalNet.toLocaleString('de-DE', { maximumFractionDigits: 0 })} € netto</div>
                     </div>
-                </div>
-                <div className="bg-accent/10 border border-accent/20 rounded-2xl p-5 shadow-sm">
-                    <div className="text-[10px] font-black uppercase tracking-widest text-accent mb-2">Noch ausstehend</div>
-                    <div className="text-2xl font-black text-accent leading-none mb-1">
-                        {stats.remainingGross.toLocaleString('de-DE', { minimumFractionDigits: 0, maximumFractionDigits: 0 })} €
+                    <div className="px-5 py-4">
+                        <div className="text-[10px] font-bold uppercase tracking-wider text-text-muted mb-1.5">Abgerechnet</div>
+                        <div className="text-[20px] font-bold text-success leading-none tabular-nums">
+                            {stats.billedGross.toLocaleString('de-DE', { maximumFractionDigits: 0 })} €
+                        </div>
+                        <div className="flex items-center gap-2 mt-2">
+                            <div className="flex-1 h-1 bg-subtle rounded-full overflow-hidden">
+                                <div className="h-full bg-success rounded-full transition-all duration-700" style={{ width: `${billedPct}%` }} />
+                            </div>
+                            <span className="text-[10px] font-bold text-text-muted tabular-nums">{billedPct}%</span>
+                        </div>
                     </div>
-                    <div className="text-xs text-accent/70">{stats.remainingNet.toLocaleString('de-DE', { minimumFractionDigits: 0, maximumFractionDigits: 0 })} € netto</div>
-                </div>
+                    <div className="px-5 py-4">
+                        <div className="text-[10px] font-bold uppercase tracking-wider text-text-muted mb-1.5">Offen</div>
+                        <div className="text-[20px] font-bold text-accent leading-none tabular-nums">
+                            {stats.remainingGross.toLocaleString('de-DE', { maximumFractionDigits: 0 })} €
+                        </div>
+                        <div className="text-[11px] text-text-muted mt-1">{stats.remainingNet.toLocaleString('de-DE', { maximumFractionDigits: 0 })} € netto</div>
+                    </div>
                 </div>
             </div>
 
             {/* ─ Neue Rechnung ─────────────────────────────────────── */}
-            <div className="bg-surface rounded-2xl border border-default shadow-sm overflow-hidden">
-                <div className="px-5 py-4 border-b border-default bg-subtle flex items-center gap-3">
-                    <div className="w-6 h-6 rounded-full bg-accent text-surface flex items-center justify-center text-xs font-black shrink-0">+</div>
-                    <h3 className="text-sm font-bold text-text-primary">
-                        {editingInvoiceId ? 'Entwurf bearbeiten' : 'Neue Rechnung erstellen'}
-                    </h3>
-                    {editingInvoiceId && (
-                        <button onClick={resetDraft} className="ml-auto text-xs text-text-muted hover:text-text-primary transition">
-                            Abbrechen
-                        </button>
-                    )}
+            {showForm && (
+            <div className="card">
+                <div className="card-header">
+                    <div className="card-header-title">
+                        <span className="card-header-icon"><Receipt size={15} /></span>
+                        <h3 className="text-[14px] font-semibold text-text-primary">
+                            {editingInvoiceId ? 'Entwurf bearbeiten' : 'Neue Rechnung'}
+                        </h3>
+                    </div>
+                    <button
+                        onClick={() => { resetDraft(); if (invoices.length > 0) setShowForm(false); }}
+                        className="btn-ghost px-3 py-1.5 rounded-lg text-[12px]"
+                    >
+                        {editingInvoiceId ? 'Bearbeitung abbrechen' : 'Schließen'}
+                    </button>
                 </div>
 
-                <div className="p-5 space-y-8">
-                    {/* 1 · Empfänger & Absender */}
-                    <section>
-                        <StepHeader n={1} title="Empfänger & Absender" hint="Wer bekommt die Rechnung — und wer zeichnet dafür verantwortlich." />
-                        <div className="grid grid-cols-1 lg:grid-cols-2 gap-5">
-                            {/* Empfänger */}
-                            <div>
-                                <div className="text-[11px] font-bold text-text-muted uppercase tracking-wider mb-2">Rechnungsempfänger</div>
-                                <div className="space-y-3">
-                                    <label className="relative group bg-subtle p-4 rounded-xl border border-default flex items-center gap-4 hover:border-accent transition-all cursor-pointer overflow-hidden">
-                                        <select
-                                            value={invoiceContactId}
-                                            onChange={(e) => setInvoiceContactId(e.target.value)}
-                                            className="absolute inset-0 w-full h-full opacity-0 z-10 cursor-pointer"
-                                        >
-                                            <option value="">Standard (Kundendaten)</option>
-                                            {contacts.map(c => <option key={c.id} value={c.id}>{c.name}</option>)}
-                                        </select>
-                                        <div className="w-9 h-9 rounded-xl bg-accent/10 flex items-center justify-center text-accent shrink-0">
-                                            <User size={16} />
-                                        </div>
-                                        <div className="flex-1 min-w-0">
-                                            <div className="text-[10px] font-bold text-text-muted uppercase tracking-wider mb-0.5">Empfänger</div>
-                                            <div className="text-sm font-bold text-text-primary truncate">
-                                                {invoiceContactId ? (contacts.find(c => c.id === invoiceContactId)?.name || 'Gelöschter Kontakt') : 'Standard (Kundendaten)'}
-                                            </div>
-                                        </div>
-                                        <ChevronDown size={14} className="text-text-muted shrink-0" />
-                                    </label>
-                                    <button
-                                        onClick={() => setIsAddingContact(true)}
-                                        className="w-full bg-subtle p-3 rounded-xl border border-dashed border-default flex items-center gap-3 hover:border-accent hover:bg-accent/5 transition-all group"
-                                    >
-                                        <div className="w-8 h-8 rounded-lg bg-surface border border-default group-hover:bg-accent/10 group-hover:border-accent/30 flex items-center justify-center text-text-muted group-hover:text-accent transition-colors">
-                                            <Plus size={15} />
-                                        </div>
-                                        <div className="text-left">
-                                            <div className="text-sm font-bold text-text-primary">Empfänger hinzufügen</div>
-                                            <div className="text-xs text-text-muted">Neuen Kontakt anlegen</div>
-                                        </div>
-                                    </button>
-                                </div>
+                <div className="card-body space-y-5">
+                    {/* Empfänger & Unterzeichner */}
+                    <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+                        <div className="flex items-end gap-2">
+                            <div className="flex-1 min-w-0">
+                                <SelectRow
+                                    icon={User}
+                                    label="Rechnungsempfänger"
+                                    value={invoiceContactId}
+                                    onChange={setInvoiceContactId}
+                                    placeholder="Standard (Kundendaten)"
+                                    options={contacts.map(c => ({ value: c.id, label: c.name }))}
+                                />
                             </div>
-
-                            {/* Absender / Ansprechperson */}
-                            <div>
-                                <div className="text-[11px] font-bold text-text-muted uppercase tracking-wider mb-2">Ansprechperson (im PDF)</div>
-                                <div className="space-y-3">
-                                    <label className="relative group bg-subtle p-4 rounded-xl border border-default flex items-center gap-4 hover:border-accent transition-all cursor-pointer overflow-hidden">
-                                        <select
-                                            value={signerEmployeeId}
-                                            onChange={(e) => setSignerEmployeeId(e.target.value)}
-                                            className="absolute inset-0 w-full h-full opacity-0 z-10 cursor-pointer"
-                                        >
-                                            <option value="">Keine Ansprechperson</option>
-                                            {employees.map(e => <option key={e.id} value={e.id}>{e.name}</option>)}
-                                        </select>
-                                        <div className="w-9 h-9 rounded-xl bg-accent/10 flex items-center justify-center text-accent shrink-0">
-                                            <User size={16} />
-                                        </div>
-                                        <div className="flex-1 min-w-0">
-                                            <div className="text-[10px] font-bold text-text-muted uppercase tracking-wider mb-0.5">Unterzeichner</div>
-                                            <div className="text-sm font-bold text-text-primary truncate">
-                                                {signer ? signer.name : 'Keine Ansprechperson'}
-                                            </div>
-                                        </div>
-                                        <ChevronDown size={14} className="text-text-muted shrink-0" />
-                                    </label>
-                                    {signer && (
-                                        <div className="bg-subtle p-3 rounded-xl border border-default flex flex-col justify-center gap-0.5 min-w-0">
-                                            <div className="text-[10px] font-bold text-text-muted uppercase tracking-wider mb-0.5">Kontaktdaten</div>
-                                            <div className="text-xs text-text-secondary truncate">{signer.email || <span className="text-text-placeholder">Keine E-Mail hinterlegt</span>}</div>
-                                            <div className="text-xs text-text-secondary truncate">{signer.phone || <span className="text-text-placeholder">Keine Telefonnummer hinterlegt</span>}</div>
-                                        </div>
-                                    )}
-                                </div>
-                            </div>
+                            <button
+                                onClick={() => setIsAddingContact(true)}
+                                title="Neuen Empfänger anlegen"
+                                className="w-[46px] h-[46px] rounded-xl border border-dashed border-default bg-subtle text-text-muted hover:text-accent hover:border-accent hover:bg-accent-subtle/40 transition-all flex items-center justify-center shrink-0"
+                            >
+                                <Plus size={16} />
+                            </button>
                         </div>
-
-                        {/* Bestellnummer (optional) */}
-                        <div className="mt-5">
-                            <div className="text-[11px] font-bold text-text-muted uppercase tracking-wider mb-2">Bestellnummer <span className="text-text-placeholder normal-case font-medium">(optional)</span></div>
-                            <input
-                                type="text"
-                                value={purchaseOrderNumber}
-                                onChange={(e) => setPurchaseOrderNumber(e.target.value)}
-                                placeholder="z.B. Bestell-/Auftragsnummer des Kunden"
-                                className="w-full p-4 border border-default bg-subtle text-text-primary rounded-xl text-sm focus:border-accent focus:bg-surface outline-none transition-all"
+                        <div>
+                            <SelectRow
+                                icon={User}
+                                label="Unterzeichner (im PDF)"
+                                value={signerEmployeeId}
+                                onChange={setSignerEmployeeId}
+                                placeholder="Keine Ansprechperson"
+                                options={employees.map(e => ({ value: e.id, label: e.name }))}
                             />
-                            <div className="text-xs text-text-muted mt-1.5">Erscheint im PDF-Kopf nur, wenn ausgefüllt.</div>
+                            {signer && (
+                                <div className="text-[11px] text-text-muted mt-1.5 truncate px-1">
+                                    {signer.email || 'Keine E-Mail'} · {signer.phone || 'Kein Telefon'}
+                                </div>
+                            )}
                         </div>
+                    </div>
 
-                        {/* Belegdatum & Leistungszeitraum (optional) */}
-                        <div className="mt-5 grid grid-cols-1 lg:grid-cols-2 gap-5">
-                            {/* Belegdatum */}
-                            <div>
-                                <div className="text-[11px] font-bold text-text-muted uppercase tracking-wider mb-2">Belegdatum <span className="text-text-placeholder normal-case font-medium">(optional)</span></div>
+                    {/* Leistungszeitraum — Pflichtangabe nach § 11 UStG */}
+                    <Field
+                        label="Leistungszeitraum"
+                        hint="Pflichtangabe nach § 11 UStG — auch wenn er dem Rechnungsdatum entspricht."
+                    >
+                        <div className="flex items-center gap-2">
+                            <input
+                                type="date"
+                                value={serviceDateFrom}
+                                max={serviceDateTo || undefined}
+                                onChange={(e) => setServiceDateFrom(e.target.value)}
+                                aria-label="Leistungsdatum von"
+                                className="input-field"
+                            />
+                            <span className="text-text-muted text-[13px] shrink-0">bis</span>
+                            <input
+                                type="date"
+                                value={serviceDateTo}
+                                min={serviceDateFrom || undefined}
+                                onChange={(e) => setServiceDateTo(e.target.value)}
+                                aria-label="Leistungsdatum bis"
+                                className="input-field"
+                            />
+                        </div>
+                    </Field>
+
+                    {/* Selten gebrauchte Felder ausgeblendet halten */}
+                    <Disclosure label="Weitere Angaben (Bestellnummer, Belegdatum)">
+                        <div className="grid grid-cols-1 lg:grid-cols-2 gap-4 pt-1">
+                            <Field label="Bestellnummer" optional hint="Erscheint im PDF-Kopf nur, wenn ausgefüllt.">
+                                <input
+                                    type="text"
+                                    value={purchaseOrderNumber}
+                                    onChange={(e) => setPurchaseOrderNumber(e.target.value)}
+                                    placeholder="z.B. PO-Nr. des Kunden"
+                                    className="input-field"
+                                />
+                            </Field>
+                            <Field label="Belegdatum" optional hint="Überschreibt das automatische Erstellungsdatum.">
                                 <input
                                     type="date"
                                     value={documentDate}
                                     onChange={(e) => setDocumentDate(e.target.value)}
-                                    className="w-full p-4 border border-default bg-subtle text-text-primary rounded-xl text-sm focus:border-accent focus:bg-surface outline-none transition-all"
+                                    className="input-field"
                                 />
-                                <div className="text-xs text-text-muted mt-1.5">Überschreibt das automatische Erstellungsdatum im PDF.</div>
-                            </div>
-
-                            {/* Leistungszeitraum von–bis */}
-                            <div>
-                                <div className="text-[11px] font-bold text-text-muted uppercase tracking-wider mb-2">Leistungsdatum <span className="text-text-placeholder normal-case font-medium">(optional)</span></div>
-                                <div className="flex items-center gap-2">
-                                    <input
-                                        type="date"
-                                        value={serviceDateFrom}
-                                        max={serviceDateTo || undefined}
-                                        onChange={(e) => setServiceDateFrom(e.target.value)}
-                                        aria-label="Leistungsdatum von"
-                                        className="w-full p-4 border border-default bg-subtle text-text-primary rounded-xl text-sm focus:border-accent focus:bg-surface outline-none transition-all"
-                                    />
-                                    <span className="text-text-muted text-sm shrink-0">bis</span>
-                                    <input
-                                        type="date"
-                                        value={serviceDateTo}
-                                        min={serviceDateFrom || undefined}
-                                        onChange={(e) => setServiceDateTo(e.target.value)}
-                                        aria-label="Leistungsdatum bis"
-                                        className="w-full p-4 border border-default bg-subtle text-text-primary rounded-xl text-sm focus:border-accent focus:bg-surface outline-none transition-all"
-                                    />
-                                </div>
-                                <div className="text-xs text-text-muted mt-1.5">Zeitraum, in dem die Leistung erbracht wurde.</div>
-                            </div>
+                            </Field>
                         </div>
-                    </section>
+                    </Disclosure>
 
-                    {/* 2 · Abrechnung */}
-                    <section>
-                        <StepHeader n={2} title="Abrechnung" hint="Was soll mit dieser Rechnung abgerechnet werden?" />
-                        <div className="space-y-5">
-                            {/* Abrechnungstyp */}
-                            <div>
-                        <div className="text-xs font-bold text-text-muted uppercase tracking-wider mb-3">Abrechnungstyp</div>
-                        <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
-                            {[
-                                { id: 'full', label: 'Gesamtabrechnung', sub: '100% des verbleibenden Volumens', icon: CheckCircle },
-                                { id: 'fraction', label: 'Teilbetrag', sub: 'Einen Bruchteil abrechnen', icon: Layers },
-                                { id: 'positions', label: 'Einzelne Positionen', sub: 'Spezifische Leistungen wählen', icon: TrendingUp },
-                            ].map(({ id, label, sub, icon: Icon }) => (
-                                <button
-                                    key={id}
-                                    onClick={() => {
-                                        setBillingType(id as any);
-                                        if (id !== 'fraction') setBillingFraction(1);
-                                        if (id !== 'positions') setSelectedPositions([]);
-                                    }}
-                                    className={`p-4 rounded-xl border-2 text-left transition-all ${billingType === id
-                                        ? 'border-accent bg-accent/10 text-accent'
-                                        : 'border-default hover:border-accent/50 text-text-primary bg-subtle'
-                                        }`}
-                                >
-                                    <div className="flex items-center gap-2 mb-1">
-                                        <Icon size={15} className={billingType === id ? 'text-accent' : 'text-text-muted'} />
-                                        <span className="font-bold text-sm">{label}</span>
-                                    </div>
-                                    <span className="text-xs text-text-muted">{sub}</span>
-                                </button>
-                            ))}
-                        </div>
-                    </div>
+                    {/* Abrechnung */}
+                    <SectionDivider label="Abrechnung" />
+                    <Segmented
+                        value={billingType}
+                        onChange={(v) => {
+                            setBillingType(v);
+                            if (v !== 'fraction') setBillingFraction(1);
+                            if (v !== 'positions') setSelectedPositions([]);
+                        }}
+                        options={[
+                            { value: 'full', label: 'Gesamt', hint: '100% des verbleibenden Volumens.' },
+                            { value: 'fraction', label: 'Teilbetrag', hint: 'Einen Bruchteil des Restbetrags abrechnen.' },
+                            { value: 'positions', label: 'Positionen', hint: 'Einzelne Leistungen gezielt abrechnen.' },
+                        ]}
+                    />
 
                     {/* Fraction options */}
                     {billingType === 'fraction' && (
-                        <div className="animate-in fade-in slide-in-from-top-2">
-                            <div className="text-xs font-bold text-text-muted uppercase tracking-wider mb-3">Anteil wählen</div>
-                            <div className="flex flex-wrap items-center gap-2 mb-3">
-                                {[1, 0.5, 0.33, 0.25].map(f => (
-                                    <button
-                                        key={f}
-                                        onClick={() => { setBillingFraction(f); setCustomPercentage(''); }}
-                                        className={`px-4 py-2 rounded-xl text-sm font-bold border transition-all ${billingFraction === f && !customPercentage
-                                            ? 'bg-accent text-surface border-accent shadow-lg shadow-accent/20'
-                                            : 'bg-subtle text-text-secondary border-default hover:bg-hover'
-                                            }`}
-                                    >
-                                        {f === 1 ? '100%' : (f === 0.5 ? '50%' : (f === 0.33 ? '33%' : '25%'))} Rest
-                                    </button>
-                                ))}
-                                <div className="relative">
-                                    <input
-                                        type="number"
-                                        placeholder="Eigener"
-                                        value={customPercentage}
-                                        onChange={(e) => { setCustomPercentage(e.target.value); setBillingFraction(0); }}
-                                        className={`w-28 pl-3 pr-8 py-2 border rounded-xl text-sm font-bold focus:ring-2 focus:ring-accent/20 outline-none transition-all ${customPercentage ? 'border-accent bg-accent/5' : 'border-default bg-subtle text-text-primary'}`}
-                                    />
-                                    <span className="absolute right-3 top-1/2 -translate-y-1/2 text-text-muted text-xs font-bold">%</span>
-                                </div>
+                        <div className="animate-in fade-in slide-in-from-top-1 duration-150 flex flex-wrap items-center gap-2">
+                            {[1, 0.5, 0.33, 0.25].map(f => (
+                                <button
+                                    key={f}
+                                    onClick={() => { setBillingFraction(f); setCustomPercentage(''); }}
+                                    className={`px-3.5 py-1.5 rounded-lg text-[13px] font-semibold border transition-all ${billingFraction === f && !customPercentage
+                                        ? 'bg-accent text-surface border-accent'
+                                        : 'bg-subtle text-text-secondary border-default hover:bg-hover'
+                                        }`}
+                                >
+                                    {f === 1 ? '100%' : (f === 0.5 ? '50%' : (f === 0.33 ? '33%' : '25%'))}
+                                </button>
+                            ))}
+                            <div className="relative">
+                                <input
+                                    type="number"
+                                    placeholder="Eigener"
+                                    value={customPercentage}
+                                    onChange={(e) => { setCustomPercentage(e.target.value); setBillingFraction(0); }}
+                                    className={`input-field w-28 pr-7 ${customPercentage ? 'border-accent' : ''}`}
+                                />
+                                <span className="absolute right-3 top-1/2 -translate-y-1/2 text-text-muted text-[11px] font-bold pointer-events-none">%</span>
                             </div>
-                            <div className="flex items-center gap-1.5 text-[11px] font-medium px-3 py-2 rounded-xl w-fit" style={{ color: 'var(--color-info-text)', background: 'var(--color-info-subtle)', border: '1px solid var(--color-info-border)' }}>
-                                <Info size={13} />
-                                Prozentsatz bezieht sich auf den verbleibenden Restbetrag.
-                            </div>
+                            <span className="text-[11px] text-text-muted">vom Restbetrag</span>
                         </div>
                     )}
 
                     {/* Positions table */}
                     {billingType === 'positions' && (
-                        <div className="animate-in fade-in slide-in-from-top-2">
-                            <div className="text-xs font-bold text-text-muted uppercase tracking-wider mb-3">Positionen wählen</div>
-                            <div className="border border-default rounded-xl overflow-hidden">
+                        <div className="animate-in fade-in slide-in-from-top-1 duration-150">
+                            <div className="border border-default rounded-xl overflow-hidden overflow-x-auto">
                                 <table className="w-full text-sm text-left">
                                     <thead className="bg-subtle">
                                         <tr>
-                                            <th className="px-4 py-3 text-xs font-bold text-text-muted uppercase tracking-wider">Position</th>
-                                            <th className="px-4 py-3 text-xs font-bold text-text-muted uppercase tracking-wider">Gesamt</th>
-                                            <th className="px-4 py-3 text-xs font-bold text-text-muted uppercase tracking-wider">Abgerechnet</th>
-                                            <th className="px-4 py-3 text-xs font-bold text-text-muted uppercase tracking-wider w-32">Anteil %</th>
-                                            <th className="px-4 py-3 text-xs font-bold text-text-muted uppercase tracking-wider text-right">Betrag</th>
+                                            <th className="px-4 py-2.5 text-[10px] font-bold text-text-muted uppercase tracking-wider">Position</th>
+                                            <th className="px-4 py-2.5 text-[10px] font-bold text-text-muted uppercase tracking-wider">Gesamt</th>
+                                            <th className="px-4 py-2.5 text-[10px] font-bold text-text-muted uppercase tracking-wider">Abgerechnet</th>
+                                            <th className="px-4 py-2.5 text-[10px] font-bold text-text-muted uppercase tracking-wider w-28">Anteil %</th>
+                                            <th className="px-4 py-2.5 text-[10px] font-bold text-text-muted uppercase tracking-wider text-right">Betrag</th>
                                         </tr>
                                     </thead>
                                     <tbody className="divide-y divide-default bg-surface">
@@ -691,16 +776,12 @@ export default function ProjectInvoiceTab({ project, agencySettings, templates, 
                         </div>
                     )}
 
-                        </div>
-                    </section>
-
-                    {/* 3 · Texte */}
-                    <section>
-                        <StepHeader n={3} title="Texte" hint="Einleitung und Schluss — Platzhalter werden automatisch mit den Empfänger-Daten gefüllt." />
-                    <div className="grid grid-cols-1 lg:grid-cols-2 gap-5">
+                    {/* Texte */}
+                    <SectionDivider label="Texte" />
+                    <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
                         <div>
-                            <div className="flex items-center justify-between mb-2">
-                                <label className="text-xs font-bold text-text-muted uppercase tracking-wider">Einleitungstext</label>
+                            <div className="flex items-center justify-between mb-1.5">
+                                <label className="text-[10px] font-bold text-text-muted uppercase tracking-wider">Einleitungstext</label>
                                 <TemplateSelect
                                     templates={templates}
                                     onSelect={(content) => setIntroText(fillPlaceholders(content, recipientContact, project.clients || null))}
@@ -710,18 +791,15 @@ export default function ProjectInvoiceTab({ project, agencySettings, templates, 
                                 value={introText}
                                 onChange={(e) => setIntroText(e.target.value)}
                                 placeholder="Z.B. Sehr geehrte Damen und Herren, anbei erhalten Sie die Rechnung…"
-                                className="w-full h-28 p-4 border border-default bg-subtle text-text-primary rounded-xl text-sm focus:ring-2 focus:ring-accent focus:border-accent outline-none resize-none placeholder:text-text-placeholder"
+                                className="input-field h-28 resize-none leading-relaxed"
                             />
-                            <div className="text-[10px] text-text-muted mt-1 space-y-0.5">
-                                <div className="truncate" title={`Platzhalter werden mit den Empfänger-Daten gefüllt: ${PLACEHOLDER_HINT}`}>
-                                    Platzhalter: <span className="font-mono">{PLACEHOLDER_HINT}</span>
-                                </div>
-                                <div>Diese Texte als Vorlage speichern/bearbeiten: <span className="font-semibold text-text-secondary">Einstellungen → Vorlagen</span>.</div>
+                            <div className="text-[11px] text-text-muted mt-1.5 truncate" title={`Platzhalter werden mit den Empfänger-Daten gefüllt: ${PLACEHOLDER_HINT}`}>
+                                Platzhalter: <span className="font-mono">{PLACEHOLDER_HINT}</span>
                             </div>
                         </div>
                         <div>
-                            <div className="flex items-center justify-between mb-2">
-                                <label className="text-xs font-bold text-text-muted uppercase tracking-wider">Schlusstext</label>
+                            <div className="flex items-center justify-between mb-1.5">
+                                <label className="text-[10px] font-bold text-text-muted uppercase tracking-wider">Schlusstext</label>
                                 <TemplateSelect
                                     templates={templates}
                                     onSelect={(content) => setOutroText(fillPlaceholders(content, recipientContact, project.clients || null))}
@@ -731,62 +809,72 @@ export default function ProjectInvoiceTab({ project, agencySettings, templates, 
                                 value={outroText}
                                 onChange={(e) => setOutroText(e.target.value)}
                                 placeholder="Z.B. Wir bitten um Überweisung innerhalb von 14 Tagen…"
-                                className="w-full h-28 p-4 border border-default bg-subtle text-text-primary rounded-xl text-sm focus:ring-2 focus:ring-accent focus:border-accent outline-none resize-none placeholder:text-text-placeholder"
+                                className="input-field h-28 resize-none leading-relaxed"
                             />
+                            <div className="text-[11px] text-text-muted mt-1.5 truncate">
+                                Zahlungsziel hier angeben — sonst gerät der Kunde nicht in Verzug.
+                            </div>
                         </div>
                     </div>
-
-                    </section>
                 </div>
 
                 {/* Footer / Action bar */}
-                <div className="px-5 py-4 border-t border-default bg-subtle flex flex-col sm:flex-row items-center justify-between gap-4">
-                    <div>
-                        <div className="text-xs text-text-muted mb-0.5">Rechnungsbetrag diese Rechnung</div>
+                <div className="card-footer !justify-between flex-wrap gap-3">
+                    <div className="min-w-0">
                         <div className="flex items-baseline gap-2">
-                            <span className="text-xl font-black text-text-primary">{totals.gross.toLocaleString('de-DE', { minimumFractionDigits: 2 })} €</span>
-                            <span className="text-xs text-text-muted">inkl. 20% USt.</span>
+                            <span className="text-[18px] font-bold text-text-primary tabular-nums">{totals.gross.toLocaleString('de-DE', { minimumFractionDigits: 2 })} €</span>
+                            <span className="text-[11px] text-text-muted">inkl. {taxRatePct}% USt.</span>
                         </div>
-                        <div className="text-xs text-text-secondary mt-0.5">Danach noch ausstehend: {Math.max(0, stats.remainingGross - totals.gross).toLocaleString('de-DE', { minimumFractionDigits: 2 })} €</div>
+                        <div className="text-[11px] text-text-muted mt-0.5">
+                            Danach offen: {Math.max(0, stats.remainingGross - totals.gross).toLocaleString('de-DE', { minimumFractionDigits: 2 })} €
+                        </div>
                     </div>
-                    <div className="flex gap-3 w-full sm:w-auto">
+                    <div className="flex gap-2 shrink-0">
                         <button
                             onClick={openInvoicePreview}
-                            className="flex-1 sm:flex-none flex items-center justify-center gap-2 bg-surface border border-default text-text-primary px-4 py-2.5 rounded-xl text-sm font-bold hover:bg-hover transition shadow-sm"
+                            className="btn-secondary inline-flex items-center gap-2 px-4 py-2 rounded-xl text-[13px]"
                         >
-                            <Eye size={15} /> Vorschau
+                            <Eye size={14} /> Vorschau
                         </button>
                         <button
                             onClick={() => handleSaveInvoice('draft')}
-                            className="flex-1 sm:flex-none flex items-center justify-center gap-2 bg-accent text-surface px-5 py-2.5 rounded-xl text-sm font-bold hover:brightness-110 transition shadow-lg shadow-accent/20"
+                            title={isCommissioned ? undefined : 'Projekt ist nicht beauftragt — Beauftragung zuerst bestätigen.'}
+                            className={`inline-flex items-center justify-center gap-2 px-4 py-2 rounded-xl text-[13px] font-semibold transition ${
+                                isCommissioned
+                                    ? 'btn-primary'
+                                    : 'bg-[var(--bg-subtle)] border border-default text-text-muted hover:bg-hover'
+                            }`}
                         >
-                            <Receipt size={14} /> Rechnung erstellen
+                            {isCommissioned ? <Receipt size={14} /> : <Lock size={14} />} Rechnung erstellen
                         </button>
                     </div>
                 </div>
             </div>
+            )}
 
             {/* ─ Rechnungs-Historie ─────────────────────────────────── */}
-            <div className="bg-surface rounded-2xl border border-default shadow-sm overflow-hidden">
-                <div className="px-5 py-4 border-b border-default bg-subtle flex items-center justify-between">
-                    <div className="flex items-center gap-2">
+            <div className="card">
+                <div className="card-header">
+                    <div className="card-header-title">
                         <History size={15} className="text-text-muted" />
-                        <h3 className="text-sm font-bold text-text-primary">Bisherige Rechnungen</h3>
+                        <h3 className="text-[14px] font-semibold text-text-primary">Rechnungen</h3>
+                        {invoices.length > 0 && <span className="badge badge-default">{invoices.length}</span>}
                     </div>
-                    {invoices.length > 0 && (
-                        <span className="text-xs font-bold bg-accent/10 text-accent px-2 py-0.5 rounded-full">
-                            {invoices.length}
-                        </span>
+                    {!showForm && (
+                        <button
+                            onClick={() => { resetDraft(); setShowForm(true); }}
+                            className="btn-primary inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg text-[12px]"
+                        >
+                            <Plus size={14} /> Neue Rechnung
+                        </button>
                     )}
                 </div>
 
                 {invoices.length === 0 ? (
-                    <div className="flex flex-col items-center justify-center py-12 text-center px-6">
-                        <div className="w-12 h-12 rounded-2xl bg-subtle border border-default flex items-center justify-center mb-3">
-                            <Receipt size={20} className="text-text-placeholder" />
-                        </div>
-                        <p className="text-sm font-semibold text-text-primary mb-1">Noch keine Rechnungen</p>
-                        <p className="text-xs text-text-secondary">Erstelle deine erste Rechnung für dieses Projekt.</p>
+                    <div className="empty-state">
+                        <div className="empty-state-icon"><Receipt size={20} /></div>
+                        <p className="empty-state-title">Noch keine Rechnungen</p>
+                        <p className="empty-state-subtitle">Erstelle oben deine erste Rechnung für dieses Projekt.</p>
                     </div>
                 ) : (
                     <div className="divide-y divide-default">
@@ -798,22 +886,20 @@ export default function ProjectInvoiceTab({ project, agencySettings, templates, 
                             const num = inv.sequential_number || inv.invoice_number;
                             const busy = busyId === inv.id;
                             return (
-                                <div key={inv.id} className="flex items-center justify-between px-5 py-4 hover:bg-hover transition-colors group">
-                                    <div className="flex items-center gap-4 min-w-0">
+                                <div key={inv.id} className="flex items-center justify-between px-5 py-3.5 hover:bg-hover transition-colors group">
+                                    <div className="flex items-center gap-3 min-w-0">
                                         <div className={`w-9 h-9 rounded-xl flex items-center justify-center shrink-0 ${meta.cls}`}>
                                             {isDraft ? <FileText size={16} /> : <Lock size={15} />}
                                         </div>
                                         <div className="min-w-0">
                                             <div className="flex items-center gap-2 mb-0.5 flex-wrap">
-                                                <span className="font-bold text-sm text-text-primary">{num} – {inv.billed_data.title}</span>
-                                                <span className={`text-[10px] font-black uppercase tracking-wider px-1.5 py-0.5 rounded ${meta.cls}`}>{meta.label}</span>
-                                                {isStorno && (
-                                                    <span className="text-[10px] font-black uppercase tracking-wider px-1.5 py-0.5 rounded bg-danger-subtle text-danger-text">Storno</span>
-                                                )}
+                                                <span className="list-item-title">{num} – {inv.billed_data.title}</span>
+                                                <span className={`badge ${meta.cls}`}>{meta.label}</span>
+                                                {isStorno && <span className="badge badge-danger">Storno</span>}
                                             </div>
-                                            <div className="text-xs text-text-secondary">
+                                            <div className="list-item-subtitle">
                                                 {new Date(inv.invoice_date).toLocaleDateString('de-DE', { day: '2-digit', month: 'short', year: 'numeric' })}
-                                                {' · '}<span className="font-bold">{inv.total_gross.toLocaleString('de-DE', { minimumFractionDigits: 2 })} €</span>
+                                                {' · '}<span className="font-semibold text-text-secondary tabular-nums">{inv.total_gross.toLocaleString('de-DE', { minimumFractionDigits: 2 })} €</span>
                                             </div>
                                         </div>
                                     </div>
@@ -844,10 +930,16 @@ export default function ProjectInvoiceTab({ project, agencySettings, templates, 
                                                 <button
                                                     onClick={() => finalizeInvoice(inv)}
                                                     disabled={busy}
-                                                    className="ml-1 inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-[12px] font-bold bg-accent text-accent-text hover:brightness-110 transition disabled:opacity-50"
-                                                    title="Rechtssicher festschreiben (danach unveränderbar)"
+                                                    className={`ml-1 inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-[12px] font-bold transition disabled:opacity-50 ${
+                                                        isCommissioned
+                                                            ? 'bg-accent text-accent-text hover:brightness-110'
+                                                            : 'bg-text-placeholder/40 text-surface hover:brightness-95'
+                                                    }`}
+                                                    title={isCommissioned
+                                                        ? 'Rechtssicher festschreiben (danach unveränderbar)'
+                                                        : 'Projekt ist nicht beauftragt — Beauftragung zuerst bestätigen.'}
                                                 >
-                                                    <ShieldCheck size={14} /> {busy ? 'Läuft…' : 'Festschreiben'}
+                                                    {isCommissioned ? <ShieldCheck size={14} /> : <Lock size={14} />} {busy ? 'Läuft…' : 'Festschreiben'}
                                                 </button>
                                             </>
                                         ) : (
@@ -965,6 +1057,17 @@ export default function ProjectInvoiceTab({ project, agencySettings, templates, 
                 onCancel={() => setShowValidationModal(false)}
             />
 
+            {/* Pflichtangaben-Check unmittelbar vor dem Festschreiben */}
+            <PDFValidationModal
+                isOpen={!!finalizeTarget}
+                docType="Rechnung"
+                issues={validationIssues}
+                intro="Festschreiben vergibt die endgültige Rechnungsnummer — danach ist die Rechnung unveränderbar und nur per Storno korrigierbar. Folgende Pflichtangaben nach § 11 UStG fehlen noch; ohne sie kann dem Kunden der Vorsteuerabzug verwehrt werden."
+                ignoreLabel="Trotzdem festschreiben"
+                onIgnore={() => { const t = finalizeTarget; setFinalizeTarget(null); if (t) finalizeInvoice(t, true); }}
+                onCancel={() => setFinalizeTarget(null)}
+            />
+
             <ConfirmModal
                 isOpen={!!stornoTarget}
                 title="Rechnung stornieren"
@@ -973,6 +1076,23 @@ export default function ProjectInvoiceTab({ project, agencySettings, templates, 
                 onConfirm={performStorno}
                 onCancel={() => setStornoTarget(null)}
                 type="danger"
+            />
+
+            {/* Beauftragungs-Abfrage — schaltet nur das Projekt um, erstellt nichts. */}
+            <ConfirmModal
+                isOpen={!!commissionPrompt}
+                title="Ist dieses Projekt beauftragt?"
+                message={
+                    commissionPrompt === 'finalize'
+                        ? 'Festschreiben vergibt eine lückenlose Rechnungsnummer — ab dann ist die Rechnung unveränderbar und nur per Storno korrigierbar. Das setzt einen erteilten Auftrag voraus. Bestätige nur, wenn der Auftrag tatsächlich vorliegt; die Rechnung wird dabei noch nicht festgeschrieben.'
+                        : 'Ohne erteilten Auftrag fehlt der Rechnung der Rechtsgrund. Bestätige nur, wenn der Auftrag tatsächlich vorliegt — das Projekt wird dann auf „beauftragt" gestellt. Die Rechnung wird dabei bewusst noch nicht erstellt; du löst sie danach selbst aus.'
+                }
+                confirmText="Ja, ist beauftragt"
+                cancelText="Nein, nicht beauftragt"
+                onConfirm={confirmCommissioned}
+                onCancel={() => setCommissionPrompt(null)}
+                isLoading={commissionBusy}
+                type="warning"
             />
         </div>
     );

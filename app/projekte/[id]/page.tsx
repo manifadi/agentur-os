@@ -40,16 +40,21 @@ export default function ProjektDetailPage() {
     );
 
     // ── Handlers ──────────────────────────────────────────────
-    const handleUpdateProject = async (pid: string, updates: Partial<Project>) => {
+    // Liefert true/false zurück, damit Aufrufer den Ausgang auswerten können
+    // (z.B. die Beauftragungs-Abfrage im Rechnungs-Tab). Bestehende Aufrufer
+    // ignorieren den Rückgabewert unverändert.
+    const handleUpdateProject = async (pid: string, updates: Partial<Project>): Promise<boolean> => {
         const { data, error } = await supabase.from('projects').update(updates).eq('id', pid).select();
-        if (error) { toast.error('Änderungen konnten nicht gespeichert werden.'); return; }
+        if (error) { toast.error('Änderungen konnten nicht gespeichert werden.'); return false; }
         if (data) {
             await fetchData();
-            // Status-only-Updates haben ihren eigenen Toast
-            if (!('status' in updates && Object.keys(updates).length === 1)) {
-                toast.success('Änderungen gespeichert.');
-            }
+            // Status- und Beauftragungs-Updates haben ihren eigenen Toast
+            const ownToast =
+                ('status' in updates && Object.keys(updates).length === 1) ||
+                'is_commissioned' in updates;
+            if (!ownToast) toast.success('Änderungen gespeichert.');
         }
+        return true;
     };
 
     const handleDeleteProject = () => setConfirmDelete(true);

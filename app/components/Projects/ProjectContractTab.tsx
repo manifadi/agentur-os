@@ -2,7 +2,8 @@ import React, { useState, useEffect, useRef } from 'react';
 import { Project, AgencySettings, OrganizationTemplate, ClientContact, Client } from '../../types';
 import { supabase } from '../../supabaseClient';
 import { fillPlaceholders, buildGreeting, applyGreeting, PLACEHOLDER_HINT } from '../../utils/placeholders';
-import { FileText, Eye, X, Plus, User, ChevronDown, CheckCircle, Clock, History, Edit3, Trash2, Send, Download } from 'lucide-react';
+import { FileText, Eye, X, Plus, User, History, Edit3, Trash2, Send, Download } from 'lucide-react';
+import { SelectRow } from './documentTabShared';
 import { PDFDownloadLink, PDFViewer } from '@react-pdf/renderer';
 import ContractPDF from '../Contracts/ContractPDF';
 import ContactModal from '../Modals/ContactModal';
@@ -16,12 +17,34 @@ interface ProjectContractTabProps {
     project: Project;
     agencySettings: AgencySettings | null;
     templates: OrganizationTemplate[];
-    onUpdateProject: (id: string, updates: Partial<Project>) => Promise<void>;
+    onUpdateProject: (id: string, updates: Partial<Project>) => Promise<void | boolean>;
+}
+
+// ── Entwurf-Persistenz ──────────────────────────────────────────────────────
+// Der Tab wird beim Tab-Wechsel komplett ausgehängt (ProjectDetail rendert ihn
+// bedingt), damit ginge ungespeicherter Text verloren. Deshalb liegt ein
+// Entwurf im localStorage — er existiert nur, solange es ungespeicherte
+// Änderungen gibt, und wird beim Speichern automatisch wieder entfernt.
+const DRAFT_PREFIX = 'vela:offer-draft:';
+
+interface OfferDraft { intro: string; outro: string; contactId: string }
+
+function readDraft(projectId: string): OfferDraft | null {
+    if (typeof window === 'undefined') return null;
+    try {
+        const raw = window.localStorage.getItem(DRAFT_PREFIX + projectId);
+        if (!raw) return null;
+        const parsed = JSON.parse(raw);
+        if (typeof parsed?.intro !== 'string') return null;
+        return parsed as OfferDraft;
+    } catch {
+        return null;
+    }
 }
 
 export default function ProjectContractTab({ project, agencySettings, templates, onUpdateProject }: ProjectContractTabProps) {
-    const [contractIntro, setContractIntro] = useState(project.contract_intro || '');
-    const [contractOutro, setContractOutro] = useState(project.contract_outro || '');
+    const [contractIntro, setContractIntro] = useState(() => readDraft(project.id)?.intro ?? (project.contract_intro || ''));
+    const [contractOutro, setContractOutro] = useState(() => readDraft(project.id)?.outro ?? (project.contract_outro || ''));
     const [showPDFPreview, setShowPDFPreview] = useState(false);
     const [validationIssues, setValidationIssues] = useState<PdfFieldIssue[]>([]);
     const [showValidationModal, setShowValidationModal] = useState(false);
@@ -42,7 +65,7 @@ export default function ProjectContractTab({ project, agencySettings, templates,
 
     // Contact Logic
     const [contacts, setContacts] = useState<ClientContact[]>([]);
-    const [selectedContactId, setSelectedContactId] = useState<string>(project.invoice_contact_id || '');
+    const [selectedContactId, setSelectedContactId] = useState<string>(() => readDraft(project.id)?.contactId ?? (project.invoice_contact_id || ''));
     const [isAddingContact, setIsAddingContact] = useState(false);
     const [loadingContacts, setLoadingContacts] = useState(false);
     const [offerHistory, setOfferHistory] = useState<any[]>([]);
@@ -56,11 +79,22 @@ export default function ProjectContractTab({ project, agencySettings, templates,
         }
     }, [project.client_id, project.id]);
 
+    // Nur beim Wechsel auf ein ANDERES Projekt zurücksetzen.
+    // Vorher hing dieser Effect an [project] — ProjectDetail reicht das Projekt
+    // aber als frisch gespreadetes Objekt herein, also war die Identität bei
+    // jedem Render neu und der Effect hat laufend die Eingaben überschrieben
+    // (z.B. bei Realtime-Refetch oder Token-Refresh beim Fensterwechsel).
+    const syncedProjectIdRef = useRef(project.id);
     useEffect(() => {
-        setContractIntro(project.contract_intro || '');
-        setContractOutro(project.contract_outro || '');
-        setSelectedContactId(project.invoice_contact_id || '');
-    }, [project]);
+        if (syncedProjectIdRef.current === project.id) return;
+        syncedProjectIdRef.current = project.id;
+        const draft = readDraft(project.id);
+        setContractIntro(draft?.intro ?? (project.contract_intro || ''));
+        setContractOutro(draft?.outro ?? (project.contract_outro || ''));
+        setSelectedContactId(draft?.contactId ?? (project.invoice_contact_id || ''));
+        greetingInitRef.current = false;
+        // eslint-disable-next-line react-hooks/exhaustive-deps
+    }, [project.id]);
 
     const fetchContacts = async () => {
         setLoadingContacts(true);
@@ -173,65 +207,67 @@ export default function ProjectContractTab({ project, agencySettings, templates,
         contractOutro !== (project.contract_outro || '') ||
         selectedContactId !== (project.invoice_contact_id || '');
 
+    // Entwurf spiegeln, solange er vom gespeicherten Stand abweicht — dadurch
+    // übersteht ungespeicherte Arbeit Tab-Wechsel, Fensterwechsel und Reload.
+    useEffect(() => {
+        if (typeof window === 'undefined') return;
+        const key = DRAFT_PREFIX + project.id;
+        try {
+            if (hasChanges) {
+                window.localStorage.setItem(key, JSON.stringify({
+                    intro: contractIntro, outro: contractOutro, contactId: selectedContactId,
+                }));
+            } else {
+                window.localStorage.removeItem(key);
+            }
+        } catch { /* z.B. Private Mode / Quota — Entwurf ist nur Komfort */ }
+    }, [project.id, hasChanges, contractIntro, contractOutro, selectedContactId]);
+
+    // Ungespeicherte Änderungen verwerfen und auf den gespeicherten Stand zurück.
+    const discardChanges = () => {
+        setContractIntro(project.contract_intro || '');
+        setContractOutro(project.contract_outro || '');
+        setSelectedContactId(project.invoice_contact_id || '');
+        toast.success('Änderungen verworfen.');
+    };
+
     return (
-        <div className="animate-in fade-in slide-in-from-bottom-2 duration-300 space-y-6 pb-16">
+        <div className="animate-in fade-in slide-in-from-bottom-2 duration-300 space-y-5 pb-16">
 
-            {/* ─ Step 1: Empfänger ───────────────────────────────── */}
-            <div className="bg-surface rounded-2xl border border-default shadow-sm overflow-hidden">
-                <div className="px-5 py-4 border-b border-default bg-subtle flex items-center gap-3">
-                    <div className="w-6 h-6 rounded-full bg-accent text-surface flex items-center justify-center text-xs font-black shrink-0">1</div>
-                    <h3 className="text-sm font-bold text-text-primary">Empfänger / Ansprechpartner</h3>
-                </div>
-                <div className="p-5 grid grid-cols-1 md:grid-cols-2 gap-4">
-                    {/* Existing contact selector */}
-                    <label className="relative group bg-subtle p-4 rounded-xl border border-default flex items-center gap-4 hover:border-accent transition-all cursor-pointer overflow-hidden">
-                        <select
-                            value={selectedContactId}
-                            onChange={(e) => handleContactChange(e.target.value)}
-                            className="absolute inset-0 w-full h-full opacity-0 z-10 cursor-pointer"
+            {/* ─ Angebot bearbeiten ──────────────────────────────── */}
+            <div className="card">
+                <div className="card-header">
+                    <div className="card-header-title">
+                        <span className="card-header-icon"><FileText size={15} /></span>
+                        <h3 className="text-[14px] font-semibold text-text-primary">Angebot</h3>
+                        {hasChanges && <span className="badge badge-warning">Ungespeichert</span>}
+                    </div>
+                    <div className="flex items-center gap-2 min-w-0">
+                        <div className="w-56 max-w-[50vw]">
+                            <SelectRow
+                                icon={User}
+                                label="Ansprechpartner"
+                                value={selectedContactId}
+                                onChange={handleContactChange}
+                                placeholder="Standard (Kundendaten)"
+                                options={contacts.map(c => ({ value: c.id, label: c.name }))}
+                            />
+                        </div>
+                        <button
+                            onClick={() => setIsAddingContact(true)}
+                            title="Neuen Empfänger anlegen"
+                            className="w-9 h-9 rounded-xl border border-dashed border-default bg-subtle text-text-muted hover:text-accent hover:border-accent hover:bg-accent-subtle/40 transition-all flex items-center justify-center shrink-0"
                         >
-                            <option value="">Standard (Kundendaten)</option>
-                            {contacts.map(c => <option key={c.id} value={c.id}>{c.name}</option>)}
-                        </select>
-                        <div className="w-10 h-10 rounded-xl bg-accent/10 flex items-center justify-center text-accent shrink-0">
-                            <User size={18} />
-                        </div>
-                        <div className="flex-1 min-w-0">
-                            <div className="text-[10px] font-bold text-text-muted uppercase tracking-wider mb-0.5">Ansprechpartner</div>
-                            <div className="text-sm font-bold text-text-primary truncate">
-                                {selectedContactId ? (contacts.find(c => c.id === selectedContactId)?.name || 'Gelöschter Kontakt') : 'Standard (Kundendaten)'}
-                            </div>
-                        </div>
-                        <ChevronDown size={15} className="text-text-muted shrink-0" />
-                    </label>
-
-                    {/* Add contact */}
-                    <button
-                        onClick={() => setIsAddingContact(true)}
-                        className="bg-subtle p-4 rounded-xl border border-dashed border-default flex items-center gap-4 hover:border-accent hover:bg-accent/5 transition-all group"
-                    >
-                        <div className="w-10 h-10 rounded-xl bg-surface border border-default group-hover:bg-accent/10 group-hover:border-accent/30 flex items-center justify-center text-text-muted group-hover:text-accent transition-colors">
-                            <Plus size={18} />
-                        </div>
-                        <div className="flex-1 text-left">
-                            <div className="text-sm font-bold text-text-primary">Empfänger hinzufügen</div>
-                            <div className="text-xs text-text-muted">Neuen Kontakt anlegen</div>
-                        </div>
-                    </button>
+                            <Plus size={16} />
+                        </button>
+                    </div>
                 </div>
-            </div>
 
-            {/* ─ Step 2: Texte ───────────────────────────────────── */}
-            <div className="bg-surface rounded-2xl border border-default shadow-sm overflow-hidden">
-                <div className="px-5 py-4 border-b border-default bg-subtle flex items-center gap-3">
-                    <div className="w-6 h-6 rounded-full bg-accent text-surface flex items-center justify-center text-xs font-black shrink-0">2</div>
-                    <h3 className="text-sm font-bold text-text-primary">Angebots-Texte</h3>
-                </div>
-                <div className="p-5 grid grid-cols-1 lg:grid-cols-2 gap-6">
+                <div className="card-body grid grid-cols-1 lg:grid-cols-2 gap-5">
                     {/* Intro */}
                     <div>
-                        <div className="flex items-center justify-between mb-2">
-                            <label className="text-xs font-bold text-text-muted uppercase tracking-wider">Einleitungstext</label>
+                        <div className="flex items-center justify-between mb-1.5">
+                            <label className="text-[10px] font-bold text-text-muted uppercase tracking-wider">Einleitungstext</label>
                             <TemplateSelect
                                 templates={templates.filter(t => t.type === 'intro')}
                                 onSelect={(content) => applyTemplate('intro', content)}
@@ -242,22 +278,19 @@ export default function ProjectContractTab({ project, agencySettings, templates,
                             value={contractIntro}
                             onChange={(e) => setContractIntro(e.target.value)}
                             placeholder="Z.B. Sehr geehrter Herr Muster, anbei sende ich Ihnen unser Angebot…"
-                            className="w-full h-48 p-4 border border-default rounded-xl text-sm focus:ring-2 focus:ring-accent outline-none resize-none bg-subtle text-text-primary placeholder:text-text-placeholder transition-colors focus:border-accent"
+                            className="input-field h-44 resize-none leading-relaxed"
                         />
-                        <div className="mt-1.5 space-y-0.5">
-                            <div className="flex items-center justify-between gap-3">
-                                <div className="text-[10px] text-text-muted truncate" title={`Platzhalter werden mit den Empfänger-Daten gefüllt: ${PLACEHOLDER_HINT}`}>
-                                    Platzhalter: <span className="font-mono">{PLACEHOLDER_HINT}</span>
-                                </div>
-                                <div className="text-[10px] text-text-muted shrink-0">{contractIntro.length} Zeichen</div>
-                            </div>
-                            <div className="text-[10px] text-text-muted">Diese Texte als Vorlage speichern/bearbeiten: <span className="font-semibold text-text-secondary">Einstellungen → Vorlagen</span>.</div>
+                        <div className="flex items-center justify-between gap-3 mt-1.5">
+                            <span className="text-[11px] text-text-muted truncate" title={`Platzhalter werden mit den Empfänger-Daten gefüllt: ${PLACEHOLDER_HINT}`}>
+                                Platzhalter: <span className="font-mono">{PLACEHOLDER_HINT}</span>
+                            </span>
+                            <span className="text-[11px] text-text-muted shrink-0">{contractIntro.length}</span>
                         </div>
                     </div>
                     {/* Outro */}
                     <div>
-                        <div className="flex items-center justify-between mb-2">
-                            <label className="text-xs font-bold text-text-muted uppercase tracking-wider">Schlusstext / AGB</label>
+                        <div className="flex items-center justify-between mb-1.5">
+                            <label className="text-[10px] font-bold text-text-muted uppercase tracking-wider">Schlusstext / AGB</label>
                             <TemplateSelect
                                 templates={templates.filter(t => t.type === 'outro')}
                                 onSelect={(content) => applyTemplate('outro', content)}
@@ -268,61 +301,60 @@ export default function ProjectContractTab({ project, agencySettings, templates,
                             value={contractOutro}
                             onChange={(e) => setContractOutro(e.target.value)}
                             placeholder="Z.B. Wir freuen uns auf eine gute Zusammenarbeit…"
-                            className="w-full h-48 p-4 border border-default rounded-xl text-sm focus:ring-2 focus:ring-accent outline-none resize-none bg-subtle text-text-primary placeholder:text-text-placeholder transition-colors focus:border-accent"
+                            className="input-field h-44 resize-none leading-relaxed"
                         />
-                        <div className="text-[10px] text-text-muted mt-1.5">{contractOutro.length} Zeichen</div>
+                        <div className="flex items-center justify-between gap-3 mt-1.5">
+                            <span className="text-[11px] text-text-muted truncate">
+                                Vorlagen pflegen: <span className="font-semibold text-text-secondary">Einstellungen → Vorlagen</span>
+                            </span>
+                            <span className="text-[11px] text-text-muted shrink-0">{contractOutro.length}</span>
+                        </div>
                     </div>
                 </div>
-            </div>
 
-            {/* ─ Step 3: Actions ─────────────────────────────────── */}
-            <div className="bg-subtle rounded-2xl border border-default p-4 flex flex-col sm:flex-row items-center justify-between gap-4">
-                <div className="flex items-center gap-3">
-                    <CheckCircle size={16} className="text-success shrink-0" />
-                    <div>
-                        <div className="text-sm font-bold text-text-primary">Bereit zum Export</div>
-                        {hasChanges && <div className="text-xs text-warning font-medium">Ungespeicherte Änderungen</div>}
-                    </div>
-                </div>
-                <div className="flex gap-3 w-full sm:w-auto">
+                <div className="card-footer">
+                    {hasChanges && (
+                        <button
+                            onClick={discardChanges}
+                            className="btn-ghost px-3 py-2 rounded-xl text-[13px] mr-auto"
+                        >
+                            Änderungen verwerfen
+                        </button>
+                    )}
                     <button
                         onClick={openOfferPreview}
-                        className="flex-1 sm:flex-none flex items-center justify-center gap-2 bg-surface border border-default text-text-primary px-4 py-2.5 rounded-xl text-sm font-bold hover:bg-hover transition shadow-sm"
+                        className="btn-secondary inline-flex items-center gap-2 px-4 py-2 rounded-xl text-[13px]"
                     >
-                        <Eye size={15} /> Vorschau
+                        <Eye size={14} /> Vorschau
                     </button>
                     <button
                         onClick={handleSaveContractText}
                         disabled={isSaving}
-                        className="flex-1 sm:flex-none flex items-center justify-center gap-2 bg-accent text-surface px-5 py-2.5 rounded-xl text-sm font-bold hover:brightness-110 transition shadow-lg shadow-accent/20 disabled:opacity-60"
+                        className="btn-primary inline-flex items-center gap-2 px-4 py-2 rounded-xl text-[13px] disabled:opacity-60"
                     >
-                        <Send size={14} />
+                        <Send size={13} />
                         {isSaving ? 'Speichert…' : 'Angebot speichern'}
                     </button>
                 </div>
             </div>
 
             {/* ─ Angebots-Historie ─────────────────────────────────── */}
-            <div className="bg-surface rounded-2xl border border-default shadow-sm overflow-hidden">
-                <div className="px-5 py-4 border-b border-default bg-subtle flex items-center justify-between">
-                    <div className="flex items-center gap-2">
-                        <History size={16} className="text-text-muted" />
-                        <h3 className="text-sm font-bold text-text-primary">Bisherige Entwürfe</h3>
+            <div className="card">
+                <div className="card-header">
+                    <div className="card-header-title">
+                        <History size={15} className="text-text-muted" />
+                        <h3 className="text-[14px] font-semibold text-text-primary">Versionen</h3>
                     </div>
                     {offerHistory.length > 0 && (
-                        <span className="text-xs font-bold bg-accent/10 text-accent px-2 py-0.5 rounded-full">
-                            {offerHistory.length}
-                        </span>
+                        <span className="badge badge-default">{offerHistory.length}</span>
                     )}
                 </div>
 
                 {offerHistory.length === 0 ? (
-                    <div className="flex flex-col items-center justify-center py-12 text-center px-6">
-                        <div className="w-12 h-12 rounded-2xl bg-subtle border border-default flex items-center justify-center mb-3">
-                            <FileText size={20} className="text-text-placeholder" />
-                        </div>
-                        <p className="text-sm font-semibold text-text-primary mb-1">Noch keine Entwürfe</p>
-                        <p className="text-xs text-text-secondary">Wenn du ein Angebot speicherst, erscheint es hier mit Versionsverlauf.</p>
+                    <div className="empty-state">
+                        <div className="empty-state-icon"><FileText size={20} /></div>
+                        <p className="empty-state-title">Noch keine Versionen</p>
+                        <p className="empty-state-subtitle">Wenn du ein Angebot speicherst, erscheint es hier mit Versionsverlauf.</p>
                     </div>
                 ) : (
                     <div className="divide-y divide-default">
@@ -330,19 +362,17 @@ export default function ProjectContractTab({ project, agencySettings, templates,
                             const contact = contacts.find(c => c.id === h.invoice_contact_id);
                             const isLatest = idx === 0;
                             return (
-                                <div key={h.id} className="flex items-center justify-between px-5 py-4 hover:bg-hover transition-colors group">
-                                    <div className="flex items-center gap-4 min-w-0">
-                                        <div className={`w-9 h-9 rounded-xl flex items-center justify-center shrink-0 ${isLatest ? 'bg-accent/10 text-accent' : 'bg-subtle text-text-muted'}`}>
+                                <div key={h.id} className="flex items-center justify-between px-5 py-3.5 hover:bg-hover transition-colors group">
+                                    <div className="flex items-center gap-3 min-w-0">
+                                        <div className={`w-9 h-9 rounded-xl flex items-center justify-center shrink-0 ${isLatest ? 'bg-accent-subtle text-accent' : 'bg-subtle text-text-muted'}`}>
                                             <FileText size={16} />
                                         </div>
                                         <div className="min-w-0">
                                             <div className="flex items-center gap-2 mb-0.5">
-                                                <span className="font-bold text-sm text-text-primary">{h.offer_number}</span>
-                                                {isLatest && (
-                                                    <span className="text-[10px] font-black uppercase tracking-wider text-accent bg-accent/10 px-1.5 py-0.5 rounded">Aktuell</span>
-                                                )}
+                                                <span className="list-item-title">{h.offer_number}</span>
+                                                {isLatest && <span className="badge badge-accent">Aktuell</span>}
                                             </div>
-                                            <div className="text-xs text-text-secondary">
+                                            <div className="list-item-subtitle">
                                                 {new Date(h.created_at).toLocaleDateString('de-DE', { day: '2-digit', month: 'short', year: 'numeric' })}
                                                 {' · '}Version {h.version}
                                                 {contact && <> · {contact.name}</>}

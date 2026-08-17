@@ -12,9 +12,13 @@ interface PDFValidationModalProps {
     onIgnore: () => void;
     /** "Später – Daten ergänzen" — abbrechen, Nutzer pflegt die Daten zuerst. */
     onCancel: () => void;
+    /** Abweichender Beschreibungstext (z.B. beim Festschreiben statt Export). */
+    intro?: string;
+    /** Abweichende Beschriftung der "Trotzdem"-Aktion. */
+    ignoreLabel?: string;
 }
 
-export default function PDFValidationModal({ isOpen, docType, issues, onIgnore, onCancel }: PDFValidationModalProps) {
+export default function PDFValidationModal({ isOpen, docType, issues, onIgnore, onCancel, intro, ignoreLabel }: PDFValidationModalProps) {
     const [mounted, setMounted] = useState(false);
     useEffect(() => { setMounted(true); }, []);
     if (!isOpen || !mounted) return null;
@@ -34,7 +38,7 @@ export default function PDFValidationModal({ isOpen, docType, issues, onIgnore, 
                     <div className="pt-0.5">
                         <h3 className="ds-title leading-tight mb-1">{headline}</h3>
                         <p className="ds-callout leading-relaxed text-text-secondary">
-                            Für ein vollständiges {docType} (österr. Vorgaben) konnten folgende Felder nicht aus den hinterlegten Daten befüllt werden. Du kannst sie ergänzen oder trotzdem exportieren.
+                            {intro || `Für ein vollständiges ${docType} (österr. Vorgaben) konnten folgende Felder nicht aus den hinterlegten Daten befüllt werden. Du kannst sie ergänzen oder trotzdem exportieren.`}
                         </p>
                     </div>
                 </div>
@@ -77,7 +81,7 @@ export default function PDFValidationModal({ isOpen, docType, issues, onIgnore, 
                         onClick={onIgnore}
                         className="btn-ghost px-4 py-2 rounded-xl text-[13px]"
                     >
-                        Trotzdem exportieren
+                        {ignoreLabel || 'Trotzdem exportieren'}
                     </button>
                     <button
                         onClick={onCancel}

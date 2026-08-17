@@ -17,49 +17,40 @@ interface DashboardViewProps {
     clients: Client[];
     employees: Employee[];
     stats: { activeProjects: number; openTasks: number; nextDeadline: Project | null };
-    selectedClient: Client | null;
     onSelectProject: (project: Project) => void;
-    onSelectClient: (client: Client) => void;
     onOpenCreateModal: () => void;
     todaysHours: number;
     onAddTime: () => void;
+    searchQuery: string;
+    setSearchQuery: (q: string) => void;
+    selectedClientIds: string[];
+    setSelectedClientIds: (ids: string[]) => void;
     activeStatus: string[];
     setActiveStatus: (status: string[]) => void;
-    activePmId: string | null;
-    setActivePmId: (id: string | null) => void;
+    selectedPmIds: string[];
+    setSelectedPmIds: (ids: string[]) => void;
     sortOrder: SortOrder;
     setSortOrder: (order: SortOrder) => void;
 }
 
 export default function DashboardView({
     projects, clients, employees,
-    selectedClient, onSelectProject, onSelectClient, onOpenCreateModal,
+    onSelectProject, onOpenCreateModal,
+    searchQuery, setSearchQuery,
+    selectedClientIds, setSelectedClientIds,
     activeStatus, setActiveStatus,
-    activePmId, setActivePmId,
+    selectedPmIds, setSelectedPmIds,
     sortOrder, setSortOrder,
 }: DashboardViewProps) {
     const { fetchData } = useApp();
     const [selectedTask, setSelectedTask] = useState<Todo | null>(null);
     const [taskToDelete, setTaskToDelete] = useState<string | null>(null);
-
-    // ── Filter state ───────────────────────────────────────
-    const [searchQuery, setSearchQuery] = useState('');
-    const [selectedClientIds, setSelectedClientIds] = useState<string[]>(selectedClient ? [selectedClient.id] : []);
-    // Convert legacy single-PM filter into multi-select
-    const [selectedPmIds, setSelectedPmIds] = useState<string[]>(activePmId ? [activePmId] : []);
     const [displayLimit, setDisplayLimit] = useState(PAGE_SIZE);
 
-    // Sync external single-client prop → local multi-select state (e.g. via deep links)
-    useEffect(() => {
-        if (selectedClient && !selectedClientIds.includes(selectedClient.id)) {
-            setSelectedClientIds([selectedClient.id]);
-        }
-    }, [selectedClient?.id]); // eslint-disable-line
-
-    // Sync local multi-PM state → parent's single-PM prop (legacy)
-    useEffect(() => {
-        setActivePmId(selectedPmIds[0] || null);
-    }, [selectedPmIds, setActivePmId]);
+    // Einzelner Kunde ausgewählt → wird an ProjectList/Header durchgereicht
+    const selectedClient = selectedClientIds.length === 1
+        ? clients.find(c => c.id === selectedClientIds[0]) || null
+        : null;
 
     // Reset pagination when filters change
     useEffect(() => {
@@ -163,16 +154,7 @@ export default function DashboardView({
                     searchQuery={searchQuery}
                     setSearchQuery={setSearchQuery}
                     selectedClientIds={selectedClientIds}
-                    setSelectedClientIds={(ids) => {
-                        setSelectedClientIds(ids);
-                        // Bubble single client up so deep-links / breadcrumb still work
-                        if (ids.length === 1) {
-                            const client = clients.find(c => c.id === ids[0]);
-                            if (client) onSelectClient(client);
-                        } else if (ids.length === 0) {
-                            onSelectClient(null as any);
-                        }
-                    }}
+                    setSelectedClientIds={setSelectedClientIds}
                     selectedStatuses={activeStatus}
                     setSelectedStatuses={setActiveStatus}
                     selectedPmIds={selectedPmIds}

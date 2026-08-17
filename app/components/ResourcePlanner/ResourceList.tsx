@@ -131,7 +131,7 @@ function AllocationListRow({ alloc, absenceMap, onUpdate, onDelete }: {
     const rowTotal = DAYS.reduce((s, d) => s + ((alloc as any)[d] || 0), 0);
 
     return (
-        <div className="flex items-center gap-3 px-4 py-2 border-b border-default hover:bg-hover/40 group transition-colors">
+        <div className="flex items-center gap-3 px-6 py-3 border-b border-default hover:bg-hover/40 group transition-colors">
             <span className={`h-2 rounded-full shrink-0 ${COL.bubble} ${projectColor(alloc.project_id)}`} />
 
             <div className={`${COL.project} min-w-0`}>
@@ -265,7 +265,7 @@ function AddListRow({ employeeId, projects, allClients, onCreate }: {
     if (!expanded) {
         return (
             <button
-                className="w-full flex items-center gap-1.5 px-4 py-2 text-[11px] text-text-placeholder hover:text-accent hover:bg-accent-subtle/10 transition-colors text-left border-b border-default"
+                className="w-full flex items-center gap-1.5 px-6 py-3 text-[11px] text-text-placeholder hover:text-accent hover:bg-accent-subtle/10 transition-colors text-left"
                 onClick={() => { setExpanded(true); setTimeout(() => inputRef.current?.focus(), 50); }}
             >
                 <Plus size={11} className="shrink-0" />
@@ -276,7 +276,7 @@ function AddListRow({ employeeId, projects, allClients, onCreate }: {
 
     return (
         <>
-            <div className="flex items-center gap-2 px-4 h-10 border-b border-default bg-accent-subtle/5 relative">
+            <div className="flex items-center gap-2 px-6 h-10 border-b border-default bg-accent-subtle/5 relative">
                 <Search size={11} className="text-accent shrink-0" />
                 <input
                     ref={inputRef}
@@ -433,9 +433,9 @@ function EmployeeGroup({ row, projects, allClients, absences, weekStart, onToggl
     };
 
     return (
-        <div>
+        <div className="bg-surface rounded-2xl border border-default shadow-sm overflow-hidden">
             {/* ── Mitarbeiter-Header ── */}
-            <div className="flex items-center gap-3 px-4 pt-2.5 pb-2" style={{ background: 'var(--bg-subtle)', borderTop: '1px solid var(--border-default)' }}>
+            <div className="flex items-center gap-3 px-6 pt-6 pb-4">
                 <UserAvatar src={row.employee.avatar_url} name={row.employee.name} initials={row.employee.initials} size="sm" />
                 <div className="flex-1 min-w-0 flex items-baseline gap-2">
                     <span className="font-bold text-sm text-text-primary truncate">{row.employee.name}</span>
@@ -446,16 +446,16 @@ function EmployeeGroup({ row, projects, allClients, absences, weekStart, onToggl
                         <span className="text-[10px] text-text-muted shrink-0">{row.allocations.length} Einträge</span>
                     )}
                 </div>
-                <div className="px-2.5 py-1 bg-surface rounded-lg border border-default shadow-sm shrink-0" title={empOver ? 'Mehr Stunden eingetragen als Soll-Kapazität' : undefined}>
-                    <span className={`text-[11px] font-bold ${empTotal === 0 ? 'text-text-placeholder' : empOver ? 'text-danger' : 'text-success'}`}>
-                        {empTotal > 0 ? `${empTotal}h` : '—'}
+                <div className="shrink-0" title={empOver ? 'Mehr Stunden eingetragen als Soll-Kapazität' : undefined}>
+                    <span className={`text-[12px] font-bold ${empTotal === 0 ? 'text-text-placeholder' : empOver ? 'text-danger' : 'text-text-primary'}`}>
+                        {empTotal > 0 ? `Σ ${empTotal}h` : '—'}
                     </span>
                 </div>
             </div>
 
             {/* ── Zeit-Balken: Mo–Fr, Farbsegmente je Projekt ── */}
-            <div className="px-4 pb-3" style={{ background: 'var(--bg-subtle)', borderBottom: '1px solid var(--border-default)' }}>
-                <div className="grid grid-cols-5 gap-3">
+            <div className="px-6 pb-6">
+                <div className="grid grid-cols-5 gap-6">
                     {DAYS.map((day, i) => {
                         const total = dayTotals[i];
                         const cap = dayCaps[i];
@@ -505,7 +505,7 @@ function EmployeeGroup({ row, projects, allClients, absences, weekStart, onToggl
                                     )}
                                 </div>
 
-                                <div className="h-2 rounded-full overflow-hidden flex relative" style={{ background: blocksCapacity ? absenceColor!.bg : 'var(--bg-surface)' }}>
+                                <div className="h-2 rounded-full overflow-hidden flex relative" style={{ background: blocksCapacity ? absenceColor!.bg : 'var(--bg-subtle)' }}>
                                     {!blocksCapacity && segments.map((seg, si) => (
                                         <div key={si} className={`h-full ${seg.color} ${si > 0 ? 'ml-px' : ''} transition-all duration-300`}
                                             style={{ width: `${Math.min((seg.h / denom) * 100, 100 / segments.length)}%` }} />
@@ -524,6 +524,21 @@ function EmployeeGroup({ row, projects, allClients, absences, weekStart, onToggl
                         );
                     })}
                 </div>
+            </div>
+
+            {/* ── Spalten-Header: direkt über der Projektliste, unter der Auslastung ── */}
+            <div className="flex items-center gap-3 px-6 h-8 text-text-muted">
+                <span className={COL.bubble} />
+                <span className={COL.project} />
+                <span className="flex-1 min-w-[140px]" />
+                <span className={COL.status} />
+                <span className="flex items-center gap-1 shrink-0">
+                    {DAY_LABELS.map(d => (
+                        <span key={d} className={`${COL.day} text-center font-bold text-[10px] text-accent`}>{d}</span>
+                    ))}
+                </span>
+                <span className={`${COL.sum} text-center font-bold text-[10px]`}>Σ</span>
+                <span className={COL.delete} />
             </div>
 
             {/* ── Zuweisungs-Zeilen ── */}
@@ -583,57 +598,44 @@ export default function ResourceList({ rows, projects, allClients, absences = []
     return (
         <div className="overflow-x-auto max-h-[calc(100vh-140px)]">
             <div className="min-w-[900px]">
-                {/* ── Spalten-Header ── */}
-                <div className="flex items-center gap-3 px-4 h-9 sticky top-0 z-20 bg-subtle border-b border-default text-text-muted">
-                    <span className={COL.bubble} />
-                    <span className={`${COL.project} text-left font-bold uppercase tracking-wider text-[10px]`}>Projekt</span>
-                    <span className="flex-1 min-w-[140px] text-left font-bold uppercase tracking-wider text-[10px]">Notizen</span>
-                    <span className={`${COL.status} text-center font-bold uppercase tracking-wider text-[10px]`}>Status</span>
-                    <span className="flex items-center gap-1 shrink-0">
-                        {DAY_LABELS.map(d => (
-                            <span key={d} className={`${COL.day} text-center font-bold text-[10px] text-accent`}>{d}</span>
-                        ))}
-                    </span>
-                    <span className={`${COL.sum} text-center font-bold text-[10px]`}>Σ</span>
-                    <span className={COL.delete} />
-                </div>
+                <div className="p-4 space-y-4">
+                    {rows.map(row => (
+                        <EmployeeGroup
+                            key={row.employee.id}
+                            row={row}
+                            projects={projects}
+                            allClients={allClients}
+                            absences={absences}
+                            weekStart={weekStart}
+                            onToggleHomeoffice={onToggleHomeoffice}
+                            onUpdateAllocation={onUpdateAllocation}
+                            onCreateAllocation={onCreateAllocation}
+                            onDeleteAllocation={onDeleteAllocation}
+                        />
+                    ))}
 
-                {rows.map(row => (
-                    <EmployeeGroup
-                        key={row.employee.id}
-                        row={row}
-                        projects={projects}
-                        allClients={allClients}
-                        absences={absences}
-                        weekStart={weekStart}
-                        onToggleHomeoffice={onToggleHomeoffice}
-                        onUpdateAllocation={onUpdateAllocation}
-                        onCreateAllocation={onCreateAllocation}
-                        onDeleteAllocation={onDeleteAllocation}
-                    />
-                ))}
-
-                {/* ── Gesamt-Fußzeile ── */}
-                <div className="flex items-center gap-3 px-4 h-11 sticky bottom-0 z-10 bg-text-primary text-surface font-bold">
-                    <span className={COL.bubble} />
-                    <span className="flex-1 min-w-[140px] text-right text-[10px] uppercase tracking-[0.2em] font-black opacity-80">
-                        Gesamt {globalTotal > 0 ? `· ${globalTotal}h` : ''}
-                    </span>
-                    <span className={`${COL.status}`} />
-                    <span className="flex items-center gap-1 shrink-0">
-                        {globalTotals.map((v, i) => {
-                            const over = v > globalCaps[i];
-                            return (
-                                <span key={i} className={`${COL.day} text-center text-[12px] tabular-nums`} title={over ? `Über Team-Soll (${globalCaps[i]}h)` : undefined}>
-                                    {v > 0 ? <span className={over ? 'text-danger font-black' : ''}>{v}</span> : <span className="opacity-30">—</span>}
-                                </span>
-                            );
-                        })}
-                    </span>
-                    <span className={`${COL.sum} text-center text-[12px] tabular-nums font-black`} title={(globalAnyOver || globalTotal > globalWeekCap) ? `Über Team-Soll (${globalWeekCap}h)` : undefined}>
-                        {globalTotal > 0 ? <span className={(globalAnyOver || globalTotal > globalWeekCap) ? 'text-danger' : ''}>{globalTotal}</span> : <span className="opacity-30">—</span>}
-                    </span>
-                    <span className={COL.delete} />
+                    {/* ── Gesamt-Fußzeile ── */}
+                    <div className="flex items-center gap-3 px-6 h-11 sticky bottom-4 z-10 bg-text-primary text-surface font-bold rounded-2xl shadow-lg">
+                        <span className={COL.bubble} />
+                        <span className="flex-1 min-w-[140px] text-right text-[10px] uppercase tracking-[0.2em] font-black opacity-80">
+                            Gesamt {globalTotal > 0 ? `· ${globalTotal}h` : ''}
+                        </span>
+                        <span className={`${COL.status}`} />
+                        <span className="flex items-center gap-1 shrink-0">
+                            {globalTotals.map((v, i) => {
+                                const over = v > globalCaps[i];
+                                return (
+                                    <span key={i} className={`${COL.day} text-center text-[12px] tabular-nums`} title={over ? `Über Team-Soll (${globalCaps[i]}h)` : undefined}>
+                                        {v > 0 ? <span className={over ? 'text-danger font-black' : ''}>{v}</span> : <span className="opacity-30">—</span>}
+                                    </span>
+                                );
+                            })}
+                        </span>
+                        <span className={`${COL.sum} text-center text-[12px] tabular-nums font-black`} title={(globalAnyOver || globalTotal > globalWeekCap) ? `Über Team-Soll (${globalWeekCap}h)` : undefined}>
+                            {globalTotal > 0 ? <span className={(globalAnyOver || globalTotal > globalWeekCap) ? 'text-danger' : ''}>{globalTotal}</span> : <span className="opacity-30">—</span>}
+                        </span>
+                        <span className={COL.delete} />
+                    </div>
                 </div>
             </div>
         </div>

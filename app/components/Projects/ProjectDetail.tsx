@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useRef, useMemo } from 'react';
-import { ArrowLeft, Trash2, Settings, FileText, Upload, Eye, X, Star, Layout, Clock, Copy, Plus, Calculator, Edit3, CheckSquare, Folder, BarChart3, ExternalLink, ListChecks, Receipt, ChevronDown, Check } from 'lucide-react';
+import { ArrowLeft, Trash2, Settings, FileText, Upload, Eye, X, Star, Layout, Clock, Copy, Plus, Calculator, Edit3, CheckSquare, Folder, BarChart3, ExternalLink, ListChecks, Receipt, ChevronDown, Check, FileSignature, Ban } from 'lucide-react';
 import ViewSwitcher from '../UI/ViewSwitcher';
 import { Project, Employee, Todo, ProjectLog, AgencySettings, OrganizationTemplate, ProjectLink } from '../../types';
 import { getStatusStyle, getStatusDot, getDeadlineColorClass, STATUS_OPTIONS } from '../../utils';
@@ -33,7 +33,7 @@ interface ProjectDetailProps {
     project: Project;
     employees: Employee[];
     onClose: () => void;
-    onUpdateProject: (id: string, updates: Partial<Project>) => Promise<void>;
+    onUpdateProject: (id: string, updates: Partial<Project>) => Promise<void | boolean>;
     onDeleteProject: () => void;
     currentEmployee?: Employee;
     /** Kontextsensitiver Zurück-Button-Text (z.B. "Zurück zum Dashboard"). */
@@ -99,6 +99,8 @@ export default function ProjectDetail({ project, employees, onClose, onUpdatePro
     const [showActionsMenu, setShowActionsMenu] = useState(false);
     const actionsMenuRef = useRef<HTMLDivElement>(null);
     const [showDuplicateModal, setShowDuplicateModal] = useState(false);
+    const [isCommissionDropdownOpen, setIsCommissionDropdownOpen] = useState(false);
+    const commissionDropdownRef = useRef<HTMLDivElement>(null);
 
     // Sync Tab with URL
     useEffect(() => {
@@ -131,6 +133,9 @@ export default function ProjectDetail({ project, employees, onClose, onUpdatePro
             if (actionsMenuRef.current && !actionsMenuRef.current.contains(event.target as Node)) {
                 setShowActionsMenu(false);
             }
+            if (commissionDropdownRef.current && !commissionDropdownRef.current.contains(event.target as Node)) {
+                setIsCommissionDropdownOpen(false);
+            }
         };
         document.addEventListener('mousedown', handleClickOutside);
         return () => document.removeEventListener('mousedown', handleClickOutside);
@@ -140,6 +145,20 @@ export default function ProjectDetail({ project, employees, onClose, onUpdatePro
         await onUpdateProject(project.id, { status: newStatus });
         setIsStatusDropdownOpen(false);
         toast.success(`Status → ${newStatus}`);
+    };
+
+    // Beauftragung — Rechtsgrund der späteren Rechnung. Bewusst ein eigener,
+    // protokollierter Schritt (wer/wann), nicht Teil des Projekt-Status.
+    const handleCommissionUpdate = async (commissioned: boolean) => {
+        setIsCommissionDropdownOpen(false);
+        if (!!project.is_commissioned === commissioned) return;
+        const ok = await onUpdateProject(project.id, {
+            is_commissioned: commissioned,
+            commissioned_at: commissioned ? new Date().toISOString() : null,
+            commissioned_by: commissioned ? (currentEmployee?.id ?? null) : null,
+        });
+        if (ok === false) return; // Fehler-Toast kommt vom Aufrufer
+        toast.success(commissioned ? 'Projekt ist beauftragt.' : 'Projekt auf „nicht beauftragt" gesetzt.');
     };
 
     const isFavorite = currentEmployee?.dashboard_config?.favoriteProjectIds?.includes(project.id);
@@ -710,6 +729,54 @@ id, project_id, employee_id, position_id, agency_position_id, date, hours, descr
                             </div>
                         )}
                     </div>
+
+                    {/* Beauftragungs-Status (clickable) — Rechtsgrund für Rechnungen */}
+                    {(() => {
+                        const commissioned = !!project.is_commissioned;
+                        const OPTIONS = [
+                            { value: true, label: 'Beauftragt', hint: 'Auftrag liegt vor — Rechnung möglich' },
+                            { value: false, label: 'Nicht beauftragt', hint: 'Ohne Auftrag keine Rechnung' },
+                        ];
+                        return (
+                            <div className="relative" ref={commissionDropdownRef}>
+                                <button
+                                    onClick={() => setIsCommissionDropdownOpen(!isCommissionDropdownOpen)}
+                                    title={commissioned
+                                        ? 'Auftrag liegt vor — für dieses Projekt dürfen Rechnungen erstellt werden.'
+                                        : 'Noch kein Auftrag — Rechnungen sind gesperrt.'}
+                                    className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full text-[12px] font-bold border transition-all duration-150 hover:brightness-95 ${
+                                        commissioned
+                                            ? 'bg-success-subtle text-success-text border-success-border'
+                                            : 'bg-warning-subtle text-warning-text border-warning-border'
+                                    }`}
+                                >
+                                    {commissioned ? <FileSignature size={12} /> : <Ban size={12} />}
+                                    {commissioned ? 'Beauftragt' : 'Nicht beauftragt'}
+                                    <ChevronDown size={12} className="ml-0.5 opacity-70" />
+                                </button>
+                                {isCommissionDropdownOpen && (
+                                    <div className="absolute top-full left-0 mt-1.5 w-64 bg-surface rounded-xl shadow-lg border border-border-subtle py-1.5 z-50 animate-in fade-in slide-in-from-top-1 duration-150">
+                                        {OPTIONS.map(opt => (
+                                            <button
+                                                key={String(opt.value)}
+                                                onClick={() => handleCommissionUpdate(opt.value)}
+                                                className={`w-full text-left px-3 py-2 hover:bg-hover flex items-start gap-2.5 transition-colors ${commissioned === opt.value ? 'font-semibold text-text-primary' : 'text-text-secondary'}`}
+                                            >
+                                                <span className={`w-2 h-2 rounded-full shrink-0 mt-1.5 ${opt.value ? 'bg-success' : 'bg-warning'}`} />
+                                                <span className="min-w-0 flex-1">
+                                                    <span className="block text-[13px] leading-tight">{opt.label}</span>
+                                                    <span className="block text-[11px] text-text-muted mt-0.5">{opt.hint}</span>
+                                                </span>
+                                                {commissioned === opt.value && (
+                                                    <Check size={13} className="text-accent shrink-0 mt-1" />
+                                                )}
+                                            </button>
+                                        ))}
+                                    </div>
+                                )}
+                            </div>
+                        );
+                    })()}
 
                     {/* PM badge */}
                     <div className="flex items-center gap-1.5 px-2.5 py-1.5 bg-subtle border border-default rounded-full">

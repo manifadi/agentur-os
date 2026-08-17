@@ -28,11 +28,11 @@ export default function UebersichtPage() {
     const searchParams = useSearchParams();
     const router = useRouter();
 
-    const [selectedClient, setSelectedClient] = useState<Client | null>(null);
-
     // Filter persistent (localStorage) — bleiben beim Öffnen/Zurück eines Projekts erhalten
+    const [searchQuery, setSearchQuery] = useLocalStorage<string>('uebersicht:search', '');
+    const [selectedClientIds, setSelectedClientIds] = useLocalStorage<string[]>('uebersicht:clients', []);
     const [activeStatus, setActiveStatus] = useLocalStorage<string[]>('uebersicht:status', []);
-    const [activePmId, setActivePmId] = useLocalStorage<string | null>('uebersicht:pm', null);
+    const [selectedPmIds, setSelectedPmIds] = useLocalStorage<string[]>('uebersicht:pms', []);
     const [sortOrder, setSortOrder] = useLocalStorage<'deadline_asc' | 'deadline_desc' | 'created_desc' | 'title_asc'>('uebersicht:sort', 'created_desc');
 
     // -- Nur "Meine Projekte": PM, Member, eigene Aufgaben oder Allokationen --
@@ -199,16 +199,18 @@ export default function UebersichtPage() {
                     clients={clients}
                     employees={employees}
                     stats={stats}
-                    selectedClient={selectedClient}
                     onSelectProject={handleSelectProject}
-                    onSelectClient={setSelectedClient}
                     onOpenCreateModal={() => setCreateProjectOpen(true)}
                     todaysHours={todaysHours}
                     onAddTime={() => setTimeModalOpen(true)}
+                    searchQuery={searchQuery}
+                    setSearchQuery={setSearchQuery}
+                    selectedClientIds={selectedClientIds}
+                    setSelectedClientIds={setSelectedClientIds}
                     activeStatus={activeStatus}
                     setActiveStatus={setActiveStatus}
-                    activePmId={activePmId}
-                    setActivePmId={setActivePmId}
+                    selectedPmIds={selectedPmIds}
+                    setSelectedPmIds={setSelectedPmIds}
                     sortOrder={sortOrder}
                     setSortOrder={setSortOrder}
                 />

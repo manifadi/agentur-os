@@ -187,13 +187,16 @@ export default function ClientAppShell({ children }: { children: React.ReactNode
     }, []);
 
     const fetchProjects = useCallback(async (organizationId: string) => {
-        const { data } = await supabase.from('projects').select(`
+        // projects hat zwei FKs auf employees (project_manager_id + commissioned_by).
+        // Ohne expliziten FK-Hint ist der Embed mehrdeutig und PostgREST bricht ab.
+        const { data, error } = await supabase.from('projects').select(`
             *,
-            employees ( id, name, initials, email, phone, avatar_url ),
+            employees:project_manager_id ( id, name, initials, email, phone, avatar_url ),
             clients ( * ),
             todos ( * ),
             positions:project_positions ( * )
         `).eq('organization_id', organizationId).order('created_at', { ascending: false });
+        if (error) console.error('fetchProjects failed:', error.message);
         if (data) {
             const withStats = data.map((proj: any) => {
                 const totalTodos = proj.todos ? proj.todos.length : 0;

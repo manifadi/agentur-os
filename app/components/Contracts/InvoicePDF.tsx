@@ -188,6 +188,16 @@ export default function InvoicePDF({ project, invoice, agency, client, signer }:
     const introR = fillPlaceholders(invoice.intro_text || '', project.invoice_contact || null, client);
     const outroR = fillPlaceholders(invoice.outro_text || '', project.invoice_contact || null, client);
 
+    // § 11 UStG verlangt Steuersatz UND Steuerbetrag. Der Satz wird aus den
+    // tatsächlich gespeicherten Beträgen abgeleitet, damit Label und Zahl nie
+    // auseinanderlaufen; Fallback ist der in den Einstellungen gepflegte Satz.
+    const netAmount = invoice.total_net || 0;
+    const taxAmount = invoice.total_tax || 0;
+    const derivedRate = netAmount > 0 ? (taxAmount / netAmount) * 100 : (agency?.default_tax_rate ?? 20);
+    const taxRateLabel = Number.isFinite(derivedRate)
+        ? String(Math.round(derivedRate * 100) / 100).replace('.', ',')
+        : String(agency?.default_tax_rate ?? 20);
+
     const renderItems = () => {
         if (invoice.billing_type === 'full') {
             return (
@@ -252,6 +262,8 @@ export default function InvoicePDF({ project, invoice, agency, client, signer }:
                         {(client?.full_name || client?.name) ? <Text style={{ fontSize: 9, marginTop: 4 }}>{client?.full_name || client?.name}</Text> : null}
                         {client?.address ? <Text style={{ fontSize: 9 }}>{client.address}</Text> : null}
                         {project.invoice_contact?.name ? <Text style={{ fontSize: 9 }}>{project.invoice_contact.name}</Text> : null}
+                        {/* UID des Empfängers — ab 10.000 € brutto Pflichtangabe (§ 11 Abs 1 Z 2 UStG). */}
+                        {client?.uid_number ? <Text style={{ fontSize: 9, marginTop: 2 }}>UID: {client.uid_number}</Text> : null}
                     </View>
 
                     <View style={styles.metaBlock}>
@@ -352,7 +364,7 @@ export default function InvoicePDF({ project, invoice, agency, client, signer }:
                         <Text style={styles.totalValue}>{fmt(invoice.total_net || 0)}</Text>
                     </View>
                     <View style={styles.totalRow}>
-                        <Text style={styles.totalLabel}>zzgl. 20% USt.</Text>
+                        <Text style={styles.totalLabel}>zzgl. {taxRateLabel}% USt.</Text>
                         <Text style={styles.totalValue}>{fmt(invoice.total_tax || 0)}</Text>
                     </View>
                     <View style={[styles.totalRow, { borderTopWidth: 1, borderTopColor: '#000', marginTop: 4, paddingTop: 4 }]}>
