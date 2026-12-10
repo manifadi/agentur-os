@@ -1,5 +1,6 @@
 'use client';
 
+import { useTranslation } from 'react-i18next';
 import React, { useEffect, useRef, useState } from 'react';
 import Link from 'next/link';
 import { Grid3x3 } from 'lucide-react';
@@ -24,6 +25,7 @@ interface Props {
 // Klick auf ein Item → navigiert + schließt Popover.
 // Klick außerhalb / Esc → schließt.
 export default function MoreAppsButton({ hidden, isSidebarExpanded }: Props) {
+    const { t } = useTranslation();
     const [open, setOpen] = useState(false);
     const ref = useRef<HTMLDivElement>(null);
 
@@ -48,7 +50,7 @@ export default function MoreAppsButton({ hidden, isSidebarExpanded }: Props) {
             <button
                 onClick={() => setOpen(o => !o)}
                 className="w-full relative group flex items-center"
-                title="Weitere Bereiche"
+                title={t('nav.moreAreas')}
             >
                 <div
                     className={`flex items-center rounded-xl transition-all duration-200 w-full ${isSidebarExpanded ? 'gap-3 px-2.5 h-[34px]' : 'justify-center h-[34px]'}`}
@@ -77,7 +79,7 @@ export default function MoreAppsButton({ hidden, isSidebarExpanded }: Props) {
                     {isSidebarExpanded && (
                         <>
                             <span className="text-[13px] whitespace-nowrap overflow-hidden flex-1 text-left">
-                                Weitere
+                                {t('nav.more')}
                             </span>
                             <span
                                 className="text-[10px] font-bold px-1.5 py-0.5 rounded-md"
@@ -96,7 +98,7 @@ export default function MoreAppsButton({ hidden, isSidebarExpanded }: Props) {
                             className="text-[10px] font-bold py-1.5 px-2.5 rounded-lg whitespace-nowrap shadow-xl border border-white/10"
                             style={{ background: 'var(--ink-surface)', color: 'var(--ink-text)' }}
                         >
-                            Weitere ({hidden.length})
+                            {t('nav.more')} ({hidden.length})
                         </div>
                     </div>
                 )}
@@ -117,7 +119,7 @@ export default function MoreAppsButton({ hidden, isSidebarExpanded }: Props) {
                 >
                     <div className="px-2 py-1.5">
                         <span className="text-[10px] font-bold uppercase tracking-widest" style={{ color: 'var(--text-muted)' }}>
-                            Weitere Bereiche
+                            {t('nav.moreAreas')}
                         </span>
                     </div>
                     <div className="grid grid-cols-2 gap-1">

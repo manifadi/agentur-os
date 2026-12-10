@@ -1,5 +1,6 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { Project, AgencySettings, OrganizationTemplate, ClientContact, ProjectInvoice, ProjectPosition, Employee } from '../../types';
+import { billedNet, billedPercent, openNet, totalNet } from '../../utils/projectFinance';
 import { supabase } from '../../supabaseClient';
 import { fillPlaceholders, buildGreeting, applyGreeting, PLACEHOLDER_HINT } from '../../utils/placeholders';
 import { FileText, Eye, X, Plus, User, History, Download, Trash2, AlertCircle, Receipt, Edit3, Lock, Send, RotateCcw, ShieldCheck } from 'lucide-react';
@@ -153,50 +154,31 @@ export default function ProjectInvoiceTab({ project, agencySettings, templates, 
         if (data) setContacts(data);
     };
 
-    const getAlreadyBilledPercentage = (positionId: string) => {
-        return invoices.reduce((acc, inv) => {
-            if (inv.billing_type === 'full') return acc + 100;
-            if (inv.billing_type === 'fraction') return acc + ((inv.billing_fraction || 0) * 100);
-            if (inv.billing_type === 'positions') {
-                const item = inv.billed_data.items?.find(i => i.position_id === positionId);
-                return acc + (item?.percentage || 0);
-            }
-            return acc;
-        }, 0);
-    };
+    // Beim Bearbeiten eines Entwurfs darf er sich nicht selbst als abgerechnet zählen.
+    const getAlreadyBilledPercentage = (positionId: string) =>
+        billedPercent(positionId, invoices.filter(i => i.id !== editingInvoiceId));
+
+    const allPositions = project.sections?.flatMap(s => s.positions || []) || project.positions || [];
+    const otherInvoices = invoices.filter(i => i.id !== editingInvoiceId);
 
     const calculateProjectStats = () => {
-        const allPositions = project.sections?.flatMap(s => s.positions || []) || project.positions || [];
-        const totalNet = allPositions.reduce((sum, p) => sum + (p.unit_price * p.quantity), 0);
-        const billedNet = allPositions.reduce((sum, p) => {
-            const alreadyBilled = getAlreadyBilledPercentage(p.id);
-            return sum + (p.unit_price * p.quantity * (alreadyBilled / 100));
-        }, 0);
-        const remainingNet = Math.max(0, totalNet - billedNet);
+        const total = totalNet(allPositions);
+        const billed = billedNet(otherInvoices);
+        const remaining = openNet(allPositions, otherInvoices);
         return {
-            totalNet, totalGross: totalNet * (1 + taxRate),
-            billedNet, billedGross: billedNet * (1 + taxRate),
-            remainingNet, remainingGross: remainingNet * (1 + taxRate)
+            totalNet: total, totalGross: total * (1 + taxRate),
+            billedNet: billed, billedGross: billed * (1 + taxRate),
+            remainingNet: remaining, remainingGross: remaining * (1 + taxRate)
         };
     };
 
     const calculateTotals = () => {
+        const remaining = openNet(allPositions, otherInvoices);
         let net = 0;
-        const allPositions = project.sections?.flatMap(s => s.positions || []) || project.positions || [];
         if (billingType === 'full') {
-            net = allPositions.reduce((sum, p) => {
-                const alreadyBilled = getAlreadyBilledPercentage(p.id);
-                const remainingPercent = Math.max(0, 100 - alreadyBilled);
-                return sum + (p.unit_price * p.quantity * (remainingPercent / 100));
-            }, 0);
+            net = remaining;
         } else if (billingType === 'fraction') {
-            const fraction = customPercentage ? (parseFloat(customPercentage) / 100) : billingFraction;
-            net = allPositions.reduce((sum, p) => {
-                const alreadyBilled = getAlreadyBilledPercentage(p.id);
-                const remainingPercent = Math.max(0, 100 - alreadyBilled);
-                const toBillPercent = remainingPercent * fraction;
-                return sum + (p.unit_price * p.quantity * (toBillPercent / 100));
-            }, 0);
+            net = remaining * (customPercentage ? (parseFloat(customPercentage) / 100) : billingFraction);
         } else if (billingType === 'positions') {
             net = selectedPositions.reduce((sum, sp) => {
                 const pos = allPositions.find(p => p.id === sp.position_id);
@@ -218,6 +200,10 @@ export default function ProjectInvoiceTab({ project, agencySettings, templates, 
             return;
         }
         const totals = calculateTotals();
+        // Einzelpositionen rechnen mit Prozenten. Nach einer gekürzten Kalkulation kann das mehr ergeben, als offen ist.
+        if (billingType === 'positions' && totals.net > openNet(allPositions, otherInvoices) + 0.01) {
+            toast.warning('Diese Rechnung ist höher als der offene Betrag des Projekts.');
+        }
         const fraction = customPercentage ? (parseFloat(customPercentage) / 100) : billingFraction;
         const invoiceData: any = {
             project_id: project.id,
@@ -227,7 +213,6 @@ export default function ProjectInvoiceTab({ project, agencySettings, templates, 
             billing_fraction: billingType === 'fraction' ? fraction : undefined,
             billed_data: {
                 items: billingType === 'positions' ? selectedPositions.map(sp => {
-                    const allPositions = project.sections?.flatMap(s => s.positions || []) || project.positions || [];
                     const pos = allPositions.find(p => p.id === sp.position_id);
                     return { ...sp, amount: pos ? (pos.unit_price * pos.quantity * (sp.percentage / 100)) : 0 };
                 }) : undefined,

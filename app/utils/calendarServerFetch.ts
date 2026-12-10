@@ -1,3 +1,4 @@
+import { viennaToIso } from './calendar';
 import { SupabaseClient } from '@supabase/supabase-js';
 import { encrypt, safeDecrypt } from './crypto';
 import { parseICalText } from './icalParser';
@@ -112,8 +113,8 @@ async function fetchGoogle(admin: SupabaseClient, cal: any, from: Date, to: Date
         .filter((ev: any) => ev.visibility !== 'private' && ev.visibility !== 'confidential')
         .map((ev: any) => {
             const allDay = !!ev.start?.date;
-            const start = allDay ? ev.start.date + 'T00:00:00' : ev.start?.dateTime;
-            const end = allDay ? (ev.end?.date || ev.start?.date) + 'T23:59:59' : ev.end?.dateTime;
+            const start = allDay ? ev.start.date + 'T00:00:00Z' : ev.start?.dateTime;
+            const end = allDay ? (ev.end?.date || ev.start?.date) + 'T00:00:00Z' : ev.end?.dateTime;
             return {
                 id: `ext-${cal.id}-${ev.id}`,
                 uid: ev.id,
@@ -194,8 +195,8 @@ async function fetchMicrosoft(admin: SupabaseClient, cal: any, from: Date, to: D
             uid: ev.id,
             externalCalendarId: cal.id,
             title: ev.subject || '(Kein Titel)',
-            start_at: new Date(ev.start.dateTime + (ev.start.timeZone === 'UTC' ? 'Z' : '')).toISOString(),
-            end_at: new Date(ev.end.dateTime + (ev.end.timeZone === 'UTC' ? 'Z' : '')).toISOString(),
+            start_at: ev.isAllDay ? `${ev.start.dateTime.slice(0, 10)}T00:00:00.000Z` : ev.start.timeZone === 'UTC' ? new Date(`${ev.start.dateTime.slice(0, 19)}Z`).toISOString() : viennaToIso(ev.start.dateTime),
+            end_at: ev.isAllDay ? `${ev.end.dateTime.slice(0, 10)}T00:00:00.000Z` : ev.end.timeZone === 'UTC' ? new Date(`${ev.end.dateTime.slice(0, 19)}Z`).toISOString() : viennaToIso(ev.end.dateTime),
             all_day: ev.isAllDay,
             color: cal?.color || '#0078D4',
             calendarName: cal?.name || 'Outlook',

@@ -150,10 +150,8 @@ export default function TodoList({ todos, employees, onAdd, onToggle, onUpdate, 
     };
 
     return (
-        <div className="bg-surface rounded-2xl p-4 md:p-6 shadow-sm border border-default flex-1 flex flex-col min-h-[300px]">
-            <h2 className="text-xs font-bold uppercase tracking-wider text-text-muted mb-4 flex items-center gap-1.5">
-                <CheckCircle2 size={14} /> Aufgaben
-            </h2>
+        <div className="card p-7">
+            <h2 className="ds-title mb-4">Aufgaben</h2>
             <div className="overflow-y-auto pr-2 px-2 py-1 space-y-3 flex-1 custom-scrollbar">
                 <DndContext
                     sensors={sensors}
@@ -195,7 +193,7 @@ export default function TodoList({ todos, employees, onAdd, onToggle, onUpdate, 
                                             {employees.map(e => <option key={e.id} value={e.id}>{e.name}</option>)}
                                         </select>
                                         <div className="flex gap-1">
-                                            <button onClick={() => handleSaveEdit(todo.id)} className="p-1 text-green-500 hover:bg-green-500/10 rounded-xl"><Check size={16} /></button>
+                                            <button onClick={() => handleSaveEdit(todo.id)} className="p-1 text-success-text hover:bg-success-subtle rounded-xl"><Check size={16} /></button>
                                             <button onClick={() => setEditingId(null)} className="p-1 text-text-muted hover:bg-hover rounded-xl"><X size={16} /></button>
                                         </div>
                                     </div>

@@ -1,5 +1,6 @@
 import React, { useMemo, useState } from 'react';
-import { X, CheckCircle2, RotateCcw, Layout, Search, Building2, FolderOpen, Check } from 'lucide-react';
+import { useTranslation } from 'react-i18next';
+import { X, RotateCcw, Layout, Search, Building2, FolderOpen, Check } from 'lucide-react';
 import { Todo, Project } from '../../types';
 
 interface TaskHistoryModalProps {
@@ -20,6 +21,7 @@ interface GroupedData {
 }
 
 export default function TaskHistoryModal({ projects, personalTodos, onClose, onToggle, onTaskClick }: TaskHistoryModalProps) {
+    const { t: tr } = useTranslation();
     const [searchQuery, setSearchQuery] = useState('');
 
     const groupedTasks = useMemo(() => {
@@ -29,7 +31,7 @@ export default function TaskHistoryModal({ projects, personalTodos, onClose, onT
 
         // Process project tasks
         projects.forEach(proj => {
-            const customerName = proj.clients?.name || 'Unbekannter Kunde';
+            const customerName = proj.clients?.name || '–';
             const projectName = proj.title;
             const jobNumber = proj.job_number;
 
@@ -82,11 +84,7 @@ export default function TaskHistoryModal({ projects, personalTodos, onClose, onT
                 <div className="p-6 border-b border-default bg-subtle/50">
                     <div className="flex items-center justify-between mb-6">
                         <div>
-                            <h2 className="text-xl font-bold text-text-primary flex items-center gap-2">
-                                <CheckCircle2 size={24} className="text-green-500" />
-                                Aufgaben Historie
-                            </h2>
-                            <p className="text-sm text-text-muted mt-1">Strukturierte Übersicht aller erledigten Aufgaben</p>
+                            <h2 className="ds-title">{tr('tasks.history')} <span className="ml-1 font-normal text-text-muted">{totalCount}</span></h2>
                         </div>
                         <button
                             onClick={onClose}
@@ -101,7 +99,7 @@ export default function TaskHistoryModal({ projects, personalTodos, onClose, onT
                         <Search size={18} className="absolute left-4 top-1/2 -translate-y-1/2 text-text-placeholder" />
                         <input
                             type="text"
-                            placeholder="Historie durchsuchen (Aufgabe, Projekt oder Kunde)..."
+                            placeholder={tr('tasks.search')} aria-label={tr('tasks.search')}
                             className="w-full bg-surface border border-default rounded-2xl pl-11 pr-4 py-3 text-sm focus:ring-2 focus:ring-accent focus:border-transparent transition-all shadow-sm font-medium"
                             value={searchQuery}
                             onChange={(e) => setSearchQuery(e.target.value)}
@@ -114,7 +112,7 @@ export default function TaskHistoryModal({ projects, personalTodos, onClose, onT
                     {totalCount === 0 ? (
                         <div className="py-24 text-center text-text-placeholder">
                             <Search size={48} className="mx-auto mb-4 opacity-10" />
-                            <p className="text-sm font-medium">Keine passenden Aufgaben in der Historie gefunden.</p>
+                            <p className="text-sm font-medium">{tr('tasks.noHistory')}</p>
                         </div>
                     ) : (
                         <>
@@ -125,9 +123,9 @@ export default function TaskHistoryModal({ projects, personalTodos, onClose, onT
                                         <div className="p-1.5 bg-hover rounded-lg text-text-muted">
                                             <Layout size={14} />
                                         </div>
-                                        <h3 className="text-xs font-bold text-text-placeholder uppercase tracking-widest">Persönliche Aufgaben</h3>
+                                        <h3 className="text-[13px] font-semibold text-text-primary">{tr('tasks.private')}</h3>
                                     </div>
-                                    <div className="bg-surface rounded-2xl border border-default divide-y divide-gray-50 overflow-hidden shadow-sm">
+                                    <div className="bg-surface rounded-2xl border border-default divide-y divide-[color:var(--border-subtle)] overflow-hidden shadow-sm">
                                         {groupedTasks.personal.map(todo => (
                                             <TaskRow key={todo.id} todo={todo} onToggle={onToggle} onTaskClick={onTaskClick} />
                                         ))}
@@ -142,20 +140,20 @@ export default function TaskHistoryModal({ projects, personalTodos, onClose, onT
                                         <div className="p-1.5 bg-accent-subtle text-accent rounded-lg">
                                             <Building2 size={14} />
                                         </div>
-                                        <h3 className="text-sm font-bold text-text-primary uppercase tracking-wider">{group.customerName}</h3>
+                                        <h3 className="text-[14px] font-semibold text-text-primary">{group.customerName}</h3>
                                     </div>
 
                                     <div className="space-y-6 pl-4 md:pl-8">
                                         {group.projects.map(project => (
                                             <div key={project.projectName} className="space-y-3">
-                                                <div className="flex items-center gap-2 text-[11px] font-bold text-text-placeholder uppercase tracking-wide">
+                                                <div className="flex items-center gap-2 text-[12px] text-text-muted">
                                                     <FolderOpen size={12} className="opacity-70" />
                                                     <span>{project.projectName}</span>
                                                     <span className="font-mono text-[9px] opacity-50 px-1.5 py-0.5 bg-subtle rounded border border-default">
                                                         {project.jobNumber}
                                                     </span>
                                                 </div>
-                                                <div className="bg-surface rounded-2xl border border-default divide-y divide-gray-50 overflow-hidden shadow-sm">
+                                                <div className="bg-surface rounded-2xl border border-default divide-y divide-[color:var(--border-subtle)] overflow-hidden shadow-sm">
                                                     {project.tasks.map(todo => (
                                                         <TaskRow key={todo.id} todo={todo} onToggle={onToggle} onTaskClick={onTaskClick} />
                                                     ))}
@@ -169,17 +167,13 @@ export default function TaskHistoryModal({ projects, personalTodos, onClose, onT
                     )}
                 </div>
 
-                {/* Status Bar */}
-                <div className="p-4 bg-subtle border-t border-default text-center flex justify-between px-8">
-                    <p className="text-[10px] text-text-placeholder font-medium">Anzeige: {totalCount} Einträge</p>
-                    <p className="text-[10px] text-text-placeholder font-medium italic">Tipp: Klicke auf "Reaktivieren", um Aufgaben zurückzuholen.</p>
-                </div>
             </div>
         </div>
     );
 }
 
 function TaskRow({ todo, onToggle, onTaskClick }: { todo: Todo, onToggle: (id: string, s: boolean) => Promise<void>, onTaskClick?: (t: Todo) => void }) {
+    const { t: tr, i18n } = useTranslation();
     return (
         <div
             className="group flex items-center gap-4 p-4 hover:bg-subtle transition-colors cursor-pointer"
@@ -190,9 +184,9 @@ function TaskRow({ todo, onToggle, onTaskClick }: { todo: Todo, onToggle: (id: s
                     e.stopPropagation();
                     onToggle(todo.id, true);
                 }}
-                className={`w-6 h-6 rounded-full border-2 transition-all duration-200 flex items-center justify-center shrink-0 bg-accent border-accent group/check`}
+                className={`w-6 h-6 rounded-full border-2 transition-all duration-200 flex items-center justify-center shrink-0 bg-text-primary border-text-primary group/check`}
             >
-                <Check size={12} className="text-white" />
+                <Check size={12} className="text-surface" />
             </button>
 
             <div className="flex-1 min-w-0">
@@ -201,13 +195,13 @@ function TaskRow({ todo, onToggle, onTaskClick }: { todo: Todo, onToggle: (id: s
                 </h3>
                 {todo.deadline && (
                     <span className="text-[10px] text-text-placeholder mt-1 block font-medium opacity-60">
-                        Fällig war am: {new Date(todo.deadline).toLocaleDateString('de-DE')}
+                        {new Date(todo.deadline).toLocaleDateString(i18n.language)}
                     </span>
                 )}
             </div>
 
             <div className="text-[10px] font-bold text-text-placeholder opacity-0 group-hover:opacity-100 transition-opacity flex items-center gap-1">
-                <RotateCcw size={10} /> Reaktivieren
+                <RotateCcw size={10} /> {tr('tasks.markOpen')}
             </div>
         </div>
     );

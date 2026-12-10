@@ -18,11 +18,13 @@ interface TimeEntryModalProps {
     onEntryCreated: () => void;
     /** Vorgeschlagene Stunden, z.B. aus dem Projekt-Timer. */
     prefillHours?: number;
+    /** Vorgeschlagene Beschreibung, z.B. der Titel eines Termins. */
+    prefillDescription?: string;
     /** Zusätzliche Aktion im Fuß, z.B. Timer verwerfen. */
     secondaryAction?: { label: string; onClick: () => void };
 }
 
-export default function TimeEntryModal({ isOpen, onClose, currentUser, projects, preselectedProject, onEntryCreated, entryToEdit, defaultDate, prefillHours, secondaryAction }: TimeEntryModalProps) {
+export default function TimeEntryModal({ isOpen, onClose, currentUser, projects, preselectedProject, onEntryCreated, entryToEdit, defaultDate, prefillHours, prefillDescription, secondaryAction }: TimeEntryModalProps) {
     const [projectId, setProjectId] = useState('');
     const [agencyPositionId, setAgencyPositionId] = useState<string | null>(null); // NEW: Agency Position ID
     const [agencyPositionTitle, setAgencyPositionTitle] = useState<string>(''); // For debug display
@@ -96,7 +98,7 @@ export default function TimeEntryModal({ isOpen, onClose, currentUser, projects,
     const resetForm = () => {
         setAgencyPositionId(null);
         setAgencyPositionTitle('');
-        setDescription('');
+        setDescription(prefillDescription ?? '');
         setHours(prefillHours ? String(prefillHours) : '');
         setDate(defaultDate ? isoLocal(defaultDate) : isoLocal(new Date()));
     };

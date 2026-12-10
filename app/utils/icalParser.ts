@@ -11,7 +11,7 @@ function parseICalDate(raw: string): Date {
         return new Date(y, mo, d, h, m, s);
     }
     const y = +clean.slice(0, 4), mo = +clean.slice(4, 6) - 1, d = +clean.slice(6, 8);
-    return new Date(y, mo, d);
+    return new Date(Date.UTC(y, mo, d)); // ganztägig: Tag ohne Zeitzone
 }
 
 function unfold(raw: string): string {

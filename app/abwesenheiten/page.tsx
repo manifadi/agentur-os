@@ -1,611 +1,253 @@
 'use client';
 
-import React, { useEffect, useMemo, useState } from 'react';
-import { isoLocal } from '../utils/date';
-import { findOwnEmployee } from '../utils/employee';
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import { useTranslation } from 'react-i18next';
+import { toast } from 'sonner';
+import { Plus, X } from 'lucide-react';
 import { useApp } from '../context/AppContext';
 import { supabase } from '../supabaseClient';
-import { toast } from 'sonner';
-import {
-    Absence, AbsenceRequest, VacationBalance, Employee,
-    ABSENCE_TYPE_LABEL, ABSENCE_TYPE_COLOR, AbsenceType, AbsenceStatus,
-} from '../types';
-import { usePageTitle } from '../hooks/usePageTitle';
-import ViewSwitcher from '../components/UI/ViewSwitcher';
-import PeriodNavigator from '../components/UI/PeriodNavigator';
 import AbsenceModal from '../components/Absences/AbsenceModal';
-import AbsenceIcon from '../components/Absences/AbsenceIcon';
+import MonthTimeline from '../components/Absences/MonthTimeline';
+import { ABSENCE_STYLE } from '../components/Absences/styles';
 import ConfirmModal from '../components/Modals/ConfirmModal';
-import {
-    Plane, Inbox, Users as UsersIcon, Plus, Check, X, Trash2, Sparkles,
-} from 'lucide-react';
-import {
-    absenceWorkingDays, absenceWorkingHours, scheduleOf, computeVacationBalance, formatAbsenceRange,
-} from '../utils/absences';
+import PeriodNavigator from '../components/UI/PeriodNavigator';
+import UserAvatar from '../components/UI/UserAvatar';
+import { usePageTitle } from '../hooks/usePageTitle';
+import { Absence, AbsenceRequest, AbsenceStatus, Employee } from '../types';
+import { absenceDaysInYear, absenceRangeLabel, absenceWorkingDays, computeVacationBalance } from '../utils/absences';
+import { isoLocal } from '../utils/date';
+import { findOwnEmployee } from '../utils/employee';
+import { fetchAll } from '../utils/fetchAll';
 
-type Tab = 'me' | 'team' | 'requests';
-type StatusFilter = 'all' | AbsenceStatus;
-
-// ── Zahlen-Formatierung (de, ohne überflüssige Nachkommastellen) ──
-const fmt = (n: number) => Number(n).toLocaleString('de-DE', { maximumFractionDigits: 1 });
-
-const STATUS_BADGE: Record<AbsenceStatus, { label: string; cls: string }> = {
-    approved:  { label: 'Genehmigt',  cls: 'badge badge-success' },
-    requested: { label: 'Angefragt',  cls: 'badge badge-warning' },
-    rejected:  { label: 'Abgelehnt',  cls: 'badge badge-danger' },
-    cancelled: { label: 'Storniert',  cls: 'badge badge-default' },
+const STATUS_PILL: Record<AbsenceStatus, string> = {
+    approved: 'bg-success-subtle text-success-text',
+    requested: 'bg-warning-subtle text-warning-text',
+    rejected: 'bg-danger-subtle text-danger-text',
+    cancelled: 'bg-hover text-text-muted',
 };
 
 export default function AbwesenheitenPage() {
-    usePageTitle('Abwesenheiten');
+    const { t, i18n } = useTranslation();
+    usePageTitle(t('absences.title'));
     const { session, employees, agencySettings } = useApp();
-    const currentUser = findOwnEmployee(employees, session);
+    const me = findOwnEmployee(employees, session);
+    const orgId = me?.organization_id;
+    const country: string = (agencySettings as any)?.country_code || 'DE';
+    const state: string | null = (agencySettings as any)?.federal_state || null;
+    const decides = !!me && (me.role === 'admin' || employees.some(e => e.manager_id === me.id));
 
-    const [tab, setTab] = useState<Tab>('me');
-    const [year, setYear] = useState<number>(new Date().getFullYear());
-    const [allAbsences, setAllAbsences] = useState<Absence[]>([]);
-    const [pending, setPending]         = useState<AbsenceRequest[]>([]);
-    const [loading, setLoading]         = useState(true);
-    const [showModal, setShowModal]     = useState(false);
-    const [confirmCancel, setConfirmCancel] = useState<Absence | null>(null);
+    const [month, setMonth] = useState(() => new Date(new Date().getFullYear(), new Date().getMonth(), 1));
+    const [absences, setAbsences] = useState<Absence[] | null>(null);
+    const [pending, setPending] = useState<AbsenceRequest[]>([]);
+    const [newFrom, setNewFrom] = useState<string | null>(null);   // Startdatum = Dialog offen
+    const [cancelling, setCancelling] = useState<Absence | null>(null);
+    const [deciding, setDeciding] = useState<string | null>(null);
 
-    const orgId        = currentUser?.organization_id;
-    const country      = (agencySettings as any)?.country_code || 'DE';
-    const fedState     = (agencySettings as any)?.federal_state || null;
-    const isAdmin      = currentUser?.role === 'admin';
+    const reload = useCallback(async () => {
+        if (!orgId) return;
+        try {
+            const [all, requests] = await Promise.all([
+                fetchAll<Absence>('absences', '*', 'organization_id', orgId),
+                decides ? supabase.rpc('get_pending_absence_requests') : { data: [], error: null },
+            ]);
+            if (requests.error) throw requests.error;
+            setAbsences(all);
+            setPending((requests.data ?? []) as AbsenceRequest[]);
+        } catch (e: any) {
+            console.error('[Abwesenheiten]', e.message);
+            toast.error(t('absences.loadError'), { id: 'absences' });
+        }
+    }, [orgId, decides, t]);
 
-    const directReports = useMemo(
-        () => employees.filter(e => e.manager_id === currentUser?.id),
-        [employees, currentUser?.id],
-    );
-    const canSeeRequests = isAdmin || directReports.length > 0;
-
-    // Schedule-Resolver (für Stunden pro Zeile)
-    const scheduleFor = (employeeId?: string): number[] => {
-        const emp = employees.find(e => e.id === employeeId);
-        return scheduleOf(emp || ({} as Employee));
-    };
-
-    // ── Fetch ─────────────────────────────────────────────────────
-    const reload = async () => {
-        if (!orgId || !currentUser?.id) return;
-        const [absRes, pendRes] = await Promise.all([
-            supabase.from('absences')
-                .select('*, employees(id, name, email, initials, avatar_url)')
-                .eq('organization_id', orgId)
-                .order('start_date', { ascending: false }),
-            canSeeRequests
-                ? supabase.rpc('get_pending_absence_requests')
-                : Promise.resolve({ data: [] } as any),
-        ]);
-        if (absRes.data)   setAllAbsences(absRes.data as Absence[]);
-        if (pendRes.data)  setPending(pendRes.data as AbsenceRequest[]);
-        setLoading(false);
-    };
-
-    useEffect(() => { reload(); }, [orgId, currentUser?.id]);
-
+    useEffect(() => { reload(); }, [reload]);
     useEffect(() => {
         if (!orgId) return;
         const ch = supabase.channel(`absences:${orgId}`)
-            .on('postgres_changes' as any, { event: '*', schema: 'public', table: 'absences', filter: `organization_id=eq.${orgId}` },
-                () => reload())
+            .on('postgres_changes' as any, { event: '*', schema: 'public', table: 'absences', filter: `organization_id=eq.${orgId}` }, reload)
             .subscribe();
         return () => { supabase.removeChannel(ch); };
-    }, [orgId]);
+    }, [orgId, reload]);
 
-    // ── Abgeleitete Listen ────────────────────────────────────────
-    const myAbsencesAll = useMemo(
-        () => allAbsences.filter(a => a.employee_id === currentUser?.id),
-        [allAbsences, currentUser?.id],
-    );
+    const mine = useMemo(() => (absences ?? []).filter(a => a.employee_id === me?.id), [absences, me?.id]);
 
-    const balance: VacationBalance | null = useMemo(
-        () => currentUser ? computeVacationBalance(currentUser, myAbsencesAll, year, country, fedState) : null,
-        [currentUser, myAbsencesAll, year, country, fedState],
-    );
+    if (!me) return <div className="page text-[13px] text-text-muted">{t('common.loading')}</div>;
 
-    const teamAbsences = useMemo(
-        () => allAbsences.filter(a => a.status === 'approved'),
-        [allAbsences],
-    );
-
-    // ── Actions ───────────────────────────────────────────────────
-    const handleCancel = async () => {
-        if (!confirmCancel) return;
-        const { error } = await supabase.rpc('cancel_absence', { p_absence_id: confirmCancel.id });
-        setConfirmCancel(null);
-        if (error) toast.error('Fehler: ' + error.message);
-        else toast.success('Abwesenheit storniert.');
+    const cancel = async () => {
+        const id = cancelling!.id;
+        setCancelling(null);
+        const { error } = await supabase.rpc('cancel_absence', { p_absence_id: id });
+        if (error) { toast.error(t('absences.cancelError')); return; }
+        toast.success(t('absences.cancelled'));
+        reload();
     };
 
-    const handleDecide = async (req: AbsenceRequest, decision: 'approved' | 'rejected') => {
-        const { error } = await supabase.rpc('decide_absence', {
-            p_absence_id: req.id, p_decision: decision, p_notes: null,
-        });
-        if (error) toast.error('Fehler: ' + error.message);
-        else toast.success(decision === 'approved' ? 'Bestätigt.' : 'Abgelehnt.');
+    const decide = async (r: AbsenceRequest, decision: 'approved' | 'rejected') => {
+        setDeciding(r.id);
+        const { error } = await supabase.rpc('decide_absence', { p_absence_id: r.id, p_decision: decision, p_notes: null });
+        setDeciding(null);
+        if (error) { toast.error(t('absences.decideError')); return; }
+        toast.success(t(decision === 'approved' ? 'absences.approvedToast' : 'absences.rejectedToast', { name: r.employee_name }));
+        reload();
     };
 
-    if (!currentUser) {
-        return <div className="p-8 text-sm text-text-muted">Lade…</div>;
-    }
-
-    const tabOptions: { value: Tab; label: string; icon: any }[] = [
-        { value: 'me',   label: 'Mein Bereich',  icon: Plane },
-        { value: 'team', label: 'Team-Übersicht', icon: UsersIcon },
-        ...(canSeeRequests
-            ? [{ value: 'requests' as Tab, label: `Anfragen${pending.length > 0 ? ` · ${pending.length}` : ''}`, icon: Inbox }]
-            : []),
-    ];
-
-    const thisYear = new Date().getFullYear();
+    const now = new Date();
+    const year = month.getFullYear();
+    const shift = (n: number) => setMonth(d => new Date(d.getFullYear(), d.getMonth() + n, 1));
 
     return (
-        <div className="flex flex-col h-full">
-            {/* Header */}
-            <header
-                className="px-8 py-5 flex justify-between items-center flex-wrap gap-4"
-                style={{ background: 'var(--bg-surface)', borderBottom: '1px solid var(--border-default)' }}
-            >
-                <div>
-                    <h1 className="text-xl font-bold leading-tight" style={{ color: 'var(--text-primary)' }}>
-                        Abwesenheiten
-                    </h1>
-                    <p className="text-[10px] font-bold uppercase tracking-widest mt-0.5" style={{ color: 'var(--text-muted)' }}>
-                        Urlaub · Krank · Zeitausgleich
-                    </p>
+        <div className="page">
+            <header className="page-head">
+                <div className="flex flex-wrap items-center gap-x-6 gap-y-3">
+                    <h1 className="ds-display">{t('absences.title')}</h1>
+                    <PeriodNavigator
+                        onPrev={() => shift(-1)} onNext={() => shift(1)}
+                        centerLabel={month.toLocaleDateString(i18n.language, { month: 'long', year: 'numeric' })}
+                        hoverLabel={t('absences.currentMonth')} centerMinWidth={130}
+                        onCenterClick={() => setMonth(new Date(now.getFullYear(), now.getMonth(), 1))}
+                        prevTitle={t('absences.prevMonth')} nextTitle={t('absences.nextMonth')}
+                    />
                 </div>
-                <div className="flex items-center gap-2 flex-wrap">
-                    {tab === 'me' && (
-                        <PeriodNavigator
-                            onPrev={() => setYear(y => y - 1)}
-                            onNext={() => setYear(y => y + 1)}
-                            centerLabel={String(year)}
-                            hoverLabel="Aktuelles Jahr"
-                            onCenterClick={() => setYear(thisYear)}
-                            centerMinWidth={96}
-                            centerTitle="Zum aktuellen Jahr"
-                        />
-                    )}
-                    <ViewSwitcher<Tab> options={tabOptions} value={tab} onChange={setTab} />
-                    <button onClick={() => setShowModal(true)}
-                        className="inline-flex items-center gap-2 px-4 py-2 rounded-xl text-[13px] font-semibold transition shadow-sm active:scale-[0.98]"
-                        style={{ background: 'var(--accent)', color: 'var(--accent-text)' }}>
-                        <Plus size={14} /> Eintragen
-                    </button>
-                </div>
+                <button onClick={() => setNewFrom(isoLocal(now))} className="btn-create"><Plus size={15} /> {t('absences.new')}</button>
             </header>
 
-            <main className="flex-1 overflow-y-auto p-8" style={{ background: 'var(--bg-app)' }}>
-                <div className="max-w-5xl mx-auto">
-                    {tab === 'me' && (
-                        <MyTab
-                            balance={balance}
-                            absences={myAbsencesAll}
-                            year={year}
-                            schedule={scheduleOf(currentUser)}
-                            country={country}
-                            state={fedState}
-                            onCancel={a => setConfirmCancel(a)}
-                            loading={loading}
-                        />
-                    )}
-                    {tab === 'team' && (
-                        <TeamTab absences={teamAbsences} scheduleFor={scheduleFor} country={country} state={fedState} loading={loading} />
-                    )}
-                    {tab === 'requests' && canSeeRequests && (
-                        <RequestsTab pending={pending} onDecide={handleDecide} loading={loading} />
-                    )}
-                </div>
-            </main>
-
-            {showModal && (
-                <AbsenceModal
-                    employeeId={currentUser.id}
-                    countryCode={country}
-                    federalState={fedState}
-                    onClose={() => setShowModal(false)}
-                    onSuccess={reload}
-                />
-            )}
-
-            {confirmCancel && (
-                <ConfirmModal
-                    isOpen={true}
-                    title="Abwesenheit stornieren?"
-                    message={`${ABSENCE_TYPE_LABEL[confirmCancel.type]} vom ${formatAbsenceRange(confirmCancel.start_date, confirmCancel.end_date, confirmCancel.half_day, confirmCancel.start_time, confirmCancel.end_time)} wird storniert.`}
-                    onConfirm={handleCancel}
-                    onCancel={() => setConfirmCancel(null)}
-                    type="danger"
-                    confirmText="Stornieren"
-                />
-            )}
-        </div>
-    );
-}
-
-// ─────────────────────────────────────────────────────────────
-// Tab: Mein Bereich
-// ─────────────────────────────────────────────────────────────
-function MyTab({ balance, absences, year, schedule, country, state, onCancel, loading }: {
-    balance: VacationBalance | null;
-    absences: Absence[];
-    year: number;
-    schedule: number[];
-    country: string;
-    state: string | null;
-    onCancel: (a: Absence) => void;
-    loading: boolean;
-}) {
-    const [typeFilter, setTypeFilter]     = useState<'all' | AbsenceType>('all');
-    const [statusFilter, setStatusFilter] = useState<StatusFilter>('all');
-
-    // Abwesenheiten des gewählten Jahres (Überschneidung mit dem Jahr)
-    const yearAbsences = useMemo(() => {
-        const yStart = `${year}-01-01`, yEnd = `${year}-12-31`;
-        return absences.filter(a => !(a.end_date < yStart || a.start_date > yEnd));
-    }, [absences, year]);
-
-    const counts = useMemo(() => ({
-        approved:  yearAbsences.filter(a => a.status === 'approved').length,
-        requested: yearAbsences.filter(a => a.status === 'requested').length,
-        rejected:  yearAbsences.filter(a => a.status === 'rejected').length,
-    }), [yearAbsences]);
-
-    const filtered = useMemo(() => yearAbsences.filter(a =>
-        (typeFilter === 'all' || a.type === typeFilter)
-        && (statusFilter === 'all' || a.status === statusFilter),
-    ), [yearAbsences, typeFilter, statusFilter]);
-
-    const todayIso = isoLocal(new Date());
-    const upcoming = filtered.filter(a => a.end_date >= todayIso && a.status !== 'cancelled');
-    const rest     = filtered.filter(a => !(a.end_date >= todayIso && a.status !== 'cancelled'));
-
-    if (loading) return <div className="text-sm text-text-muted italic py-8 text-center">Lade…</div>;
-
-    return (
-        <div className="space-y-6">
-            {balance && <BalanceHero balance={balance} />}
-
-            {/* Status-Zähler */}
-            <div className="grid grid-cols-3 gap-3">
-                <CountTile label="Genehmigt" value={counts.approved} tone="success" />
-                <CountTile label="Angefragt" value={counts.requested} tone="warning" />
-                <CountTile label="Abgelehnt" value={counts.rejected} tone="danger" />
-            </div>
-
-            {/* Filter */}
-            <div className="flex flex-wrap items-center justify-between gap-3">
-                <TypeChips value={typeFilter} onChange={setTypeFilter} absences={yearAbsences} />
-                <ViewSwitcher<StatusFilter>
-                    size="sm"
-                    options={[
-                        { value: 'all',       label: 'Alle' },
-                        { value: 'approved',  label: 'Genehmigt' },
-                        { value: 'requested', label: 'Angefragt' },
-                        { value: 'rejected',  label: 'Abgelehnt' },
-                        { value: 'cancelled', label: 'Storniert' },
-                    ]}
-                    value={statusFilter}
-                    onChange={setStatusFilter}
-                />
-            </div>
-
-            {/* Historie */}
-            <Section title="Anstehend" count={upcoming.length}>
-                {upcoming.length === 0
-                    ? <EmptyHint text="Keine anstehenden Abwesenheiten." />
-                    : upcoming.map(a => (
-                        <AbsenceRow key={a.id} absence={a} schedule={schedule} country={country} state={state}
-                                    onCancel={() => onCancel(a)} showCancel={a.status !== 'rejected'} />
-                    ))}
-            </Section>
-
-            {rest.length > 0 && (
-                <Section title="Verlauf" count={rest.length}>
-                    {rest.map(a => (
-                        <AbsenceRow key={a.id} absence={a} schedule={schedule} country={country} state={state} />
-                    ))}
-                </Section>
-            )}
-        </div>
-    );
-}
-
-// ── Balance-Hero ──────────────────────────────────────────────
-function BalanceHero({ balance }: { balance: VacationBalance }) {
-    const b = balance;
-    const usedPct = b.totalHours > 0 ? Math.min(100, (b.usedHours / b.totalHours) * 100) : 0;
-    const remainingPositive = b.remainingHours >= 0;
-
-    return (
-        <div className="card overflow-hidden">
-            <div className="p-6">
-                <div className="flex items-start justify-between gap-6 flex-wrap">
-                    {/* Resturlaub groß */}
-                    <div>
-                        <div className="ds-caption mb-1.5">Resturlaub {b.year}</div>
-                        <div className="flex items-baseline gap-2">
-                            <span className="text-5xl font-black tabular-nums leading-none"
-                                  style={{ color: remainingPositive ? 'var(--text-primary)' : 'var(--color-danger)' }}>
-                                {fmt(b.remainingDays)}
-                            </span>
-                            <span className="text-lg font-bold text-text-muted">Tage</span>
-                        </div>
-                        <div className="text-sm font-semibold text-text-secondary mt-1 tabular-nums">
-                            {fmt(b.remainingHours)} Stunden
-                        </div>
-                    </div>
-
-                    {/* Kontext-Hinweise */}
-                    <div className="flex flex-col items-end gap-1.5 text-right">
-                        <div className="text-[11px] text-text-muted">
-                            {fmt(b.weeks)} Wochen × {fmt(b.weeklyHours)} h/Woche
-                        </div>
-                        {b.seniorityApplied && (
-                            <span className="badge badge-accent inline-flex items-center gap-1"><Sparkles size={10} /> 6 Wochen (25 J.)</span>
-                        )}
-                        {b.proRated && (
-                            <span className="badge badge-default">aliquot (Eintrittsjahr)</span>
-                        )}
-                        {b.avgDayHours > 0 && (
-                            <div className="text-[10px] text-text-muted">1 Tag ≈ {fmt(b.avgDayHours)} h</div>
-                        )}
-                    </div>
-                </div>
-
-                {/* Fortschritt */}
-                <div className="mt-5">
-                    <div className="h-2.5 rounded-full overflow-hidden" style={{ background: 'var(--bg-subtle)' }}>
-                        <div className="h-full rounded-full transition-all" style={{ width: `${usedPct}%`, background: 'var(--accent)' }} />
-                    </div>
-                    <div className="flex justify-between mt-1.5 text-[11px] text-text-muted tabular-nums">
-                        <span>{fmt(b.usedDays)} Tage verbraucht</span>
-                        <span>{fmt(b.totalDays)} Tage verfügbar</span>
-                    </div>
-                </div>
-
-                {/* Detail-Kacheln */}
-                <div className="grid grid-cols-4 gap-3 mt-5">
-                    <StatTile label="Jahresanspruch" days={b.entitlementDays} hours={b.entitlementHours} />
-                    <StatTile label="Übertrag"       days={b.carryoverDays}   hours={b.carryoverHours} />
-                    <StatTile label="Verbraucht"     days={b.usedDays}        hours={b.usedHours} />
-                    <StatTile label="Verbleibend"    days={b.remainingDays}   hours={b.remainingHours} highlight />
-                </div>
-            </div>
-        </div>
-    );
-}
-
-function StatTile({ label, days, hours, highlight }: { label: string; days: number; hours: number; highlight?: boolean }) {
-    return (
-        <div className="p-3 rounded-xl" style={{ background: 'var(--bg-subtle)', border: '1px solid var(--border-default)' }}>
-            <div className="ds-caption mb-1">{label}</div>
-            <div className="text-xl font-bold tabular-nums" style={{ color: highlight ? 'var(--accent)' : 'var(--text-primary)' }}>
-                {fmt(days)} <span className="text-[11px] font-semibold text-text-muted">Tage</span>
-            </div>
-            <div className="text-[11px] text-text-muted tabular-nums">{fmt(hours)} h</div>
-        </div>
-    );
-}
-
-function CountTile({ label, value, tone }: { label: string; value: number; tone: 'success' | 'warning' | 'danger' }) {
-    const color = tone === 'success' ? 'var(--color-success)' : tone === 'warning' ? 'var(--color-warning)' : 'var(--color-danger)';
-    return (
-        <div className="flex items-center gap-3 p-3 rounded-xl" style={{ background: 'var(--bg-surface)', border: '1px solid var(--border-default)' }}>
-            <span className="w-2 h-2 rounded-full shrink-0" style={{ background: color }} />
-            <span className="text-2xl font-bold tabular-nums text-text-primary">{value}</span>
-            <span className="text-xs text-text-muted">{label}</span>
-        </div>
-    );
-}
-
-function TypeChips({ value, onChange, absences }: {
-    value: 'all' | AbsenceType;
-    onChange: (v: 'all' | AbsenceType) => void;
-    absences: Absence[];
-}) {
-    const presentTypes = useMemo(() => {
-        const set = new Set(absences.map(a => a.type));
-        return (Object.keys(ABSENCE_TYPE_LABEL) as AbsenceType[]).filter(t => set.has(t));
-    }, [absences]);
-
-    const chip = (active: boolean) => ({
-        background: active ? 'var(--accent)' : 'var(--bg-subtle)',
-        color: active ? 'var(--accent-text)' : 'var(--text-secondary)',
-        border: `1px solid ${active ? 'var(--accent)' : 'var(--border-default)'}`,
-    });
-
-    return (
-        <div className="flex flex-wrap gap-1.5">
-            <button onClick={() => onChange('all')}
-                className="px-3 py-1.5 rounded-lg text-[11px] font-bold transition" style={chip(value === 'all')}>
-                Alle
-            </button>
-            {presentTypes.map(t => (
-                <button key={t} onClick={() => onChange(t)}
-                    className="px-3 py-1.5 rounded-lg text-[11px] font-bold transition" style={chip(value === t)}>
-                    {ABSENCE_TYPE_LABEL[t]}
-                </button>
-            ))}
-        </div>
-    );
-}
-
-// ─────────────────────────────────────────────────────────────
-// Tab: Team-Übersicht
-// ─────────────────────────────────────────────────────────────
-function TeamTab({ absences, scheduleFor, country, state, loading }: {
-    absences: Absence[];
-    scheduleFor: (id?: string) => number[];
-    country: string;
-    state: string | null;
-    loading: boolean;
-}) {
-    const todayIso = isoLocal(new Date());
-    const todayAbsent = absences.filter(a => a.start_date <= todayIso && a.end_date >= todayIso);
-    const upcoming = absences.filter(a => a.start_date > todayIso).slice(0, 30);
-
-    if (loading) return <div className="text-sm text-text-muted italic py-8 text-center">Lade…</div>;
-
-    return (
-        <div className="space-y-6">
-            <Section title="Heute abwesend" count={todayAbsent.length}>
-                {todayAbsent.length === 0
-                    ? <EmptyHint text="Heute ist niemand abwesend." />
-                    : todayAbsent.map(a => <AbsenceRow key={a.id} absence={a} schedule={scheduleFor(a.employee_id)} country={country} state={state} showEmployee />)}
-            </Section>
-
-            <Section title="Anstehende Abwesenheiten" count={upcoming.length}>
-                {upcoming.length === 0
-                    ? <EmptyHint text="Keine geplanten Abwesenheiten." />
-                    : upcoming.map(a => <AbsenceRow key={a.id} absence={a} schedule={scheduleFor(a.employee_id)} country={country} state={state} showEmployee />)}
-            </Section>
-        </div>
-    );
-}
-
-// ─────────────────────────────────────────────────────────────
-// Tab: Anfragen an mich
-// ─────────────────────────────────────────────────────────────
-function RequestsTab({ pending, onDecide, loading }: {
-    pending: AbsenceRequest[];
-    onDecide: (req: AbsenceRequest, decision: 'approved' | 'rejected') => void;
-    loading: boolean;
-}) {
-    if (loading) return <div className="text-sm text-text-muted italic py-8 text-center">Lade…</div>;
-    if (pending.length === 0) {
-        return (
-            <div className="card text-center py-12">
-                <div className="empty-state-icon mx-auto"><Inbox size={20} /></div>
-                <h3 className="empty-state-title">Alles erledigt</h3>
-                <p className="empty-state-subtitle">Keine offenen Anfragen.</p>
-            </div>
-        );
-    }
-
-    return (
-        <div className="space-y-3">
-            {pending.map(req => {
-                const color = ABSENCE_TYPE_COLOR[req.type];
-                return (
-                    <div key={req.id} className="card">
-                        <div className="card-body">
-                            <div className="flex items-start justify-between gap-4 flex-wrap">
-                                <div className="flex items-start gap-3 min-w-0">
-                                    <div className="w-10 h-10 rounded-lg flex items-center justify-center shrink-0"
-                                         style={{ background: color.bg, color: color.fg, border: `1px solid ${color.border}` }}>
-                                        <AbsenceIcon type={req.type} size={16} />
-                                    </div>
-                                    <div className="min-w-0">
-                                        <div className="text-sm font-bold text-text-primary">{req.employee_name}</div>
-                                        <div className="text-[11px] text-text-muted">{req.employee_email}</div>
-                                        <div className="text-xs text-text-secondary mt-2">
-                                            <span className="font-semibold">{ABSENCE_TYPE_LABEL[req.type]}</span>
-                                            {' · '}
-                                            {formatAbsenceRange(req.start_date, req.end_date, req.half_day, req.start_time, req.end_time)}
-                                        </div>
-                                        {req.reason && (
-                                            <div className="text-xs text-text-muted mt-1 italic">„{req.reason}"</div>
-                                        )}
-                                        <div className="text-[10px] text-text-muted mt-2">
-                                            Angefragt: {new Date(req.requested_at).toLocaleString('de-DE')}
-                                        </div>
-                                    </div>
+            {pending.length > 0 && (
+                <section className="card p-7 mb-6">
+                    <h2 className="ds-title mb-2">{t('absences.toDecide', { count: pending.length })}</h2>
+                    {pending.map(r => {
+                        const e = employees.find(x => x.id === r.employee_id);
+                        return (
+                            <div key={r.id} className="flex flex-wrap items-center gap-x-4 gap-y-3 py-3.5 border-b border-default last:border-b-0 last:pb-0">
+                                <UserAvatar src={e?.avatar_url} name={r.employee_name} initials={e?.initials} size="sm" />
+                                <div className="flex-1 min-w-[220px]">
+                                    <p className="text-[14px] text-text-primary"><span className="font-semibold">{r.employee_name}</span> · {t(`absences.type.${r.type}`)}</p>
+                                    <p className="text-[12px] text-text-muted mt-0.5">
+                                        {absenceRangeLabel(r, t, i18n.language)} · {t('absences.days', { count: absenceWorkingDays(r, country, state) })}
+                                        {r.reason && ` · „${r.reason}“`}
+                                    </p>
                                 </div>
-                                <div className="flex gap-2 shrink-0">
-                                    <button onClick={() => onDecide(req, 'approved')}
-                                        className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl text-[12px] font-semibold transition shadow-sm"
-                                        style={{ background: 'var(--color-success)', color: 'white' }}>
-                                        <Check size={13} /> Bestätigen
-                                    </button>
-                                    <button onClick={() => onDecide(req, 'rejected')}
-                                        className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl text-[12px] font-semibold transition"
-                                        style={{ background: 'var(--color-danger-subtle)', color: 'var(--color-danger-text)', border: '1px solid var(--color-danger-border)' }}>
-                                        <X size={13} /> Ablehnen
-                                    </button>
+                                <div className="flex gap-2">
+                                    <button disabled={deciding === r.id} onClick={() => decide(r, 'rejected')} className="btn-secondary">{t('absences.reject')}</button>
+                                    <button disabled={deciding === r.id} onClick={() => decide(r, 'approved')} className="btn-dark h-10">{t('absences.approve')}</button>
                                 </div>
                             </div>
-                        </div>
+                        );
+                    })}
+                </section>
+            )}
+
+            {!absences ? <p className="text-[13px] text-text-muted">{t('common.loading')}</p> : (
+                <>
+                    <MonthTimeline month={month} employees={employees} absences={absences} viewer={me} country={country} state={state} onPickDay={setNewFrom} />
+                    <div className="grid gap-6 mt-6 lg:grid-cols-2 items-start">
+                        <Account me={me} mine={mine} year={year} country={country} state={state} />
+                        <MyRequests mine={mine} country={country} state={state} mayCancelStarted={me.role === 'admin' || me.manager_id === me.id} onCancel={setCancelling} />
                     </div>
-                );
-            })}
+                </>
+            )}
+
+            {newFrom && (
+                <AbsenceModal employee={me} absences={mine} startDate={newFrom} countryCode={country} federalState={state} onClose={() => setNewFrom(null)} onSuccess={reload} />
+            )}
+            <ConfirmModal
+                isOpen={!!cancelling}
+                title={t('absences.cancelTitle')}
+                message={cancelling ? `${t(`absences.type.${cancelling.type}`)}, ${absenceRangeLabel(cancelling, t, i18n.language)}` : ''}
+                confirmText={t('absences.cancelConfirm')} cancelText={t('common.close')}
+                type="danger" onConfirm={cancel} onCancel={() => setCancelling(null)}
+            />
         </div>
     );
 }
 
-// ─────────────────────────────────────────────────────────────
-// Reusable
-// ─────────────────────────────────────────────────────────────
-function Section({ title, count, children }: { title: string; count: number; children: React.ReactNode }) {
+function Account({ me, mine, year, country, state }: { me: Employee; mine: Absence[]; year: number; country: string; state: string | null }) {
+    const { t, i18n } = useTranslation();
+    const fmt = (n: number) => n.toLocaleString(i18n.language, { maximumFractionDigits: 1 });
+    const b = computeVacationBalance(me, mine, year, country, state);
+    const days = absenceDaysInYear(me, mine, year, isoLocal(new Date()), country, state);
+    const taken = days('vacation', 'past');
+    const planned = days('vacation', 'future');
+    const asked = days('vacation', 'requested');
+    const pct = (n: number) => `${b.totalDays > 0 ? Math.min(100, (n / b.totalDays) * 100) : 0}%`;
+    const notes = [
+        b.carryoverDays > 0 && t('absences.carryover', { days: fmt(b.carryoverDays) }),
+        b.proRated && t('absences.proRated'),
+        b.seniorityApplied && t('absences.seniority'),
+    ].filter(Boolean);
+    const legend = [
+        { label: t('absences.taken'), n: taken, bg: 'var(--text-primary)' },
+        { label: t('absences.planned'), n: planned, bg: 'var(--color-warning)' },
+        { label: t('absences.status.requested'), n: asked, bg: 'var(--border-strong)' },
+    ];
+    const others = (['zeitausgleich', 'home_office', 'sick'] as const)
+        .map(type => ({ type, n: days(type, 'past') + days(type, 'future') })).filter(x => x.n > 0);
+
     return (
-        <div>
-            <div className="flex items-center gap-2 mb-3">
-                <span className="ds-caption">{title}</span>
-                {count > 0 && <span className="badge badge-default">{count}</span>}
+        <section className="card p-7">
+            <h2 className="ds-title">{t('absences.account', { year })}</h2>
+            <p className="flex items-baseline gap-3 mt-5">
+                <span className={`text-[44px] leading-none font-bold tracking-tight tabular-nums ${b.remainingDays < 0 ? 'text-danger-text' : 'text-text-primary'}`}>{fmt(b.remainingDays)}</span>
+                <span className="text-[14px] text-text-muted">{t('absences.ofDays', { total: fmt(b.totalDays) })}</span>
+            </p>
+            <div className="flex h-2 mt-6 rounded-full overflow-hidden bg-hover">
+                {legend.map(l => <span key={l.label} style={{ width: pct(l.n), background: l.bg }} />)}
             </div>
-            <div className="space-y-2">{children}</div>
-        </div>
+            <div className="flex flex-wrap gap-x-6 gap-y-2 mt-4 text-[13px] text-text-muted">
+                {legend.filter(l => l.n > 0).map(l => (
+                    <span key={l.label} className="inline-flex items-center gap-2"><span className="w-2 h-2 rounded-full" style={{ background: l.bg }} />{l.label} <span className="text-text-primary tabular-nums">{fmt(l.n)}</span></span>
+                ))}
+            </div>
+            {others.length > 0 && (
+                <dl className="mt-6 pt-5 border-t border-default space-y-3 text-[13px]">
+                    {others.map(o => (
+                        <div key={o.type} className="flex justify-between gap-4">
+                            <dt className="text-text-muted">{t(`absences.type.${o.type}`)}</dt>
+                            <dd className="text-text-primary tabular-nums">{t('absences.days', { count: o.n })}</dd>
+                        </div>
+                    ))}
+                </dl>
+            )}
+            {notes.length > 0 && <p className="mt-5 text-[12px] text-text-muted">{notes.join(' · ')}</p>}
+        </section>
     );
 }
 
-function EmptyHint({ text }: { text: string }) {
-    return (
-        <div className="text-xs text-text-muted italic py-4 text-center rounded-xl"
-             style={{ background: 'var(--bg-subtle)', border: '1px dashed var(--border-default)' }}>
-            {text}
-        </div>
-    );
-}
-
-const TIME_TYPES: AbsenceType[] = ['vacation', 'unpaid_vacation', 'zeitausgleich'];
-
-function AbsenceRow({ absence, schedule, country = 'DE', state, onCancel, showCancel, showEmployee }: {
-    absence: Absence;
-    schedule?: number[];
-    country?: string;
-    state?: string | null;
-    onCancel?: () => void;
-    showCancel?: boolean;
-    showEmployee?: boolean;
+function MyRequests({ mine, country, state, mayCancelStarted, onCancel }: {
+    mine: Absence[]; country: string; state: string | null; mayCancelStarted: boolean; onCancel: (a: Absence) => void;
 }) {
-    const color = ABSENCE_TYPE_COLOR[absence.type];
-    const days = absenceWorkingDays(absence, country, state);
-    const hours = schedule ? absenceWorkingHours(absence, schedule, country, state) : null;
-    const showAmount = days > 0 && TIME_TYPES.includes(absence.type);
-    const badge = STATUS_BADGE[absence.status];
+    const { t, i18n } = useTranslation();
+    const [showPast, setShowPast] = useState(false);
+    const today = isoLocal(new Date());
+    const upcoming = mine.filter(a => a.end_date >= today && a.status !== 'cancelled').sort((a, b) => a.start_date.localeCompare(b.start_date));
+    const past = mine.filter(a => !upcoming.includes(a)).sort((a, b) => b.start_date.localeCompare(a.start_date));
+
+    const row = (a: Absence) => {
+        const n = absenceWorkingDays(a, country, state);
+        const cancellable = a.status !== 'cancelled' && a.status !== 'rejected' && (a.start_date >= today || (mayCancelStarted && a.end_date >= today));
+        return (
+            <li key={a.id} className="flex items-center gap-4 py-3.5 border-b border-default last:border-b-0">
+                <span className="w-2 h-2 rounded-full shrink-0" style={{ background: ABSENCE_STYLE[a.type].dot }} />
+                <span className="flex-1 min-w-0">
+                    <span className="block text-[14px] text-text-primary truncate">{t(`absences.type.${a.type}`)}{a.reason && <span className="text-text-muted"> · {a.reason}</span>}</span>
+                    <span className="block text-[12px] text-text-muted mt-0.5">{absenceRangeLabel(a, t, i18n.language)}{n > 0 && ` · ${t('absences.days', { count: n })}`}</span>
+                </span>
+                <span className={`px-3 py-1 rounded-full text-[12px] font-medium whitespace-nowrap ${STATUS_PILL[a.status]}`}>{t(`absences.status.${a.status}`)}</span>
+                {cancellable
+                    ? <button type="button" onClick={() => onCancel(a)} className="side-icon-btn -mr-2" title={t('absences.cancelConfirm')} aria-label={t('absences.cancelConfirm')}><X size={15} /></button>
+                    : <span className="w-7 shrink-0" />}
+            </li>
+        );
+    };
 
     return (
-        <div className="flex items-center gap-3 p-3 rounded-xl transition-colors hover:bg-hover"
-             style={{ background: 'var(--bg-surface)', border: '1px solid var(--border-default)' }}>
-            <div className="w-9 h-9 rounded-lg flex items-center justify-center shrink-0"
-                 style={{ background: color.bg, color: color.fg, border: `1px solid ${color.border}` }}>
-                <AbsenceIcon type={absence.type} size={15} />
-            </div>
-            <div className="flex-1 min-w-0">
-                <div className="flex items-center gap-2 flex-wrap">
-                    {showEmployee && absence.employees && (
-                        <span className="text-sm font-bold text-text-primary">{absence.employees.name} ·</span>
-                    )}
-                    <span className="text-sm font-semibold text-text-primary">{ABSENCE_TYPE_LABEL[absence.type]}</span>
-                    {absence.status !== 'approved' && <span className={badge.cls}>{badge.label}</span>}
-                </div>
-                <div className="text-[11px] text-text-muted">
-                    {formatAbsenceRange(absence.start_date, absence.end_date, absence.half_day, absence.start_time, absence.end_time)}
-                    {showAmount && (
-                        <> · {fmt(days)} Tag{days === 1 ? '' : 'e'}{hours != null && hours > 0 && ` (${fmt(hours)} h)`}</>
-                    )}
-                </div>
-                {absence.reason && (
-                    <div className="text-[11px] text-text-secondary mt-0.5 italic">„{absence.reason}"</div>
-                )}
-            </div>
-            {showCancel && onCancel && (
-                <button onClick={onCancel} className="btn-ghost p-1.5" title="Stornieren" style={{ color: 'var(--text-muted)' }}>
-                    <Trash2 size={14} />
+        <section className="card p-7">
+            <h2 className="ds-title mb-2">{t('absences.mine')}</h2>
+            {upcoming.length === 0 ? <p className="py-3 text-[13px] text-text-muted">{t('absences.nothingPlanned')}</p> : <ul>{upcoming.map(row)}</ul>}
+            {showPast && <ul className="border-t border-default">{past.map(row)}</ul>}
+            {past.length > 0 && (
+                <button type="button" onClick={() => setShowPast(v => !v)} className="mt-4 text-[13px] text-text-muted hover:text-text-primary transition-colors">
+                    {showPast ? t('absences.hidePast') : t('absences.showPast', { count: past.length })}
                 </button>
             )}
-        </div>
+        </section>
     );
 }

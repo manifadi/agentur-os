@@ -1,4 +1,5 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
+import { toast } from 'sonner';
 import { Plus, X, Copy, Save, Edit2, Download, PackageOpen } from 'lucide-react';
 import { supabase } from '../../supabaseClient';
 import PositionEditModal from '../Modals/PositionEditModal';
@@ -36,9 +37,20 @@ export default function ProjectLeistungenTab({ projectId, organizationId, initia
     const [editingPosition, setEditingPosition] = useState<{ sIdx: number; pIdx: number; data: WizardPosition } | null>(null);
     const [isImportModalOpen, setIsImportModalOpen] = useState(false);
 
+    // Ungespeicherte Eingaben nie durch ein Live-Update überschreiben.
+    const [dirty, setDirty] = useState(false);
+    const dirtyRef = useRef(false);
+    const loaded = useRef<{ sections: string[]; positions: string[] }>({ sections: [], positions: [] });
+    const markDirty = (v: boolean) => { dirtyRef.current = v; setDirty(v); };
+
     useEffect(() => {
-        setSections(mapSections(initialSections));
+        if (dirtyRef.current) return;
+        const mapped = mapSections(initialSections);
+        loaded.current = { sections: mapped.map(s => s.id), positions: mapped.flatMap(s => s.positions.map(p => p.id)) };
+        setSections(mapped);
     }, [initialSections]);
+
+    const edit = (next: WizardSection[]) => { markDirty(true); setSections(next); };
 
     const mapSections = (raw: any[]): WizardSection[] =>
         (raw || []).map((s: any) => ({
@@ -63,13 +75,13 @@ export default function ProjectLeistungenTab({ projectId, organizationId, initia
         sections.reduce((sum, s) => sum + s.positions.reduce((ps, p) => ps + p.quantity * p.unitPrice, 0), 0);
 
     const addSection = () => {
-        setSections([...sections, { id: 'TEMP_' + Date.now(), title: '', description: '', positions: [] }]);
+        edit([...sections, { id: 'TEMP_' + Date.now(), title: '', description: '', positions: [] }]);
     };
 
     const removeSection = (index: number) => {
         const next = [...sections];
         next.splice(index, 1);
-        setSections(next);
+        edit(next);
     };
 
     const duplicateSection = (index: number) => {
@@ -84,13 +96,13 @@ export default function ProjectLeistungenTab({ projectId, organizationId, initia
         };
         const next = [...sections];
         next.splice(index + 1, 0, copy);
-        setSections(next);
+        edit(next);
     };
 
     const updateSection = (index: number, field: keyof WizardSection, value: any) => {
         const next = [...sections];
         (next[index] as any)[field] = value;
-        setSections(next);
+        edit(next);
     };
 
     const addPosition = (sectionIndex: number) => {
@@ -105,13 +117,13 @@ export default function ProjectLeistungenTab({ projectId, organizationId, initia
             isExternal: false,
             purchasePrice: 0,
         });
-        setSections(next);
+        edit(next);
     };
 
     const removePosition = (sectionIndex: number, posIndex: number) => {
         const next = [...sections];
         next[sectionIndex].positions.splice(posIndex, 1);
-        setSections(next);
+        edit(next);
     };
 
     const duplicatePosition = (sectionIndex: number, posIndex: number) => {
@@ -122,20 +134,20 @@ export default function ProjectLeistungenTab({ projectId, organizationId, initia
         };
         const next = [...sections];
         next[sectionIndex].positions.splice(posIndex + 1, 0, copy);
-        setSections(next);
+        edit(next);
     };
 
     const updatePosition = (sectionIndex: number, posIndex: number, field: keyof WizardPosition, value: any) => {
         const next = [...sections];
         (next[sectionIndex].positions[posIndex] as any)[field] = value;
-        setSections(next);
+        edit(next);
     };
 
     const handleSavePosition = (updatedPos: WizardPosition) => {
         if (!editingPosition) return;
         const next = [...sections];
         next[editingPosition.sIdx].positions[editingPosition.pIdx] = updatedPos;
-        setSections(next);
+        edit(next);
         setIsPositionModalOpen(false);
         setEditingPosition(null);
     };
@@ -150,6 +162,8 @@ export default function ProjectLeistungenTab({ projectId, organizationId, initia
                 quantity: p.quantity || 0,
                 unit: p.unit || 'Stunden',
                 unitPrice: p.unit_price || 0,
+                isExternal: p.is_external || false,
+                purchasePrice: p.purchase_price || 0,
             }));
             if (importData.isFullSection) {
                 next.push({
@@ -169,72 +183,72 @@ export default function ProjectLeistungenTab({ projectId, organizationId, initia
                 });
             }
         });
-        setSections(next);
+        edit(next);
     };
 
+    // Bestehende Zeilen behalten ihre ID: Rechnungen verweisen auf Positionen.
+    // Gelöscht wird erst ganz am Ende, damit bei einem Abbruch nichts verloren geht.
     const handleSave = async () => {
         setSaving(true);
+        const next: WizardSection[] = JSON.parse(JSON.stringify(sections));
+        const isNew = (id: string) => id.startsWith('TEMP_');
+        const save = async (table: string, id: string, row: Record<string, any>): Promise<string> => {
+            const { data, error } = isNew(id)
+                ? await supabase.from(table).insert([{ ...row, project_id: projectId, organization_id: organizationId }]).select('id').single()
+                : await supabase.from(table).update(row).eq('id', id).select('id').single();
+            if (error) throw error;
+            return data.id;
+        };
+        const remove = async (table: string, ids: string[]) => {
+            if (!ids.length) return;
+            const { error } = await supabase.from(table).delete().in('id', ids);
+            if (error) throw error;
+        };
+
         try {
-            await supabase.from('project_positions').delete().eq('project_id', projectId);
-            await supabase.from('project_sections').delete().eq('project_id', projectId);
-
-            for (let i = 0; i < sections.length; i++) {
-                const s = sections[i];
-                const { data: sectionData, error: secError } = await supabase
-                    .from('project_sections')
-                    .insert([{
-                        project_id: projectId,
-                        organization_id: organizationId,
-                        title: s.title,
-                        description: s.description,
-                        order_index: i,
-                    }])
-                    .select()
-                    .single();
-
-                if (secError) throw secError;
-
-                if (sectionData && s.positions.length > 0) {
-                    const positionsToInsert = s.positions.map((p, idx) => ({
-                        project_id: projectId,
-                        organization_id: organizationId,
-                        section_id: sectionData.id,
-                        title: p.title,
-                        description: p.description,
-                        quantity: p.quantity,
-                        unit: p.unit,
-                        unit_price: p.unitPrice,
-                        is_external: p.isExternal,
-                        purchase_price: p.purchasePrice,
-                        order_index: idx,
-                        position_nr: `${i + 1}.${idx + 1}`,
-                    }));
-                    const { error: posError } = await supabase.from('project_positions').insert(positionsToInsert);
-                    if (posError) throw posError;
+            for (const [i, s] of Array.from(next.entries())) {
+                s.id = await save('project_sections', s.id, { title: s.title, description: s.description, order_index: i });
+                for (const [j, p] of Array.from(s.positions.entries())) {
+                    p.id = await save('project_positions', p.id, {
+                        section_id: s.id, title: p.title, description: p.description,
+                        quantity: p.quantity, unit: p.unit, unit_price: p.unitPrice,
+                        is_external: p.isExternal, purchase_price: p.purchasePrice,
+                        order_index: j, position_nr: `${i + 1}.${j + 1}`,
+                    });
                 }
             }
+            const keptSections = next.map(s => s.id);
+            const keptPositions = next.flatMap(s => s.positions.map(p => p.id));
+            await remove('project_positions', loaded.current.positions.filter(id => !keptPositions.includes(id)));
+            await remove('project_sections', loaded.current.sections.filter(id => !keptSections.includes(id)));
 
+            loaded.current = { sections: keptSections, positions: keptPositions };
+            setSections(next);
+            markDirty(false);
+            toast.success('Kalkulation gespeichert.');
             onSaved();
         } catch (e) {
             console.error('Error saving leistungen:', e);
+            setSections(next); // schon angelegte Zeilen mit echter ID behalten → kein Duplikat beim nächsten Versuch
+            toast.error('Kalkulation konnte nicht vollständig gespeichert werden. Bitte erneut versuchen.');
         } finally {
             setSaving(false);
         }
     };
 
     return (
-        <div className="space-y-8 pb-24">
-            <div className="flex justify-between items-end border-b border-default pb-4">
+        <div className="space-y-6 pb-10">
+            <div className="flex justify-between items-end">
                 <div>
                     <button
                         onClick={() => setIsImportModalOpen(true)}
-                        className="flex items-center gap-2 px-4 py-2 bg-accent-subtle text-accent rounded-xl text-xs font-bold hover:bg-blue-100 transition shadow-sm border border-accent-subtle"
+                        className="btn-secondary bg-surface"
                     >
                         <Download size={14} strokeWidth={2.5} /> Importieren
                     </button>
                 </div>
                 <div className="text-right">
-                    <div className="text-xs text-text-muted uppercase font-bold tracking-wider">Gesamtsumme</div>
+                    <div className="text-[12px] text-text-muted">Gesamt netto</div>
                     <div className="text-2xl font-bold text-text-primary">
                         {calculateTotal().toLocaleString('de-DE', { style: 'currency', currency: 'EUR' })}
                     </div>
@@ -243,25 +257,25 @@ export default function ProjectLeistungenTab({ projectId, organizationId, initia
 
             <div className="space-y-6">
                 {sections.map((section, sIdx) => (
-                    <div key={section.id} className="bg-surface rounded-2xl border border-default overflow-hidden shadow-sm hover:shadow-md transition">
-                        <div className="bg-subtle/50 p-4 border-b border-default flex gap-4 items-start group">
+                    <div key={section.id} className="card">
+                        <div className="px-6 py-5 border-b border-default flex gap-4 items-start group">
                             <div className="flex-1 space-y-2">
                                 <input
                                     type="text"
-                                    className="w-full bg-transparent border-none p-0 text-lg font-bold text-text-primary placeholder-gray-400 focus:ring-0"
+                                    className="w-full bg-transparent border-none p-0 text-[15px] font-semibold text-text-primary placeholder:text-text-placeholder focus:ring-0"
                                     placeholder="Sektion Titel (z.B. Konzeption)"
                                     value={section.title}
                                     onChange={(e) => updateSection(sIdx, 'title', e.target.value)}
                                 />
                                 <textarea
-                                    className="w-full bg-transparent border-none p-0 text-sm text-text-secondary placeholder-gray-400 focus:ring-0 resize-none"
+                                    className="w-full bg-transparent border-none p-0 text-[13px] text-text-muted placeholder:text-text-placeholder focus:ring-0 resize-none"
                                     placeholder="Beschreibung / Vertragstext für diesen Abschnitt..."
                                     rows={1}
                                     value={section.description}
                                     onChange={(e) => updateSection(sIdx, 'description', e.target.value)}
                                 />
                             </div>
-                            <div className="flex items-center gap-1 opacity-0 group-hover:opacity-100 transition">
+                            <div className="flex items-center gap-1 opacity-0 group-hover:opacity-100 focus-within:opacity-100 transition">
                                 <button
                                     onClick={() => duplicateSection(sIdx)}
                                     className="p-2 text-text-placeholder hover:text-accent transition"
@@ -271,7 +285,7 @@ export default function ProjectLeistungenTab({ projectId, organizationId, initia
                                 </button>
                                 <button
                                     onClick={() => removeSection(sIdx)}
-                                    className="p-2 text-text-placeholder hover:text-red-500 transition"
+                                    className="p-2 text-text-placeholder hover:text-danger transition"
                                     title="Sektion löschen"
                                 >
                                     <X size={16} />
@@ -279,9 +293,9 @@ export default function ProjectLeistungenTab({ projectId, organizationId, initia
                             </div>
                         </div>
 
-                        <div className="p-4">
-                            <table className="w-full text-sm">
-                                <thead className="text-xs text-text-muted uppercase font-semibold border-b border-default">
+                        <div className="px-5 py-3 overflow-x-auto">
+                            <table className="w-full min-w-[820px] text-[13px]">
+                                <thead className="text-[11px] text-text-muted uppercase font-semibold border-b border-default">
                                     <tr>
                                         <th className="text-left py-2 pl-2 w-12">Pos.</th>
                                         <th className="text-left py-2 w-1/3">Leistung</th>
@@ -294,14 +308,14 @@ export default function ProjectLeistungenTab({ projectId, organizationId, initia
                                         <th className="w-8"></th>
                                     </tr>
                                 </thead>
-                                <tbody className="divide-y divide-gray-50">
+                                <tbody className="divide-y divide-[var(--border-subtle)]">
                                     {section.positions.map((pos, pIdx) => (
-                                        <tr key={pos.id} className={`group hover:bg-subtle/50 ${pos.isExternal ? 'bg-orange-50/40 dark:bg-orange-950/10' : ''}`}>
+                                        <tr key={pos.id} className="group hover:bg-subtle/50">
                                             <td className="py-2 pl-2">
                                                 <div className="flex flex-col items-start gap-1">
-                                                    <span className="text-text-placeholder font-mono text-xs">{sIdx + 1}.{pIdx + 1}</span>
+                                                    <span className="text-text-placeholder tabular-nums text-xs">{sIdx + 1}.{pIdx + 1}</span>
                                                     {pos.isExternal && (
-                                                        <span className="flex items-center gap-0.5 text-[9px] font-bold text-orange-600 dark:text-orange-400 bg-orange-100 dark:bg-orange-900/30 px-1.5 py-0.5 rounded-md leading-none">
+                                                        <span className="flex items-center gap-0.5 text-[9px] font-bold text-warning-text bg-warning-subtle px-1.5 py-0.5 rounded-md leading-none">
                                                             <PackageOpen size={8} /> FL
                                                         </span>
                                                     )}
@@ -328,7 +342,7 @@ export default function ProjectLeistungenTab({ projectId, organizationId, initia
                                             <td className="py-2 text-right">
                                                 <input
                                                     type="number"
-                                                    className="w-full bg-transparent border-none p-1 focus:bg-surface focus:ring-1 focus:ring-accent rounded text-right font-mono"
+                                                    className="w-full bg-transparent border-none p-1 focus:bg-surface focus:ring-1 focus:ring-accent rounded text-right tabular-nums"
                                                     value={pos.quantity}
                                                     onChange={(e) => updatePosition(sIdx, pIdx, 'quantity', parseFloat(e.target.value) || 0)}
                                                 />
@@ -350,7 +364,7 @@ export default function ProjectLeistungenTab({ projectId, organizationId, initia
                                                 {pos.isExternal ? (
                                                     <input
                                                         type="number"
-                                                        className="w-full bg-transparent border-none p-1 focus:bg-surface focus:ring-1 focus:ring-orange-400 rounded text-right font-mono text-orange-600 dark:text-orange-400"
+                                                        className="w-full bg-transparent border-none p-1 focus:bg-surface focus:ring-1 focus:ring-accent rounded text-right tabular-nums"
                                                         value={pos.purchasePrice}
                                                         onChange={(e) => updatePosition(sIdx, pIdx, 'purchasePrice', parseFloat(e.target.value) || 0)}
                                                         placeholder="0"
@@ -363,7 +377,7 @@ export default function ProjectLeistungenTab({ projectId, organizationId, initia
                                             <td className="py-2 text-right">
                                                 <input
                                                     type="number"
-                                                    className="w-full bg-transparent border-none p-1 focus:bg-surface focus:ring-1 focus:ring-accent rounded text-right font-mono"
+                                                    className="w-full bg-transparent border-none p-1 focus:bg-surface focus:ring-1 focus:ring-accent rounded text-right tabular-nums"
                                                     value={pos.unitPrice}
                                                     onChange={(e) => updatePosition(sIdx, pIdx, 'unitPrice', parseFloat(e.target.value) || 0)}
                                                 />
@@ -371,7 +385,7 @@ export default function ProjectLeistungenTab({ projectId, organizationId, initia
                                             <td className="py-2 text-right font-medium text-text-primary">
                                                 {(pos.quantity * pos.unitPrice).toLocaleString('de-DE', { minimumFractionDigits: 2, maximumFractionDigits: 2 })} €
                                             </td>
-                                            <td className="py-2 px-1 text-center opacity-0 group-hover:opacity-100 transition">
+                                            <td className="py-2 px-1 text-center opacity-0 group-hover:opacity-100 focus-within:opacity-100 transition">
                                                 <div className="flex items-center justify-center gap-1">
                                                     <button
                                                         onClick={() => {
@@ -392,7 +406,7 @@ export default function ProjectLeistungenTab({ projectId, organizationId, initia
                                                     </button>
                                                     <button
                                                         onClick={() => removePosition(sIdx, pIdx)}
-                                                        className="text-text-placeholder hover:text-red-500"
+                                                        className="text-text-placeholder hover:text-danger"
                                                         title="Position löschen"
                                                     >
                                                         <X size={14} />
@@ -405,7 +419,7 @@ export default function ProjectLeistungenTab({ projectId, organizationId, initia
                             </table>
                             <button
                                 onClick={() => addPosition(sIdx)}
-                                className="mt-2 text-xs font-bold text-accent hover:text-blue-700 flex items-center gap-1 py-1 px-2 hover:bg-accent-subtle rounded transition"
+                                className="mt-2 text-[13px] text-text-muted hover:text-text-primary flex items-center gap-2 py-2 px-1 transition-colors"
                             >
                                 <Plus size={12} /> Position hinzufügen
                             </button>
@@ -415,22 +429,20 @@ export default function ProjectLeistungenTab({ projectId, organizationId, initia
 
                 <button
                     onClick={addSection}
-                    className="w-full py-4 border-2 border-dashed border-default rounded-2xl text-text-placeholder font-bold hover:border-default hover:text-text-secondary transition flex items-center justify-center gap-2"
+                    className="w-full py-4 border border-dashed border-strong rounded-2xl text-[13px] text-text-muted hover:text-text-primary transition-colors flex items-center justify-center gap-2"
                 >
-                    <Plus size={20} /> Neue Sektion hinzufügen
+                    <Plus size={15} /> Neue Sektion hinzufügen
                 </button>
             </div>
 
-            <div className="fixed bottom-0 left-0 right-0 p-4 bg-surface/90 backdrop-blur-sm border-t border-default z-10 flex justify-end">
-                <button
-                    onClick={handleSave}
-                    disabled={saving}
-                    className="flex items-center gap-2 bg-text-primary text-surface px-6 py-2.5 rounded-xl text-sm font-bold hover:opacity-90 transition disabled:opacity-50 shadow-lg"
-                >
-                    <Save size={16} />
-                    {saving ? 'Speichert...' : 'Speichern'}
-                </button>
-            </div>
+            {dirty && (
+                <div className="sticky bottom-6 z-10 flex items-center justify-between gap-4 px-5 py-3 rounded-2xl" style={{ background: 'var(--ink-surface)', color: 'var(--ink-text)', boxShadow: 'var(--shadow-lg)' }}>
+                    <span className="text-[13px]">Nicht gespeicherte Änderungen</span>
+                    <button onClick={handleSave} disabled={saving} className="btn-create">
+                        <Save size={15} /> {saving ? 'Speichert …' : 'Speichern'}
+                    </button>
+                </div>
+            )}
 
             <PositionEditModal
                 isOpen={isPositionModalOpen}

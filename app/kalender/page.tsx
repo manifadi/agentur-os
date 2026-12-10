@@ -1,11 +1,14 @@
 'use client';
 import React from 'react';
-import { useApp } from '../context/AppContext';
+import { useTranslation } from 'react-i18next';
 import CalendarPage from '../components/Calendar/CalendarPage';
+import { useApp } from '../context/AppContext';
 import { usePageTitle } from '../hooks/usePageTitle';
 
 export default function KalenderPage() {
-    const { employees, currentUser, session } = useApp();
-    usePageTitle('Kalender');
-    return <CalendarPage employees={employees} currentUser={currentUser} />;
+    const { t } = useTranslation();
+    const { employees, currentUser } = useApp();
+    usePageTitle(t('calendar.title'));
+    if (!currentUser?.organization_id) return <div className="page text-[13px] text-text-muted">{t('common.loading')}</div>;
+    return <CalendarPage me={currentUser} employees={employees} />;
 }

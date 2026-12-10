@@ -36,7 +36,7 @@ export interface ClientContact {
     organization_id: string;
 }
 
-export type WidgetId = 'favorite_projects' | 'deadlines' | 'assigned_todos' | 'private_todos' | 'resource_planning' | 'time_tracking' | 'time_clock' | 'calendar';
+export type WidgetId = 'favorite_projects' | 'deadlines' | 'assigned_todos' | 'private_todos' | 'resource_planning' | 'time_tracking' | 'time_clock' | 'calendar' | 'today_plan' | 'team_today';
 
 export interface DashboardWidgetConfig {
     id: WidgetId;
@@ -51,6 +51,7 @@ export interface DashboardConfig {
     favoriteProjectIds?: string[];
     has_seen_welcome?: boolean;
     sidebar_items?: SidebarItemId[]; // Reihenfolge + Sichtbarkeit der Sidebar-Items
+    dashboard_v3?: boolean;          // Anordnung wurde im v3-Layout gespeichert
     sidebar_v3?: boolean;            // Auswahl wurde nach Einführung von 'clients' gespeichert
 }
 
@@ -178,26 +179,6 @@ export interface VacationBalance {
     seniorityApplied: boolean;  // 6 Wochen wegen ≥25 Dienstjahren
 }
 
-export const ABSENCE_TYPE_LABEL: Record<AbsenceType, string> = {
-    vacation:        'Urlaub',
-    unpaid_vacation: 'Unbezahlter Urlaub',
-    zeitausgleich:   'Zeitausgleich',
-    sick:            'Krankmeldung',
-    home_office:     'Homeoffice',
-    other:           'Sonstige',
-};
-
-// Icon-Component-Name aus lucide-react (als String, damit Types nicht aufgeblasen werden).
-// Konsumenten importieren das passende Icon explizit oder nutzen <AbsenceIcon type={...} />.
-export const ABSENCE_TYPE_COLOR: Record<AbsenceType, { bg: string; fg: string; border: string }> = {
-    vacation:        { bg: 'rgba(107,114,128,0.18)',  fg: 'rgb(75,85,99)',    border: 'rgba(107,114,128,0.30)' },
-    unpaid_vacation: { bg: 'rgba(168,85,247,0.15)',   fg: 'rgb(126,34,206)',  border: 'rgba(168,85,247,0.30)'  },
-    zeitausgleich:   { bg: 'rgba(20,184,166,0.15)',   fg: 'rgb(15,118,110)',  border: 'rgba(20,184,166,0.30)'  },
-    sick:            { bg: 'rgba(59,130,246,0.15)',   fg: 'rgb(30,64,175)',   border: 'rgba(59,130,246,0.25)'  },
-    home_office:     { bg: 'rgba(245,158,11,0.18)',   fg: 'rgb(120,53,15)',   border: 'rgba(245,158,11,0.30)'  },
-    other:           { bg: 'rgba(99,102,241,0.15)',   fg: 'rgb(67,56,202)',   border: 'rgba(99,102,241,0.25)'  },
-};
-
 export interface Department {
     id: string;
     name: string;
@@ -222,6 +203,7 @@ export interface Todo {
     job_number?: string;
     deadline?: string | null;
     created_at?: string;
+    created_by?: string | null;      // fehlt, solange todos_created_by_migration nicht lief
     order_index?: number;
 }
 

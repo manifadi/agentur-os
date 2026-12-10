@@ -2,307 +2,151 @@
 
 import React, { useEffect, useMemo, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { supabase } from '../../supabaseClient';
+import { useTranslation } from 'react-i18next';
 import { toast } from 'sonner';
-import { X, Loader2, Check, CalendarDays, Home, Stethoscope, Pin, Plane, Scale, Wallet, AlertTriangle } from 'lucide-react';
-import {
-    AbsenceType, AbsenceHalfDay, ABSENCE_TYPE_LABEL, Absence,
-} from '../../types';
-import { absenceWorkingDays, absenceWorkingHours, scheduleOf, computeVacationBalance } from '../../utils/absences';
-import { useApp } from '../../context/AppContext';
-
-const fmt = (n: number) => Number(n).toLocaleString('de-DE', { maximumFractionDigits: 1 });
-
-// Referenz-Zeitfenster für Halbtage — nur informativ, damit klar ist
-// "von wann bis wann" Vormittag/Nachmittag gemeint sind.
-const VORMITTAG_RANGE = '08:00–12:00';
-const NACHMITTAG_RANGE = '12:00–16:00';
+import { X } from 'lucide-react';
+import { supabase } from '../../supabaseClient';
+import { Absence, AbsenceHalfDay, AbsenceType, Employee } from '../../types';
+import { absenceWorkingDays, absenceWorkingHours, computeVacationBalance, scheduleOf } from '../../utils/absences';
+import AbsenceIcon from './AbsenceIcon';
 
 type DayMode = 'full' | 'morning' | 'afternoon' | 'custom';
 
-interface Props {
-    employeeId: string;
-    countryCode?: string;
-    federalState?: string | null;
-    /** Optional: vorbelegen für "andere Person eintragen" */
+const TYPES: AbsenceType[] = ['vacation', 'zeitausgleich', 'home_office', 'sick', 'unpaid_vacation', 'other'];
+const INSTANT: AbsenceType[] = ['home_office', 'sick']; // ohne Freigabe sofort eingetragen
+const MODES: DayMode[] = ['full', 'morning', 'afternoon', 'custom'];
+
+export default function AbsenceModal({ employee, absences, startDate: initial, countryCode, federalState, onClose, onSuccess }: {
+    employee: Employee;
+    absences: Absence[];            // eigene, für den Resturlaub
+    startDate: string;
+    countryCode: string;
+    federalState: string | null;
     onClose: () => void;
     onSuccess: () => void;
-}
+}) {
+    const { t, i18n } = useTranslation();
+    const [type, setType] = useState<AbsenceType>('vacation');
+    const [from, setFrom] = useState(initial);
+    const [to, setTo] = useState(initial);
+    const [mode, setMode] = useState<DayMode>('full');
+    const [timeFrom, setTimeFrom] = useState('08:00');
+    const [timeTo, setTimeTo] = useState('12:00');
+    const [reason, setReason] = useState('');
+    const [saving, setSaving] = useState(false);
 
-const TYPES: { value: AbsenceType; label: string; icon: any; needsApproval: boolean; description: string }[] = [
-    { value: 'vacation',        label: 'Urlaub',            icon: Plane,       needsApproval: true,  description: 'Manager-Freigabe nötig' },
-    { value: 'zeitausgleich',   label: 'Zeitausgleich',     icon: Scale,       needsApproval: true,  description: 'Manager-Freigabe nötig' },
-    { value: 'unpaid_vacation', label: 'Unbezahlter Urlaub', icon: Wallet,     needsApproval: true,  description: 'Kein Resturlaub nötig' },
-    { value: 'home_office',     label: 'Homeoffice',        icon: Home,        needsApproval: false, description: 'Sofort aktiv' },
-    { value: 'sick',            label: 'Krankmeldung',      icon: Stethoscope, needsApproval: false, description: 'Sofort aktiv' },
-    { value: 'other',           label: 'Sonstige',          icon: Pin,         needsApproval: true,  description: 'Manager-Freigabe nötig' },
-];
-
-function toIsoDate(d: Date): string {
-    return d.toISOString().slice(0, 10);
-}
-
-export default function AbsenceModal({ employeeId, countryCode = 'DE', federalState, onClose, onSuccess }: Props) {
-    const [mounted, setMounted] = useState(false);
-    const [type, setType]       = useState<AbsenceType>('vacation');
-    const [startDate, setStartDate] = useState<string>(toIsoDate(new Date()));
-    const [endDate, setEndDate]     = useState<string>(toIsoDate(new Date()));
-    const [dayMode, setDayMode]     = useState<DayMode>('full');
-    const [startTime, setStartTime] = useState<string>('08:00');
-    const [endTime, setEndTime]     = useState<string>('12:00');
-    const [reason, setReason]       = useState('');
-    const [submitting, setSubmitting] = useState(false);
-    const [empAbsences, setEmpAbsences] = useState<Absence[]>([]);
-
-    const { employees } = useApp();
-    const employee = useMemo(() => employees.find(e => e.id === employeeId), [employees, employeeId]);
-
-    useEffect(() => { setMounted(true); }, []);
-
-    // Abwesenheiten des Mitarbeiters laden (für stundenbasierte Resturlaub-Bilanz)
     useEffect(() => {
-        (async () => {
-            const { data } = await supabase.from('absences').select('*').eq('employee_id', employeeId);
-            if (Array.isArray(data)) setEmpAbsences(data as Absence[]);
-        })();
-    }, [employeeId]);
+        const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') onClose(); };
+        document.addEventListener('keydown', onKey);
+        return () => document.removeEventListener('keydown', onKey);
+    }, [onClose]);
 
-    // Wenn endDate < startDate → auto-anpassen
-    useEffect(() => {
-        if (new Date(endDate) < new Date(startDate)) setEndDate(startDate);
-    }, [startDate]);
+    const singleDay = from === to;
+    const timed = singleDay && mode === 'custom';
+    const valid = !!from && !!to && to >= from && (!timed || (!!timeFrom && timeTo > timeFrom));
+    const halfDay: AbsenceHalfDay = !singleDay ? 'none' : mode === 'morning' ? 'start' : mode === 'afternoon' ? 'end' : 'none';
+    const draft = { start_date: from, end_date: to, half_day: halfDay, start_time: timed ? timeFrom : null, end_time: timed ? timeTo : null };
 
-    // Bei Mehrtages-Auswahl: zurück auf Ganztags
-    useEffect(() => {
-        if (startDate !== endDate && dayMode !== 'full') setDayMode('full');
-    }, [startDate, endDate]);
+    const days = valid ? absenceWorkingDays(draft, countryCode, federalState) : 0;
+    const balance = useMemo(
+        () => computeVacationBalance(employee, absences, Number(from.slice(0, 4)) || new Date().getFullYear(), countryCode, federalState),
+        [employee, absences, from, countryCode, federalState],
+    );
+    const hours = valid ? absenceWorkingHours(draft, scheduleOf(employee), countryCode, federalState) : 0;
+    const left = balance.avgDayHours > 0 ? (balance.remainingHours - hours) / balance.avgDayHours : 0;
+    const instant = INSTANT.includes(type);
 
-    const isSingleDay = startDate === endDate;
-    const halfDay: AbsenceHalfDay = dayMode === 'morning' ? 'start' : dayMode === 'afternoon' ? 'end' : 'none';
-    const useCustomTime = isSingleDay && dayMode === 'custom';
-
-    const draft = useMemo(() => ({
-        start_date: startDate, end_date: endDate,
-        half_day: (isSingleDay ? halfDay : 'none') as AbsenceHalfDay,
-        start_time: useCustomTime ? startTime : null,
-        end_time:   useCustomTime ? endTime : null,
-    }), [startDate, endDate, halfDay, useCustomTime, startTime, endTime, isSingleDay]);
-
-    const days = useMemo(() => {
-        try { return absenceWorkingDays(draft, countryCode, federalState); } catch { return 0; }
-    }, [draft, countryCode, federalState]);
-
-    const hours = useMemo(() => {
-        try { return employee ? absenceWorkingHours(draft, scheduleOf(employee), countryCode, federalState) : 0; } catch { return 0; }
-    }, [draft, employee, countryCode, federalState]);
-
-    // Stundenbasierte Resturlaub-Bilanz für das Jahr des Eintrags
-    const balance = useMemo(() => {
-        if (!employee) return null;
-        const yr = new Date(startDate).getFullYear() || new Date().getFullYear();
-        return computeVacationBalance(employee, empAbsences, yr, countryCode, federalState);
-    }, [employee, empAbsences, startDate, countryCode, federalState]);
-
-    // Reicht der Resturlaub? (nur relevant für bezahlten Urlaub)
-    const lacksVacation = type === 'vacation' && balance != null && (balance.remainingHours - hours) < 0;
-
-    const meta = TYPES.find(t => t.value === type)!;
-
-    const handleSubmit = async () => {
-        if (!startDate || !endDate) { toast.error('Bitte wähle Start- und Enddatum.'); return; }
-        if (new Date(endDate) < new Date(startDate)) { toast.error('Das Enddatum darf nicht vor dem Startdatum liegen.'); return; }
-        if (useCustomTime) {
-            if (!startTime || !endTime) { toast.error('Bitte Start- und Endzeit angeben.'); return; }
-            if (endTime <= startTime) { toast.error('Die Endzeit muss nach der Startzeit liegen.'); return; }
-        }
-        setSubmitting(true);
+    const submit = async (e: React.FormEvent) => {
+        e.preventDefault();
+        if (!valid) { toast.error(t(timed && to >= from ? 'absences.timeInvalid' : 'absences.rangeInvalid')); return; }
+        setSaving(true);
         const { error } = await supabase.rpc('request_absence', {
-            p_employee_id: employeeId,
-            p_type:        type,
-            p_start_date:  startDate,
-            p_end_date:    endDate,
-            p_half_day:    isSingleDay ? halfDay : 'none',
-            p_start_time:  useCustomTime ? startTime : null,
-            p_end_time:    useCustomTime ? endTime : null,
-            p_reason:      reason.trim() || null,
+            p_employee_id: employee.id,
+            p_type: type,
+            p_start_date: from,
+            p_end_date: to,
+            p_half_day: halfDay,
+            p_start_time: draft.start_time,
+            p_end_time: draft.end_time,
+            p_reason: reason.trim() || null,
         });
-        setSubmitting(false);
-        if (error) { toast.error('Fehler: ' + error.message); return; }
-        toast.success(meta.needsApproval
-            ? `Anfrage gesendet (${ABSENCE_TYPE_LABEL[type]}).`
-            : `${ABSENCE_TYPE_LABEL[type]} eingetragen.`);
+        setSaving(false);
+        if (error) {
+            console.error('[Abwesenheit]', error.message);
+            toast.error(t('absences.saveError'));
+            return;
+        }
+        toast.success(t(instant ? 'absences.entered' : 'absences.requestedToast'));
         onSuccess();
         onClose();
     };
 
-    if (!mounted) return null;
+    const LABEL = 'block mb-2 text-[12px] font-medium text-text-muted';
 
     return createPortal(
-        <div className="fixed inset-0 bg-black/40 backdrop-blur-sm z-[150] flex items-center justify-center p-4 animate-in fade-in duration-200"
-             onClick={onClose}>
-            <div onClick={e => e.stopPropagation()}
-                 className="bg-surface rounded-2xl shadow-lg max-w-md w-full animate-in zoom-in-95 duration-200"
-                 style={{ border: '1px solid var(--border-subtle)' }}>
-
-                {/* Header */}
-                <div className="flex items-center justify-between p-5" style={{ borderBottom: '1px solid var(--border-default)' }}>
-                    <div className="flex items-center gap-3">
-                        <div className="w-9 h-9 rounded-lg flex items-center justify-center"
-                             style={{ background: 'var(--accent-subtle)', color: 'var(--accent)' }}>
-                            <CalendarDays size={16} />
-                        </div>
-                        <h2 className="ds-title">Abwesenheit eintragen</h2>
-                    </div>
-                    <button onClick={onClose} className="btn-ghost p-1.5"><X size={16} /></button>
+        <div className="fixed inset-0 bg-black/40 z-[150] flex items-center justify-center p-4 animate-in fade-in duration-200" onMouseDown={e => { if (e.target === e.currentTarget) onClose(); }}>
+            <form onSubmit={submit} role="dialog" aria-modal="true" aria-label={t('absences.new')} className="w-full max-w-lg max-h-[calc(100dvh-2rem)] overflow-y-auto rounded-2xl bg-surface border border-default shadow-2xl p-7 space-y-6">
+                <div className="flex items-center justify-between">
+                    <h2 className="ds-title">{t('absences.newTitle')}</h2>
+                    <button type="button" onClick={onClose} className="side-icon-btn -mr-2" aria-label={t('common.close')}><X size={17} /></button>
                 </div>
 
-                {/* Body */}
-                <div className="p-5 space-y-4">
-                    {/* Type */}
+                <div className="flex flex-wrap gap-2" role="radiogroup" aria-label={t('absences.kind')}>
+                    {TYPES.map(k => (
+                        <button key={k} type="button" role="radio" aria-checked={type === k} onClick={() => setType(k)} className={`filter-pill h-9 ${type === k ? 'active' : ''}`}>
+                            <AbsenceIcon type={k} size={14} /> {t(`absences.type.${k}`)}
+                        </button>
+                    ))}
+                </div>
+
+                <div className="grid grid-cols-2 gap-4">
+                    <label><span className={LABEL}>{t('absences.from')}</span>
+                        <input type="date" required value={from} onChange={e => { setFrom(e.target.value); if (to < e.target.value) setTo(e.target.value); }} className="input-field" />
+                    </label>
+                    <label><span className={LABEL}>{t('absences.to')}</span>
+                        <input type="date" required min={from} value={to} onChange={e => setTo(e.target.value)} className="input-field" />
+                    </label>
+                </div>
+
+                {singleDay && (
                     <div>
-                        <label className="ds-caption mb-2 block">Typ</label>
-                        <div className="grid grid-cols-2 gap-2">
-                            {TYPES.map(t => {
-                                const Icon = t.icon;
-                                const active = type === t.value;
-                                return (
-                                    <button key={t.value} type="button" onClick={() => setType(t.value)}
-                                        className="text-left p-3 rounded-xl transition-all"
-                                        style={active ? {
-                                            border: '1.5px solid var(--accent)',
-                                            background: 'var(--accent-subtle)',
-                                        } : {
-                                            border: '1.5px solid var(--border-default)',
-                                            background: 'var(--bg-subtle)',
-                                        }}>
-                                        <div className="flex items-center gap-2 mb-1">
-                                            <Icon size={14} style={{ color: active ? 'var(--accent)' : 'var(--text-secondary)' }} />
-                                            <span className="text-xs font-bold text-text-primary">{t.label}</span>
-                                        </div>
-                                        <div className="text-[10px] text-text-muted">{t.description}</div>
-                                    </button>
-                                );
-                            })}
+                        <div className="flex flex-wrap gap-2" role="radiogroup" aria-label={t('absences.extent')}>
+                            {MODES.map(k => (
+                                <button key={k} type="button" role="radio" aria-checked={mode === k} onClick={() => setMode(k)} className={`filter-pill ${mode === k ? 'active' : ''}`}>{t(`absences.mode.${k}`)}</button>
+                            ))}
                         </div>
-                    </div>
-
-                    {/* Date range */}
-                    <div className="grid grid-cols-2 gap-3">
-                        <div>
-                            <label className="ds-caption mb-2 block">Von</label>
-                            <input type="date" value={startDate} onChange={e => setStartDate(e.target.value)}
-                                className="w-full px-3 py-2.5 rounded-xl text-sm font-medium outline-none transition bg-subtle border border-border-strong text-text-primary focus:bg-surface focus:ring-2 focus:ring-accent" />
-                        </div>
-                        <div>
-                            <label className="ds-caption mb-2 block">Bis</label>
-                            <input type="date" value={endDate} onChange={e => setEndDate(e.target.value)}
-                                className="w-full px-3 py-2.5 rounded-xl text-sm font-medium outline-none transition bg-subtle border border-border-strong text-text-primary focus:bg-surface focus:ring-2 focus:ring-accent" />
-                        </div>
-                    </div>
-
-                    {/* Tages-Umfang (nur bei Einzeltag) */}
-                    {isSingleDay && (
-                        <div>
-                            <label className="ds-caption mb-2 block">Umfang</label>
-                            <div className="grid grid-cols-2 gap-2">
-                                {([
-                                    { value: 'full',      label: 'Ganztags',    hint: '' },
-                                    { value: 'morning',   label: 'Vormittag',   hint: VORMITTAG_RANGE },
-                                    { value: 'afternoon', label: 'Nachmittag',  hint: NACHMITTAG_RANGE },
-                                    { value: 'custom',    label: 'Genaue Zeit', hint: 'z.B. 08:15–14:30' },
-                                ] as const).map(opt => {
-                                    const active = dayMode === opt.value;
-                                    return (
-                                        <button key={opt.value} type="button" onClick={() => setDayMode(opt.value)}
-                                            className="px-3 py-2 rounded-lg text-xs font-semibold transition-all text-left"
-                                            style={active ? {
-                                                background: 'var(--accent)', color: 'var(--accent-text)',
-                                            } : {
-                                                background: 'var(--bg-subtle)', color: 'var(--text-secondary)',
-                                                border: '1px solid var(--border-default)',
-                                            }}>
-                                            <div>{opt.label}</div>
-                                            {opt.hint && (
-                                                <div className="text-[10px] font-normal mt-0.5"
-                                                    style={{ color: active ? 'var(--accent-text)' : 'var(--text-muted)', opacity: active ? 0.85 : 1 }}>
-                                                    {opt.hint}
-                                                </div>
-                                            )}
-                                        </button>
-                                    );
-                                })}
+                        {mode === 'custom' && (
+                            <div className="grid grid-cols-2 gap-4 mt-4">
+                                <input type="time" aria-label={t('absences.from')} value={timeFrom} onChange={e => setTimeFrom(e.target.value)} className="input-field" />
+                                <input type="time" aria-label={t('absences.to')} value={timeTo} onChange={e => setTimeTo(e.target.value)} className="input-field" />
                             </div>
-
-                            {/* Exakte Uhrzeiten */}
-                            {dayMode === 'custom' && (
-                                <div className="grid grid-cols-2 gap-3 mt-3">
-                                    <div>
-                                        <label className="ds-caption mb-2 block">Von (Uhrzeit)</label>
-                                        <input type="time" value={startTime} onChange={e => setStartTime(e.target.value)}
-                                            className="w-full px-3 py-2.5 rounded-xl text-sm font-medium outline-none transition bg-subtle border border-border-strong text-text-primary focus:bg-surface focus:ring-2 focus:ring-accent" />
-                                    </div>
-                                    <div>
-                                        <label className="ds-caption mb-2 block">Bis (Uhrzeit)</label>
-                                        <input type="time" value={endTime} onChange={e => setEndTime(e.target.value)}
-                                            className="w-full px-3 py-2.5 rounded-xl text-sm font-medium outline-none transition bg-subtle border border-border-strong text-text-primary focus:bg-surface focus:ring-2 focus:ring-accent" />
-                                    </div>
-                                </div>
-                            )}
-                        </div>
-                    )}
-
-                    {/* Reason */}
-                    <div>
-                        <label className="ds-caption mb-2 block">
-                            Notiz {meta.needsApproval && <span className="text-text-muted normal-case font-normal">— wird mit Anfrage übermittelt</span>}
-                        </label>
-                        <textarea value={reason} onChange={e => setReason(e.target.value)} rows={2}
-                            placeholder={type === 'vacation' ? 'Optional — z.B. "Familienurlaub Italien"' : 'Optional'}
-                            className="w-full px-3 py-2.5 rounded-xl text-sm font-medium outline-none transition bg-subtle border border-border-strong text-text-primary focus:bg-surface focus:ring-2 focus:ring-accent" />
+                        )}
                     </div>
+                )}
 
-                    {/* Working-Day-Anzeige (Tage + Stunden) */}
-                    {type === 'vacation' && days > 0 && (
-                        <div className="flex items-center gap-2 text-xs"
-                             style={{ color: 'var(--text-muted)' }}>
-                            <CalendarDays size={12} />
-                            <span>
-                                <strong style={{ color: 'var(--text-primary)' }}>{fmt(days)} Arbeitstag{days === 1 ? '' : 'e'} ({fmt(hours)} h)</strong>
-                                {' '}werden vom Resturlaub abgezogen (Wochenenden + Feiertage ausgenommen)
-                                {balance != null && <> · {fmt(Math.max(0, balance.remainingHours))} h verbleibend</>}
-                            </span>
-                        </div>
-                    )}
+                <label className="block"><span className={LABEL}>{t('absences.note')}</span>
+                    <textarea value={reason} onChange={e => setReason(e.target.value)} rows={2} placeholder={t('absences.optional')} className="input-field resize-none" />
+                </label>
 
-                    {/* Zu wenig Resturlaub → unbezahlten Urlaub anbieten */}
-                    {lacksVacation && (
-                        <div className="flex items-start gap-2.5 p-3 rounded-xl text-xs"
-                             style={{ background: 'var(--color-warning-subtle)', border: '1px solid var(--color-warning-border)', color: 'var(--color-warning-text)' }}>
-                            <AlertTriangle size={14} className="shrink-0 mt-0.5" />
-                            <div>
-                                <div className="font-bold">Nicht genug Resturlaub</div>
-                                <div className="mt-0.5">Verfügbar sind nur {fmt(Math.max(0, balance!.remainingHours))} h ({fmt(Math.max(0, balance!.remainingDays))} Tage).</div>
-                                <button type="button" onClick={() => setType('unpaid_vacation')}
-                                    className="mt-2 inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg font-semibold transition"
-                                    style={{ background: 'var(--accent)', color: 'var(--accent-text)' }}>
-                                    <Wallet size={12} /> Als unbezahlten Urlaub eintragen
-                                </button>
-                            </div>
-                        </div>
-                    )}
+                {type === 'vacation' && valid && (
+                    <div className={`rounded-xl px-4 py-3 text-[13px] ${left < 0 ? 'bg-warning-subtle text-warning-text' : 'bg-subtle text-text-secondary'}`}>
+                        {t('absences.days', { count: days })}
+                        {' · '}
+                        {left < 0
+                            ? t('absences.notEnough', { days: Math.max(0, balance.remainingDays).toLocaleString(i18n.language) })
+                            : t('absences.leftAfter', { days: left.toLocaleString(i18n.language, { maximumFractionDigits: 1 }) })}
+                        {left < 0 && <button type="button" onClick={() => setType('unpaid_vacation')} className="block mt-1 font-semibold underline underline-offset-4">{t('absences.asUnpaid')}</button>}
+                    </div>
+                )}
+
+                <div className="flex items-center justify-between gap-4">
+                    <span className="text-[12px] text-text-muted">{t(instant ? 'absences.instant' : 'absences.needsApproval')}</span>
+                    <div className="flex gap-2">
+                        <button type="button" onClick={onClose} className="btn-ghost">{t('common.cancel')}</button>
+                        <button type="submit" disabled={saving} className="btn-dark h-10">{t(instant ? 'absences.enter' : 'absences.request')}</button>
+                    </div>
                 </div>
-
-                {/* Footer */}
-                <div className="flex justify-end gap-2 px-5 py-3.5" style={{ borderTop: '1px solid var(--border-default)' }}>
-                    <button onClick={onClose} disabled={submitting} className="btn-ghost px-4 py-2 rounded-xl">Abbrechen</button>
-                    <button onClick={handleSubmit} disabled={submitting}
-                        className="inline-flex items-center gap-2 px-5 py-2 rounded-xl text-[13px] font-semibold transition shadow-sm disabled:opacity-40 disabled:cursor-not-allowed active:scale-[0.98]"
-                        style={{ background: 'var(--accent)', color: 'var(--accent-text)' }}>
-                        {submitting ? <Loader2 size={14} className="animate-spin" /> : <Check size={14} />}
-                        {meta.needsApproval ? 'Anfragen' : 'Eintragen'}
-                    </button>
-                </div>
-            </div>
+            </form>
         </div>,
         document.body,
     );

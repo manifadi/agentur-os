@@ -1,257 +1,247 @@
 'use client';
 
-import React, { useState, useEffect, useMemo, useRef } from 'react';
-import { useSearchParams, useRouter } from 'next/navigation';
-import { useApp } from '../context/AppContext';
-import DashboardView from '../components/Dashboard/DashboardView';
-import TimeEntryModal from '../components/Modals/TimeEntryModal';
-import ClientModal from '../components/Modals/ClientModal';
-import EmployeeModal from '../components/Modals/EmployeeModal';
-import CreateProjectModal from '../components/Modals/CreateProjectModal';
-import ConfirmModal from '../components/Modals/ConfirmModal';
-import { supabase } from '../supabaseClient';
-import { Project, Client, Employee } from '../types';
+import React, { useEffect, useMemo, useState } from 'react';
+import { useRouter, useSearchParams } from 'next/navigation';
+import { useTranslation } from 'react-i18next';
 import { toast } from 'sonner';
-import { isoLocal } from '../utils/date';
-import { findOwnEmployee } from '../utils/employee';
-import { usePageTitle } from '../hooks/usePageTitle';
+import { ChevronDown, Plus, Search, SlidersHorizontal, X } from 'lucide-react';
+import { useApp } from '../context/AppContext';
+import { supabase } from '../supabaseClient';
+import { Project } from '../types';
+import { CLOSED_STATUS, STATUS_OPTIONS, getStatusDot, getStatusSortRank } from '../utils';
 import { useLocalStorage } from '../hooks/useLocalStorage';
+import { usePageTitle } from '../hooks/usePageTitle';
+import { useProjectFigures } from '../hooks/useProjectFigures';
+import MultiSelectDropdown from '../components/Dashboard/MultiSelectDropdown';
+import ConfirmModal from '../components/Modals/ConfirmModal';
+import CreateProjectModal from '../components/Modals/CreateProjectModal';
+import ProjectBoard from '../components/Projects/ProjectBoard';
+import ProjectList from '../components/Projects/ProjectList';
+import ProjectViewPanel, { DEFAULT_VIEW, ProjectViewPrefs, SortOrder } from '../components/Projects/ProjectViewPanel';
+import ClientLogo from '../components/UI/ClientLogo';
+import UserAvatar from '../components/UI/UserAvatar';
+import ViewSwitcher from '../components/UI/ViewSwitcher';
 
-// Projekt-Detail lebt jetzt unter /projekte/[id] (eigene Route → Browser-Back,
-// Deep-Links, kontextsensitiver Zurück-Button). Diese Seite ist nur noch die Liste.
-export default function UebersichtPage() {
-    const { session, projects, clients, employees, members, allocations, fetchData, setClients, setEmployees } = useApp();
-    usePageTitle('Projekte');
+const PAGE_SIZE = 50;
+const PHASES = ['active', 'planned', 'closed', 'all'] as const;
+type Phase = typeof PHASES[number];
+type Layout = 'list' | 'board';
 
-    const activeUser = findOwnEmployee(employees, session);
-    const joinedProjectIds = members
-        ?.filter((m: any) => m.employee_id === activeUser?.id)
-        .map((m: any) => m.project_id) || [];
+/** Im Board ist „Geplant" eine eigene Spalte und gehört darum zu den aktiven Projekten. */
+const inPhase = (p: Project, phase: Phase, board: boolean) => {
+    const closed = CLOSED_STATUS.includes(p.status);
+    if (phase === 'all') return true;
+    if (phase === 'closed') return closed;
+    if (board) return !closed;
+    if (phase === 'planned') return p.status === 'Geplant';
+    return !closed && p.status !== 'Geplant';
+};
+
+const compareBy: Record<SortOrder, (a: Project, b: Project) => number> = {
+    title_asc: (a, b) => a.title.localeCompare(b.title),
+    created_desc: (a, b) => (b.created_at || '').localeCompare(a.created_at || ''),
+    // Ohne Deadline immer ans Ende
+    deadline_asc: (a, b) => (a.deadline || '9999').localeCompare(b.deadline || '9999'),
+    deadline_desc: (a, b) => (b.deadline || '').localeCompare(a.deadline || ''),
+};
+
+export default function ProjektePage() {
+    const { t } = useTranslation();
+    usePageTitle(t('projects.title'));
+    const { currentUser, projects, setProjects, clients, employees, members, allocations, fetchData, activeOrganizationId } = useApp();
     const searchParams = useSearchParams();
     const router = useRouter();
 
-    // Filter persistent (localStorage) — bleiben beim Öffnen/Zurück eines Projekts erhalten
-    const [searchQuery, setSearchQuery] = useLocalStorage<string>('uebersicht:search', '');
-    const [selectedClientIds, setSelectedClientIds] = useLocalStorage<string[]>('uebersicht:clients', []);
-    const [activeStatus, setActiveStatus] = useLocalStorage<string[]>('uebersicht:status', []);
-    const [selectedPmIds, setSelectedPmIds] = useLocalStorage<string[]>('uebersicht:pms', []);
-    const [sortOrder, setSortOrder] = useLocalStorage<'deadline_asc' | 'deadline_desc' | 'created_desc' | 'title_asc'>('uebersicht:sort', 'created_desc');
+    // Bleibt beim Öffnen und Zurückkehren erhalten
+    const [query, setQuery] = useLocalStorage('uebersicht:search', '');
+    const [clientIds, setClientIds] = useLocalStorage<string[]>('uebersicht:clients', []);
+    const [statuses, setStatuses] = useLocalStorage<string[]>('uebersicht:status', []);
+    const [pmIds, setPmIds] = useLocalStorage<string[]>('uebersicht:pms', []);
+    const [sort, setSort] = useLocalStorage<SortOrder>('uebersicht:sort', 'created_desc');
+    const [phase, setPhase] = useLocalStorage<Phase>('uebersicht:phase', 'active');
+    const [layout, setLayout] = useLocalStorage<Layout>('uebersicht:layout', 'list');
+    const board = layout === 'board';
+    const [prefs, setPrefs] = useLocalStorage<ProjectViewPrefs>('uebersicht:view', DEFAULT_VIEW);
 
-    // -- Nur "Meine Projekte": PM, Member, eigene Aufgaben oder Allokationen --
-    const myProjects = useMemo(() => {
-        if (!activeUser) return [];
-        return projects.filter(p => {
-            const isPM = p.project_manager_id === activeUser.id;
-            const hasTasks = p.todos?.some(t => t.assigned_to === activeUser.id && !t.is_done);
-            const isMember = members?.some((m: any) => m.project_id === p.id && m.employee_id === activeUser.id);
-            const hasAllocations = allocations?.some((a: any) => a.project_id === p.id && a.employee_id === activeUser.id && (a.monday + a.tuesday + a.wednesday + a.thursday + a.friday) > 0);
-            return isPM || hasTasks || isMember || hasAllocations;
-        });
-    }, [projects, activeUser, members, allocations]);
+    const [showFilters, setShowFilters] = useState(false);
+    const [showView, setShowView] = useState(false);
+    const [createOpen, setCreateOpen] = useState(false);
+    const [joinTarget, setJoinTarget] = useState<Project | null>(null);
+    const [limit, setLimit] = useState(PAGE_SIZE);
 
-    // Modal States
-    const [clientModalOpen, setClientModalOpen] = useState(false);
-    const [editingClient, setEditingClient] = useState<Client | null>(null);
-    const [employeeModalOpen, setEmployeeModalOpen] = useState(false);
-    const [editingEmployee, setEditingEmployee] = useState<Employee | null>(null);
-    const [createProjectOpen, setCreateProjectOpen] = useState(false);
-    const [todaysHours, setTodaysHours] = useState(0);
-    const [timeModalOpen, setTimeModalOpen] = useState(false);
-    const [pendingProject, setPendingProject] = useState<Project | null>(null);
-    const [joinConfirmOpen, setJoinConfirmOpen] = useState(false);
-    const scrollContainerRef = useRef<HTMLDivElement>(null);
+    useEffect(() => { setLimit(PAGE_SIZE); }, [query, clientIds, statuses, pmIds, sort, phase]);
 
-    const isUserMemberOfProject = (projectId: string) => {
-        if (!activeUser) return false;
-        const project = projects.find(p => p.id === projectId);
-        if (!project) return false;
-        const isPM = project.project_manager_id === activeUser.id;
-        const isMember = members?.some((m: any) => m.project_id === projectId && m.employee_id === activeUser.id);
-        return isPM || isMember;
-    };
-
-    // Deep-Links / Alt-Links umleiten: ?action=create öffnet das Modal,
-    // ?project_id/?projectId → neue Detail-Route (Zusatzparameter bleiben erhalten).
+    // ?action=create öffnet das Modal, alte ?project_id-Links führen zum Projekt.
     useEffect(() => {
-        const action = searchParams.get('action');
-        if (action === 'create') {
-            setCreateProjectOpen(true);
-            const params = new URLSearchParams(searchParams.toString());
+        const params = new URLSearchParams(searchParams.toString());
+        const projectId = params.get('project_id') || params.get('projectId');
+        if (params.get('action') === 'create') {
+            setCreateOpen(true);
             params.delete('action');
-            router.replace(`/uebersicht${params.toString() ? '?' + params.toString() : ''}`);
-            return;
-        }
-
-        const pId = searchParams.get('project_id') || searchParams.get('projectId');
-        if (pId) {
-            const params = new URLSearchParams(searchParams.toString());
+            router.replace(`/uebersicht${params.toString() ? `?${params}` : ''}`);
+        } else if (projectId) {
             params.delete('project_id');
             params.delete('projectId');
-            const qs = params.toString();
-            router.replace(`/projekte/${pId}${qs ? '?' + qs : ''}`);
+            router.replace(`/projekte/${projectId}${params.toString() ? `?${params}` : ''}`);
         }
     }, [searchParams, router]);
 
-    useEffect(() => {
-        if (activeUser) fetchTodaysHours();
-    }, [activeUser]);
+    const memberOf = useMemo(
+        () => new Set<string>(members.filter((m: any) => m.employee_id === currentUser?.id).map((m: any) => m.project_id)),
+        [members, currentUser?.id]);
+    const isMember = (p: Project) => p.project_manager_id === currentUser?.id || memberOf.has(p.id);
 
-    const fetchTodaysHours = async () => {
-        if (!activeUser) return;
-        const today = isoLocal(new Date());
-        const { data } = await supabase.from('time_entries')
-            .select('hours')
-            .eq('employee_id', activeUser.id)
-            .eq('date', today);
-        if (data) setTodaysHours(data.reduce((acc, curr) => acc + (Number(curr.hours) || 0), 0));
+    const scoped = useMemo(() => {
+        if (!currentUser || prefs.allProjects) return projects;
+        const planned = new Set(allocations
+            .filter(a => a.employee_id === currentUser.id && a.monday + a.tuesday + a.wednesday + a.thursday + a.friday > 0)
+            .map(a => a.project_id));
+        return projects.filter(p => p.project_manager_id === currentUser.id || memberOf.has(p.id) || planned.has(p.id)
+            || p.todos?.some(x => x.assigned_to === currentUser.id && !x.is_done));
+    }, [projects, currentUser, prefs.allProjects, allocations, memberOf]);
+
+    const filtered = useMemo(() => {
+        const q = query.trim().toLowerCase();
+        return scoped.filter(p =>
+            (!clientIds.length || clientIds.includes(p.client_id))
+            && (!pmIds.length || pmIds.includes(p.project_manager_id || ''))
+            && (!q || `${p.title} ${p.job_number} ${p.clients?.name ?? ''}`.toLowerCase().includes(q)));
+    }, [scoped, clientIds, pmIds, query]);
+
+    // Ein konkret gewählter Status geht vor der groben Phase.
+    const matches = useMemo(() => filtered
+        .filter(p => (statuses.length ? statuses.includes(p.status) : inPhase(p, phase, board)))
+        .sort((a, b) => getStatusSortRank(a.status) - getStatusSortRank(b.status) || compareBy[sort](a, b)),
+    [filtered, statuses, phase, board, sort]);
+    const visible = matches.slice(0, limit);
+
+    const needsFigures = layout === 'list' && (prefs.columns.includes('budget') || prefs.columns.includes('toBill'));
+    const figures = useProjectFigures(scoped, activeOrganizationId, needsFigures);
+
+    const filterCount = clientIds.length + statuses.length + pmIds.length;
+    const filtersOpen = showFilters || filterCount > 0;
+    const pmOptions = useMemo(() => {
+        const ids = new Set(scoped.map(p => p.project_manager_id));
+        return employees.filter(e => ids.has(e.id));
+    }, [scoped, employees]);
+
+    const open = (p: Project) => (isMember(p) ? router.push(`/projekte/${p.id}`) : setJoinTarget(p));
+
+    const join = async (projectId: string): Promise<boolean> => {
+        if (!currentUser) return false;
+        const { error } = await supabase.from('project_members').insert([{
+            project_id: projectId, employee_id: currentUser.id, organization_id: currentUser.organization_id, role: 'member',
+        }]);
+        if (error) { toast.error(t('projects.joinError')); return false; }
+        await fetchData();
+        toast.success(t('projects.joined'));
+        return true;
     };
 
-    const stats = useMemo(() => {
-        if (!myProjects) return { activeProjects: 0, openTasks: 0, nextDeadline: null };
-        const activeCount = myProjects.filter(p => ['Bearbeitung', 'In Umsetzung'].includes(p.status)).length;
-        const openTaskCount = myProjects.reduce((acc, curr) => acc + ((curr.totalTodos || 0) - (curr.doneTodos || 0)), 0);
-        const today = new Date(); today.setHours(0, 0, 0, 0);
-        const futureProjects = myProjects
-            .filter(proj => proj.deadline && new Date(proj.deadline) >= today)
-            .sort((a, b) => new Date(a.deadline!).getTime() - new Date(b.deadline!).getTime());
-        return { activeProjects: activeCount, openTasks: openTaskCount, nextDeadline: futureProjects[0] || null };
-    }, [myProjects]);
-
-    // -- Handlers --
-    const handleSaveClient = async (clientData: any) => {
-        const p = { ...clientData, organization_id: activeUser?.organization_id };
-        if (editingClient) {
-            const { data } = await supabase.from('clients').update(p).eq('id', editingClient.id).select();
-            if (data) setClients(clients.map(c => c.id === data[0].id ? data[0] : c));
-        } else {
-            const { data } = await supabase.from('clients').insert([p]).select();
-            if (data) setClients([...clients, data[0]].sort((a, b) => a.name.localeCompare(b.name)));
-        }
-        setClientModalOpen(false);
+    const changeStatus = async (project: Project, status: string) => {
+        const apply = (s: string) => setProjects(projects.map(p => (p.id === project.id ? { ...p, status: s } : p)));
+        apply(status);
+        const { error } = await supabase.from('projects').update({ status }).eq('id', project.id);
+        if (error) { apply(project.status); toast.error(t('projects.saveError')); }
     };
 
-    const handleSaveEmployee = async (name: string) => {
-        const initials = name.split(' ').map(n => n[0]).join('').substring(0, 2).toUpperCase();
-        const p = { name, initials };
-        if (editingEmployee) {
-            const { data } = await supabase.from('employees').update(p).eq('id', editingEmployee.id).select();
-            if (data) setEmployees(employees.map(e => e.id === data[0].id ? data[0] : e));
-        } else {
-            const { data } = await supabase.from('employees').insert([p]).select();
-            if (data) setEmployees([...employees, data[0]]);
-        }
-        setEmployeeModalOpen(false);
-    };
-
-    const handleCreateProject = async (data: { title: string; jobNr: string; clientId: string; pmId: string; deadline?: string }) => {
-        const { data: newProject, error } = await supabase.from('projects').insert([{
-            title: data.title, job_number: data.jobNr, client_id: data.clientId, project_manager_id: data.pmId || null, status: 'Bearbeitung', deadline: data.deadline || null, organization_id: activeUser?.organization_id
+    const create = async (d: { title: string; jobNr: string; clientId: string; pmId: string; deadline?: string }) => {
+        const { data, error } = await supabase.from('projects').insert([{
+            title: d.title, job_number: d.jobNr, client_id: d.clientId, project_manager_id: d.pmId || null,
+            status: 'Bearbeitung', deadline: d.deadline || null, organization_id: currentUser?.organization_id,
         }]).select().single();
-        if (error) { toast.error('Projekt konnte nicht erstellt werden.'); return; }
-        if (newProject && activeUser) {
+        if (error) { toast.error(t('projects.createError')); return; }
+        if (currentUser) {
             await supabase.from('project_members').insert([{
-                project_id: newProject.id, employee_id: activeUser.id, organization_id: activeUser.organization_id, role: 'member'
+                project_id: data.id, employee_id: currentUser.id, organization_id: currentUser.organization_id, role: 'member',
             }]);
         }
         fetchData();
-        setCreateProjectOpen(false);
-        toast.success(`„${data.title}" wurde erstellt.`);
-    };
-
-    const openProject = (projectId: string) => router.push(`/projekte/${projectId}`);
-
-    const handleSelectProject = (project: Project) => {
-        if (!isUserMemberOfProject(project.id)) {
-            setPendingProject(project);
-            setJoinConfirmOpen(true);
-            return;
-        }
-        openProject(project.id);
-    };
-
-    const handleConfirmJoin = async () => {
-        if (!pendingProject || !activeUser) return;
-        await handleJoinProject(pendingProject.id);
-        setJoinConfirmOpen(false);
-        const target = pendingProject.id;
-        setPendingProject(null);
-        openProject(target);
-    };
-
-    const handleCancelJoin = () => {
-        setJoinConfirmOpen(false);
-        setPendingProject(null);
-    };
-
-    const handleJoinProject = async (projectId: string) => {
-        if (!activeUser) return;
-        const { error } = await supabase.from('project_members').insert([{
-            project_id: projectId, employee_id: activeUser.id, organization_id: activeUser.organization_id, role: 'member'
-        }]);
-        if (error) { toast.error('Beitritt fehlgeschlagen.'); return; }
-        fetchData();
-        toast.success('Projekt beigetreten.');
+        setCreateOpen(false);
+        toast.success(t('projects.created', { title: d.title }));
     };
 
     return (
-        <div className="h-full w-full">
-            <div ref={scrollContainerRef} className="h-full overflow-y-auto p-4 md:p-8">
-                <DashboardView
-                    projects={myProjects}
-                    clients={clients}
-                    employees={employees}
-                    stats={stats}
-                    onSelectProject={handleSelectProject}
-                    onOpenCreateModal={() => setCreateProjectOpen(true)}
-                    todaysHours={todaysHours}
-                    onAddTime={() => setTimeModalOpen(true)}
-                    searchQuery={searchQuery}
-                    setSearchQuery={setSearchQuery}
-                    selectedClientIds={selectedClientIds}
-                    setSelectedClientIds={setSelectedClientIds}
-                    activeStatus={activeStatus}
-                    setActiveStatus={setActiveStatus}
-                    selectedPmIds={selectedPmIds}
-                    setSelectedPmIds={setSelectedPmIds}
-                    sortOrder={sortOrder}
-                    setSortOrder={setSortOrder}
-                />
+        <div className="page">
+            <header className="page-head">
+                <h1 className="ds-display">{t('projects.title')} <span className="ml-2 text-text-placeholder">{matches.length}</span></h1>
+                <div className="flex flex-wrap items-center gap-2">
+                    <ViewSwitcher<Layout>
+                        value={layout} onChange={setLayout}
+                        options={[{ value: 'list', label: t('projects.list') }, { value: 'board', label: t('projects.board') }]}
+                    />
+                    <button onClick={() => setShowView(true)} className="btn-secondary bg-surface h-10 w-10 p-0" title={t('projects.viewTitle')} aria-label={t('projects.viewTitle')}>
+                        <SlidersHorizontal size={15} />
+                    </button>
+                    <button onClick={() => setCreateOpen(true)} className="btn-create"><Plus size={15} /> {t('projects.project')}</button>
+                </div>
+            </header>
+
+            <div className="flex flex-wrap items-center gap-2 mb-6">
+                {PHASES.filter(p => !board || p !== 'planned').map(p => {
+                    const active = !statuses.length && (phase === p || (board && phase === 'planned' && p === 'active'));
+                    return (
+                        <button key={p} onClick={() => { setPhase(p); setStatuses([]); }} aria-pressed={active} className={`filter-pill ${active ? 'active' : ''}`}>
+                            {t(`projects.phase.${p}`)} {filtered.filter(x => inPhase(x, p, board)).length}
+                        </button>
+                    );
+                })}
+                {!filtersOpen && (
+                    <button onClick={() => setShowFilters(true)} className="filter-pill border-dashed bg-transparent text-text-muted">+ {t('projects.filter')}</button>
+                )}
+                {filtersOpen && (
+                    <>
+                        <MultiSelectDropdown
+                            label={t('projects.clients')} selectedIds={clientIds} onChange={setClientIds} searchable={clients.length > 6} width={300}
+                            items={clients.map(c => ({ id: c.id, label: c.name, leading: <ClientLogo src={c.logo_url} name={c.name} size={20} rounded="rounded" /> }))}
+                        />
+                        <MultiSelectDropdown
+                            label={t('projects.statusLabel')} selectedIds={statuses} onChange={setStatuses}
+                            items={STATUS_OPTIONS.map(s => ({ id: s, label: t(`projects.status.${s}`, s), leading: <span className={`block w-2 h-2 rounded-full ${getStatusDot(s)}`} /> }))}
+                        />
+                        <MultiSelectDropdown
+                            label={t('projects.pm')} selectedIds={pmIds} onChange={setPmIds} searchable={pmOptions.length > 6}
+                            items={pmOptions.map(e => ({ id: e.id, label: e.name, leading: <UserAvatar src={e.avatar_url} name={e.name} initials={e.initials} size="xs" /> }))}
+                        />
+                        <button
+                            onClick={() => { setShowFilters(false); setClientIds([]); setStatuses([]); setPmIds([]); }}
+                            className="side-icon-btn" title={t('projects.clearFilters')} aria-label={t('projects.clearFilters')}
+                        >
+                            <X size={15} />
+                        </button>
+                    </>
+                )}
+                <label className="relative ml-auto">
+                    <Search size={14} className="absolute left-3 top-1/2 -translate-y-1/2 text-text-muted" />
+                    <input type="search" value={query} onChange={e => setQuery(e.target.value)} placeholder={t('projects.search')} aria-label={t('projects.search')} className="input-field h-9 py-0 pl-9 w-64 bg-surface" />
+                </label>
             </div>
 
-            {/* Modals */}
-            <ClientModal isOpen={clientModalOpen} client={editingClient} onClose={() => setClientModalOpen(false)} onSave={handleSaveClient} />
-            <EmployeeModal isOpen={employeeModalOpen} employee={editingEmployee} onClose={() => setEmployeeModalOpen(false)} onSave={handleSaveEmployee} onDelete={async () => { }} />
-            <CreateProjectModal
-                isOpen={createProjectOpen}
-                clients={clients}
-                employees={employees}
-                projects={projects}
-                joinedProjectIds={joinedProjectIds}
-                currentUserId={activeUser?.id || ''}
-                onClose={() => setCreateProjectOpen(false)}
-                onCreate={handleCreateProject}
-                onJoin={handleJoinProject}
-            />
-            {activeUser && (
-                <TimeEntryModal
-                    isOpen={timeModalOpen}
-                    onClose={() => setTimeModalOpen(false)}
-                    currentUser={activeUser}
-                    projects={projects}
-                    onEntryCreated={() => { fetchTodaysHours(); setTimeModalOpen(false); }}
-                />
-            )}
+            {layout === 'board'
+                ? <ProjectBoard projects={matches} onSelectProject={open} onStatusChange={changeStatus} />
+                : (
+                    <>
+                        <ProjectList projects={visible} onSelectProject={open} columns={prefs.columns} density={prefs.density} figures={figures} />
+                        {matches.length > limit && (
+                            <button onClick={() => setLimit(l => l + PAGE_SIZE)} className="btn-ghost mx-auto mt-5">
+                                <ChevronDown size={14} /> {t('projects.more', { count: matches.length - limit })}
+                            </button>
+                        )}
+                    </>
+                )}
 
-            {/* Beitritts-Bestätigung beim Öffnen eines fremden Projekts */}
+            {showView && <ProjectViewPanel prefs={prefs} onChange={setPrefs} sort={sort} onSort={setSort} onClose={() => setShowView(false)} />}
+            <CreateProjectModal
+                isOpen={createOpen} clients={clients} employees={employees} projects={projects}
+                joinedProjectIds={Array.from(memberOf)} currentUserId={currentUser?.id || ''}
+                onClose={() => setCreateOpen(false)} onCreate={create} onJoin={async id => { await join(id); }}
+            />
             <ConfirmModal
-                isOpen={joinConfirmOpen}
-                title="Projekt beitreten?"
-                message={`Du bist dem Projekt „${pendingProject?.title}" noch nicht zugewiesen. Möchtest du dich jetzt zuweisen?`}
-                onConfirm={handleConfirmJoin}
-                onCancel={handleCancelJoin}
-                confirmText="Zuweisen"
-                cancelText="Abbrechen"
-                type="info"
+                isOpen={!!joinTarget} type="info"
+                title={t('projects.joinTitle')} message={t('projects.joinText', { title: joinTarget?.title })}
+                confirmText={t('projects.join')} cancelText={t('common.cancel')}
+                onConfirm={async () => { const p = joinTarget!; setJoinTarget(null); if (await join(p.id)) router.push(`/projekte/${p.id}`); }}
+                onCancel={() => setJoinTarget(null)}
             />
         </div>
     );

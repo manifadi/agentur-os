@@ -1,495 +1,264 @@
 'use client';
-import React, { useState, useEffect, useRef } from 'react';
-import { ChevronLeft, ChevronRight, Plus, AlertCircle, X } from 'lucide-react';
-import { Employee, CalendarEvent, CalendarView } from '../../types';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useRouter } from 'next/navigation';
+import { useTranslation } from 'react-i18next';
 import { toast } from 'sonner';
-import { supabase } from '../../supabaseClient';
+import { Plus, X } from 'lucide-react';
+import { useApp } from '../../context/AppContext';
 import { useCalendarData, type SyncError } from '../../context/CalendarDataContext';
+import { useLocalStorage } from '../../hooks/useLocalStorage';
+import { supabase } from '../../supabaseClient';
+import { Absence, CalendarEvent, CalendarView, Employee, ParsedExternalEvent } from '../../types';
+import { holidaysInMonth, shownAbsenceType } from '../../utils/absences';
 import { currentAccessToken } from '../../utils/authFetch';
-import { getWeekDays, isSameDay } from './views/WeekView';
-import { getEmployeeColor } from './CalendarSidebar';
-import CalendarSidebar from './CalendarSidebar';
-import EventModal, { ExternalEditContext } from './EventModal';
-import EventDetailModal from './EventDetailModal';
-import WeekView from './views/WeekView';
-import DayView from './views/DayView';
-import MonthView from './views/MonthView';
-import ViewSwitcher from '../UI/ViewSwitcher';
+import { CalItem, absenceItem, employeeColor, monthGrid, onDay, toItem } from '../../utils/calendar';
+import { addDays, isoLocal, mondayOf } from '../../utils/date';
+import { ABSENCE_STYLE } from '../Absences/styles';
+import TimeEntryModal from '../Modals/TimeEntryModal';
 import PeriodNavigator from '../UI/PeriodNavigator';
+import ViewSwitcher from '../UI/ViewSwitcher';
+import CalendarFilters from './CalendarFilters';
+import { ItemActions } from './EventChip';
+import EventDetailModal from './EventDetailModal';
+import EventModal, { ExternalEditContext } from './EventModal';
+import MonthGrid from './MonthGrid';
+import TimeGrid from './TimeGrid';
 
-interface Props {
-    employees: Employee[];
-    currentUser?: Employee;
-}
+interface Draft { event: CalendarEvent | null; external: ExternalEditContext | null; start?: Date; allDay?: boolean }
 
-const VIEW_LABELS: Record<CalendarView, string> = { day: 'Tag', week: 'Woche', month: 'Monat' };
+const startOfDay = (d: Date) => new Date(d.getFullYear(), d.getMonth(), d.getDate());
 
-export default function CalendarPage({ employees, currentUser }: Props) {
-    if (!currentUser) return (
-        <div className="flex h-full items-center justify-center text-sm" style={{ color: 'var(--text-muted)' }}>Lade Kalender...</div>
-    );
-
-    const organizationId = (currentUser as any).organization_id as string;
-
+export default function CalendarPage({ me, employees }: { me: Employee; employees: Employee[] }) {
+    const { t, i18n } = useTranslation();
+    const router = useRouter();
+    const { projects, agencySettings } = useApp();
+    const orgId = me.organization_id!;
     const {
-        setRange,
-        visibleEmployeeIds, setVisibleEmployeeIds,
-        ownEvents, teamEvents,
-        externalCalendars, externalEvents, teamExternalEvents,
-        hiddenEventIds, hiddenExternalKeys,
-        syncErrors,
-        refreshExternals,
-        refreshExternalCalendars,
-        hideEventLocally, hideExternalEvent,
+        setRange, visibleEmployeeIds, setVisibleEmployeeIds, ownEvents, teamEvents, externalCalendars, externalEvents, teamExternalEvents,
+        hiddenEventIds, hiddenExternalKeys, syncErrors, refreshExternals, refreshExternalCalendars, hideEventLocally, hideExternalEvent,
     } = useCalendarData();
 
     const [view, setView] = useState<CalendarView>('week');
-    const [anchor, setAnchor] = useState(new Date());
-    const [selectedDate, setSelectedDate] = useState(new Date());
+    const [anchor, setAnchor] = useState(() => startOfDay(new Date()));
+    const [showOwn, setShowOwn] = useState(true);
+    const [showAbsences, setShowAbsences] = useLocalStorage('cal:absences', true);
+    const [absences, setAbsences] = useState<Absence[]>([]);
+    const [draft, setDraft] = useState<Draft | null>(null);
+    const [detail, setDetail] = useState<CalItem | null>(null);
+    const [booking, setBooking] = useState<CalItem | null>(null);
+    const [errorsHidden, setErrorsHidden] = useState(false);
 
-    const [showModal, setShowModal] = useState(false);
-    const [editEvent, setEditEvent] = useState<CalendarEvent | null>(null);
-    const [externalEditCtx, setExternalEditCtx] = useState<ExternalEditContext | null>(null);
-    const [modalDefaultStart, setModalDefaultStart] = useState<Date | undefined>();
-    const [modalDefaultEnd, setModalDefaultEnd] = useState<Date | undefined>();
-    const [modalAllDay, setModalAllDay] = useState(false);
-    const [detailEvent, setDetailEvent] = useState<any | null>(null);
-
-    const [showOwnEvents, setShowOwnEvents] = useState(true);
-    const [dismissedErrors, setDismissedErrors] = useState(false);
-
-    // ── Sichtbare Kollegen: persistiert + sinnvoller Default ──────────────
-    // Bisher startete die Liste leer → ein Kollege sah beim Öffnen des
-    // Kalenders NICHTS vom Team, obwohl Kalender freigegeben waren. Default
-    // jetzt: alle Kollegen, die ihren Vela-Kalender fürs Team freigegeben
-    // haben (calendar_shared_with_team !== false; das ist der Standard).
-    // Manuelle Auswahl wird in localStorage gemerkt.
-    const visibleKey = `cal:visibleEmployees:${organizationId}`;
-    const didInitVisible = useRef(false);
-
+    // Sichtbare Kollegen: gemerkte Auswahl, sonst alle mit freigegebenem Kalender.
+    const teamKey = `cal:visibleEmployees:${orgId}`;
+    const teamReady = useRef(false);
     useEffect(() => {
-        if (didInitVisible.current || employees.length === 0) return;
-        didInitVisible.current = true;
+        if (teamReady.current || employees.length === 0) return;
+        teamReady.current = true;
         let stored: string[] | null = null;
-        try {
-            const raw = window.localStorage.getItem(visibleKey);
-            if (raw !== null) stored = JSON.parse(raw);
-        } catch { /* ignore */ }
-        if (stored) {
-            // Nur noch existierende Kollegen behalten.
-            setVisibleEmployeeIds(stored.filter(id => id !== currentUser.id && employees.some(e => e.id === id)));
-        } else {
-            setVisibleEmployeeIds(
-                employees
-                    .filter(e => e.id !== currentUser.id && e.calendar_shared_with_team !== false)
-                    .map(e => e.id),
-            );
-        }
-        // eslint-disable-next-line react-hooks/exhaustive-deps
-    }, [employees, organizationId]);
+        try { stored = JSON.parse(localStorage.getItem(teamKey) ?? 'null'); } catch { /* unlesbar = keine Auswahl */ }
+        setVisibleEmployeeIds(employees
+            .filter(e => e.id !== me.id && (stored ? stored.includes(e.id) : e.calendar_shared_with_team !== false))
+            .map(e => e.id));
+    }, [employees, me.id, teamKey, setVisibleEmployeeIds]);
+    const setTeam = (ids: string[]) => {
+        setVisibleEmployeeIds(ids);
+        try { localStorage.setItem(teamKey, JSON.stringify(ids)); } catch { /* nur Komfort */ }
+    };
+
+    useEffect(() => { if (syncErrors.length > 0) setErrorsHidden(false); }, [syncErrors]);
+
+    const range = useMemo(() => {
+        if (view === 'day') return [anchor];
+        if (view === 'week') return Array.from({ length: 7 }, (_, i) => addDays(mondayOf(anchor), i));
+        return monthGrid(anchor);
+    }, [view, anchor]);
+    const from = range[0];
+    const to = range[range.length - 1];
+
+    useEffect(() => { setRange(from, new Date(addDays(to, 1).getTime() - 1)); }, [from, to, setRange]);
 
     useEffect(() => {
-        if (!didInitVisible.current) return;
-        try { window.localStorage.setItem(visibleKey, JSON.stringify(visibleEmployeeIds)); } catch { /* ignore */ }
-        // eslint-disable-next-line react-hooks/exhaustive-deps
-    }, [visibleEmployeeIds]);
-
-    useEffect(() => {
-        if (syncErrors.length > 0) setDismissedErrors(false);
-    }, [syncErrors]);
-
-    const weekDays = getWeekDays(anchor);
-
-    // Push range to provider whenever view/anchor changes
-    useEffect(() => {
-        let from: Date, to: Date;
-        if (view === 'day') {
-            from = new Date(anchor); from.setHours(0, 0, 0, 0);
-            to = new Date(anchor); to.setHours(23, 59, 59, 999);
-        } else if (view === 'week') {
-            const days = getWeekDays(anchor);
-            from = new Date(days[0]); from.setHours(0, 0, 0, 0);
-            to = new Date(days[6]); to.setHours(23, 59, 59, 999);
-        } else {
-            from = new Date(anchor.getFullYear(), anchor.getMonth(), 1, 0, 0, 0, 0);
-            to = new Date(anchor.getFullYear(), anchor.getMonth() + 1, 0, 23, 59, 59, 999);
-        }
-        setRange(from, to);
-    }, [view, anchor, setRange]);
-
-    // Keyboard shortcuts
-    useEffect(() => {
-        const handler = (e: KeyboardEvent) => {
-            if ((e.target as HTMLElement).tagName === 'INPUT' || (e.target as HTMLElement).tagName === 'TEXTAREA') return;
-            if (showModal) return;
-            switch (e.key) {
-                case 'T': case 't': goToday(); break;
-                case 'W': case 'w': setView('week'); break;
-                case 'M': case 'm': setView('month'); break;
-                case 'D': case 'd': setView('day'); break;
-                case 'ArrowLeft': e.preventDefault(); navigate(-1); break;
-                case 'ArrowRight': e.preventDefault(); navigate(1); break;
-                case 'N': case 'n': e.preventDefault(); openCreate(); break;
-            }
+        if (!showAbsences) return;
+        let stale = false;
+        const load = async () => {
+            const { data, error } = await supabase.from('absences').select('*')
+                .eq('organization_id', orgId).eq('status', 'approved').lte('start_date', isoLocal(to)).gte('end_date', isoLocal(from));
+            if (stale) return;
+            if (error) toast.error(t('absences.loadError'), { id: 'cal-absences' });
+            else setAbsences(data as Absence[]);
         };
-        window.addEventListener('keydown', handler);
-        return () => window.removeEventListener('keydown', handler);
-        // eslint-disable-next-line react-hooks/exhaustive-deps
-    }, [showModal, view]);
+        load();
+        const ch = supabase.channel(`calendar-absences:${orgId}`)
+            .on('postgres_changes' as any, { event: '*', schema: 'public', table: 'absences', filter: `organization_id=eq.${orgId}` }, load)
+            .subscribe();
+        return () => { stale = true; supabase.removeChannel(ch); };
+    }, [showAbsences, orgId, from, to, t]);
 
-    const navigate = (dir: -1 | 1) => {
-        setAnchor(prev => {
-            const d = new Date(prev);
-            if (view === 'day') d.setDate(d.getDate() + dir);
-            if (view === 'week') d.setDate(d.getDate() + dir * 7);
-            if (view === 'month') d.setMonth(d.getMonth() + dir);
-            return d;
+    const country: string = (agencySettings as any)?.country_code || 'DE';
+    const state: string | null = (agencySettings as any)?.federal_state || null;
+    const holidays = useMemo(() => {
+        const map = new Map<string, string>();
+        const months = new Set(range.map(d => d.getFullYear() * 12 + d.getMonth()));
+        months.forEach(m => holidaysInMonth(Math.floor(m / 12), m % 12, country, state).forEach((name, d) => map.set(isoLocal(new Date(Math.floor(m / 12), m % 12, d)), name)));
+        return map;
+    }, [range, country, state]);
+
+    const items = useMemo(() => {
+        const name = (id?: string) => employees.find(e => e.id === id)?.name;
+        const own = showOwn ? ownEvents.filter(e => !hiddenEventIds.has(e.id)) : [];
+        const denied = new Set(employees.filter(e => e.calendar_shared_with_team === false).map(e => e.id));
+        const team = teamEvents.filter(e => !denied.has(e.employee_id));
+        // In Vela gespeicherte und nach außen gespiegelte Termine kommen vom Anbieter zurück: nur das Original zeigen.
+        const mirrored = new Set([...own, ...team].map(e => e.source_external_id).filter(Boolean));
+        const shown = (e: ParsedExternalEvent) => !(e.uid && mirrored.has(e.uid)) && !hiddenExternalKeys.has(`${e.uid || ''}|${e.externalCalendarId}`);
+        const list: CalItem[] = [
+            ...own.map(e => toItem('own', e, e.color)),
+            ...externalEvents.filter(e => shown(e) && externalCalendars.some(c => c.id === e.externalCalendarId && c.is_visible))
+                .map(e => toItem('external', e, externalCalendars.find(c => c.id === e.externalCalendarId)!.color)),
+            ...team.map(e => toItem('team', e, employeeColor(e.employee_id), name(e.employee_id))),
+            ...teamExternalEvents.filter(shown).map(e => toItem('team', e, employeeColor(e.ownerEmployeeId || ''), name(e.ownerEmployeeId))),
+        ];
+        if (showAbsences) {
+            list.push(...absences.filter(a => a.employee_id === me.id || visibleEmployeeIds.includes(a.employee_id)).map(a => {
+                const type = shownAbsenceType(a, me, employees);
+                return absenceItem(a, `${name(a.employee_id) ?? ''} · ${t(`absences.type.${type}`)}`, type === 'home_office' ? 'var(--text-placeholder)' : ABSENCE_STYLE[type].dot);
+            }));
+        }
+        return list;
+    }, [ownEvents, teamEvents, externalEvents, teamExternalEvents, externalCalendars, hiddenEventIds, hiddenExternalKeys, employees, absences, visibleEmployeeIds, showOwn, showAbsences, me, t]);
+
+    // Samstag und Sonntag nur, wenn dort etwas liegt.
+    const days = view === 'week' ? (() => {
+        const weekend = range.slice(5).some(d => isoLocal(d) === isoLocal(new Date()) || items.some(i => onDay(i, d) && i.kind !== 'absence'));
+        return weekend ? range : range.slice(0, 5);
+    })() : range;
+
+    const move = useCallback((dir: 1 | -1) => setAnchor(a => view === 'month'
+        ? new Date(a.getFullYear(), a.getMonth() + dir, 1)
+        : addDays(a, view === 'week' ? dir * 7 : dir)), [view]);
+    const openDay = (d: Date) => { setAnchor(d); setView('day'); };
+    const create = (start?: Date, allDay?: boolean) => setDraft({ event: null, external: null, start, allDay });
+
+    const busy = !!draft || !!detail || !!booking;
+    useEffect(() => {
+        const onKey = (e: KeyboardEvent) => {
+            const el = e.target as HTMLElement;
+            if (busy || e.metaKey || e.ctrlKey || e.altKey || el.isContentEditable || ['INPUT', 'TEXTAREA', 'SELECT'].includes(el.tagName)) return;
+            if (document.querySelector('[aria-modal="true"]')) return;
+            const run: Record<string, () => void> = {
+                t: () => setAnchor(startOfDay(new Date())), d: () => setView('day'), w: () => setView('week'), m: () => setView('month'),
+                arrowleft: () => move(-1), arrowright: () => move(1), n: () => setDraft({ event: null, external: null }),
+            };
+            const action = run[e.key.toLowerCase()];
+            if (action) { e.preventDefault(); action(); }
+        };
+        window.addEventListener('keydown', onKey);
+        return () => window.removeEventListener('keydown', onKey);
+    }, [busy, move]);
+
+    const actions: ItemActions = {
+        onOpen: item => {
+            if (item.kind === 'absence') router.push('/abwesenheiten');
+            else if (item.kind === 'own') setDraft({ event: item.event as CalendarEvent, external: null });
+            else setDetail(item);
+        },
+        onHide: item => { const e = item.event as ParsedExternalEvent; hideExternalEvent(e.uid!, e.externalCalendarId); },
+        onBook: setBooking,
+    };
+
+    const writable = (item: CalItem | null) => {
+        const e = item?.event;
+        return e && 'externalCalendarId' in e && e.uid ? externalCalendars.find(c => c.id === e.externalCalendarId && c.is_writable) : undefined;
+    };
+    const editExternal = () => {
+        const cal = writable(detail)!;
+        const e = detail!.event as ParsedExternalEvent;
+        setDetail(null);
+        setDraft({
+            external: { calendar: cal, uid: e.uid! },
+            event: {
+                id: e.id, organization_id: orgId, employee_id: me.id, title: e.title, description: e.description ?? null, location: e.location ?? null,
+                start_at: e.start_at, end_at: e.end_at, all_day: e.all_day, color: 'blue', attendees: [], visibility: 'public',
+                meeting_url: e.meeting_url ?? null, source_external_id: e.uid, target_calendar_id: cal.id,
+            } as unknown as CalendarEvent,
         });
     };
 
-    const goToday = () => { setAnchor(new Date()); setSelectedDate(new Date()); };
-
-    const handleSelectDate = (d: Date) => {
-        setSelectedDate(d);
-        setAnchor(d);
-        setView('day');
-    };
-
-    const headerTitle = () => {
-        if (view === 'day') return anchor.toLocaleDateString('de-AT', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' });
-        if (view === 'week') {
-            const d = weekDays;
-            if (d[0].getMonth() === d[6].getMonth())
-                return `${d[0].toLocaleDateString('de-AT', { month: 'long', year: 'numeric' })}`;
-            return `${d[0].toLocaleDateString('de-AT', { month: 'short' })} – ${d[6].toLocaleDateString('de-AT', { month: 'long', year: 'numeric' })}`;
-        }
-        return anchor.toLocaleDateString('de-AT', { month: 'long', year: 'numeric' });
-    };
-
-    // Kompakte Periode für den PeriodNavigator (KW / Monat / Tag)
-    const isoWeek = (date: Date) => {
-        const d = new Date(Date.UTC(date.getFullYear(), date.getMonth(), date.getDate()));
-        const dayNum = d.getUTCDay() || 7;
-        d.setUTCDate(d.getUTCDate() + 4 - dayNum);
-        const yearStart = new Date(Date.UTC(d.getUTCFullYear(), 0, 1));
-        return Math.ceil((((d.getTime() - yearStart.getTime()) / 86400000) + 1) / 7);
-    };
-    const navCenterLabel = view === 'day'
-        ? anchor.toLocaleDateString('de-AT', { weekday: 'short', day: '2-digit', month: '2-digit' })
-        : view === 'week'
-            ? `KW ${isoWeek(anchor)}`
-            : anchor.toLocaleDateString('de-AT', { month: 'long', year: 'numeric' });
-    const navHoverLabel = view === 'day' ? 'Heute' : view === 'week' ? 'Aktuelle Woche' : 'Aktueller Monat';
-
-    const openCreate = (start?: Date, end?: Date, allDay?: boolean) => {
-        setEditEvent(null);
-        setExternalEditCtx(null);
-        setModalDefaultStart(start);
-        setModalDefaultEnd(end);
-        setModalAllDay(allDay ?? false);
-        setShowModal(true);
-    };
-
-    const openEdit = (ev: CalendarEvent) => {
-        setEditEvent(ev);
-        setExternalEditCtx(null);
-        setModalDefaultStart(undefined);
-        setShowModal(true);
-    };
-
-    const openDetail = (ev: any) => {
-        setDetailEvent(ev);
-    };
-
-    // Externes Event (Google/Outlook/CalDAV) direkt bearbeiten — sofern der
-    // zugehörige Kalender beschreibbar ist. Schreibt direkt zum Provider zurück.
-    const openExternalEdit = (ev: any) => {
-        const cal = externalCalendars.find(c => c.id === ev.externalCalendarId);
-        if (!cal || !cal.is_writable || !ev.uid) return;
-        const synthetic: CalendarEvent = {
-            id: ev.id,
-            organization_id: organizationId,
-            employee_id: currentUser.id,
-            title: ev.title,
-            description: ev.description ?? null,
-            location: ev.location ?? null,
-            start_at: ev.start_at,
-            end_at: ev.end_at,
-            all_day: ev.all_day,
-            color: 'blue',
-            attendees: [],
-            visibility: 'public',
-            meeting_url: ev.meeting_url ?? null,
-            source_external_id: ev.uid,
-            target_calendar_id: cal.id,
-        } as CalendarEvent;
-        setEditEvent(synthetic);
-        setExternalEditCtx({ calendar: cal, uid: ev.uid });
-        setDetailEvent(null);
-        setModalDefaultStart(undefined);
-        setShowModal(true);
-    };
-
-    const onMonthDayClick = (d: Date) => { openCreate(d, undefined, true); };
-
-    const toggleEmployee = (id: string) => {
-        setVisibleEmployeeIds(prev => prev.includes(id) ? prev.filter(x => x !== id) : [...prev, id]);
-    };
-
-    const toggleExternal = async (id: string) => {
-        const cal = externalCalendars.find(c => c.id === id);
-        if (!cal) return;
-        await supabase.from('external_calendars').update({ is_visible: !cal.is_visible }).eq('id', id);
-        // Realtime subscription on external_calendars will sync state automatically.
-    };
-
-    // "Erneut anmelden" — OAuth-Init-Route leitet die Identität aus dem
-    // Access-Token ab (at). Token wird beim Klick frisch geholt, damit es nicht
-    // abgelaufen ist. Spiegelt den Connect-Flow aus CalendarProviderModal.
-    const handleReauth = async (e: SyncError) => {
-        const base = e.providerType === 'google'
-            ? '/api/auth/google-calendar'
-            : (e.providerType === 'outlook' || e.providerType === 'teams')
-                ? '/api/auth/microsoft'
-                : null;
-        if (!base) return;
+    const reconnect = async (e: SyncError) => {
         const at = await currentAccessToken();
-        if (!at) { toast.error('Sitzung abgelaufen — bitte Seite neu laden und erneut versuchen.'); return; }
+        if (!at) { toast.error(t('calendar.sessionExpired')); return; }
         const params = new URLSearchParams({ at, name: e.calendarName, returnUrl: '/kalender' });
-        window.location.href = `${base}?${params}`;
+        window.location.href = `${e.providerType === 'google' ? '/api/auth/google-calendar' : '/api/auth/microsoft'}?${params}`;
     };
 
-    // Filter events
-    const filteredOwnEvents = showOwnEvents
-        ? ownEvents.filter(e => !hiddenEventIds.has(e.id))
-        : [];
-
-    // Vela-Kalender-Freigabe des Besitzers respektieren (default: erlaubt).
-    const teamShareDenied = new Set(
-        employees.filter(e => e.calendar_shared_with_team === false).map(e => e.id),
-    );
-    const coloredTeamEvents = teamEvents
-        .filter(e => !teamShareDenied.has(e.employee_id))
-        .map(e => ({ ...e, color: getEmployeeColor(e.employee_id) as any }));
-
-    // Dedup intern ↔ extern: ein in Vela gespeicherter & nach extern gespiegelter
-    // Termin kommt vom Provider zurück — wir zeigen nur die interne Kopie.
-    const internalExtIds = new Set(
-        [...filteredOwnEvents, ...coloredTeamEvents]
-            .map(e => e.source_external_id)
-            .filter(Boolean) as string[],
-    );
-
-    const visibleExternal = externalEvents.filter(e => {
-        if (!externalCalendars.find(c => c.id === e.externalCalendarId && c.is_visible)) return false;
-        if (e.uid && internalExtIds.has(e.uid)) return false;
-        const key = `${e.uid || ''}|${e.externalCalendarId}`;
-        if (hiddenExternalKeys.has(key)) return false;
-        return true;
-    });
-
-    // Freigegebene externe Termine aktivierter Kollegen — pro Mitarbeiter eingefärbt,
-    // Herkunfts-Kalender bewusst nicht differenziert.
-    const visibleTeamExternal = teamExternalEvents
-        .filter(e => !(e.uid && internalExtIds.has(e.uid)))
-        .filter(e => !hiddenExternalKeys.has(`${e.uid || ''}|${e.externalCalendarId}`))
-        .map(e => ({ ...e, color: getEmployeeColor(e.ownerEmployeeId || '') as any }));
-
-    const allExternalEvents = [...visibleExternal, ...visibleTeamExternal];
-
-    // Tage mit mindestens einem sichtbaren Termin (eigene + Team + extern),
-    // inkl. mehrtägiger Termine — für die Punkte im Mini-Kalender der Sidebar.
-    const sidebarEventDates = (() => {
-        const set = new Set<string>();
-        const toKey = (d: Date) =>
-            `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
-        const mark = (ev: { start_at: string; end_at?: string; all_day?: boolean }) => {
-            const start = new Date(ev.start_at);
-            if (isNaN(start.getTime())) return;
-            let end = ev.end_at ? new Date(ev.end_at) : new Date(start);
-            if (isNaN(end.getTime())) end = new Date(start);
-            // Ganztags-Termine haben ein exklusives Ende (Mitternacht) → 1 Tag zurück
-            if (ev.all_day && end > start && end.getHours() === 0 && end.getMinutes() === 0) {
-                end = new Date(end.getTime() - 1);
-            }
-            const cur = new Date(start.getFullYear(), start.getMonth(), start.getDate());
-            const last = new Date(end.getFullYear(), end.getMonth(), end.getDate());
-            let guard = 0;
-            while (cur <= last && guard < 400) { set.add(toKey(cur)); cur.setDate(cur.getDate() + 1); guard++; }
-        };
-        for (const e of filteredOwnEvents) mark(e as any);
-        for (const e of coloredTeamEvents) mark(e as any);
-        for (const e of allExternalEvents) mark(e as any);
-        return set;
-    })();
+    const label = view === 'day' ? anchor.toLocaleDateString(i18n.language, { weekday: 'short', day: 'numeric', month: 'short' })
+        : view === 'month' ? anchor.toLocaleDateString(i18n.language, { month: 'long', year: 'numeric' })
+        : new Intl.DateTimeFormat(i18n.language, { day: 'numeric', month: 'short' }).formatRange(days[0], days[days.length - 1]);
 
     return (
-        <div className="flex h-full overflow-hidden" style={{ background: 'var(--bg-app)' }}>
-            <CalendarSidebar
-                currentUser={currentUser}
-                employees={employees}
-                organizationId={organizationId}
-                selectedDate={selectedDate}
-                onSelectDate={handleSelectDate}
-                visibleEmployeeIds={visibleEmployeeIds}
-                onToggleEmployee={toggleEmployee}
-                externalCalendars={externalCalendars}
-                onToggleExternal={toggleExternal}
-                onRefreshExternals={refreshExternalCalendars}
-                eventDates={sidebarEventDates}
-                showOwnEvents={showOwnEvents}
-                onToggleOwnEvents={() => setShowOwnEvents(x => !x)}
-            />
-
-            <div className="flex-1 flex flex-col min-w-0 overflow-hidden">
-                {/* Sync error banner */}
-                {syncErrors.length > 0 && !dismissedErrors && (
-                    <div className="px-6 py-2 flex items-start gap-3 shrink-0" style={{ background: 'var(--color-danger-subtle)', borderBottom: '1px solid var(--color-danger-border)' }}>
-                        <AlertCircle size={16} className="mt-0.5 shrink-0" style={{ color: 'var(--color-danger-text)' }} />
-                        <div className="flex-1 min-w-0">
-                            <p className="text-xs font-bold" style={{ color: 'var(--color-danger-text)' }}>
-                                {syncErrors.length === 1 ? 'Ein Kalender konnte nicht synchronisiert werden:' : `${syncErrors.length} Kalender konnten nicht synchronisiert werden:`}
-                            </p>
-                            <ul className="text-[11px] mt-0.5 space-y-1" style={{ color: 'var(--color-danger-text)' }}>
-                                {syncErrors.slice(0, 3).map((e, i) => {
-                                    const canReauth = e.isAuthError
-                                        && (e.providerType === 'google' || e.providerType === 'outlook' || e.providerType === 'teams');
-                                    return (
-                                        <li key={i} className="flex items-start gap-2 flex-wrap">
-                                            <span><span className="font-semibold">{e.calendarName}:</span> {e.message}</span>
-                                            {canReauth && (
-                                                <button onClick={() => handleReauth(e)} className="text-[10px] font-bold px-2 py-0.5 rounded-md" style={{ background: 'var(--color-danger)', color: '#fff' }}>
-                                                    Erneut anmelden
-                                                </button>
-                                            )}
-                                            {e.isAuthError && !canReauth && e.providerType !== 'ical' && (
-                                                <a
-                                                    href="/einstellungen?section=kalender"
-                                                    className="text-[10px] font-bold px-2 py-0.5 rounded-md"
-                                                    style={{ background: 'var(--color-danger)', color: '#fff' }}
-                                                >
-                                                    Passwort aktualisieren
-                                                </a>
-                                            )}
-                                        </li>
-                                    );
-                                })}
-                                {syncErrors.length > 3 && <li className="italic">…und {syncErrors.length - 3} weitere</li>}
-                            </ul>
-                        </div>
-                        <button onClick={() => setDismissedErrors(true)} className="p-1 rounded-lg shrink-0" style={{ color: 'var(--color-danger-text)' }}>
-                            <X size={14} />
-                        </button>
-                    </div>
-                )}
-
-                {/* Header */}
-                <div className="flex items-center gap-4 px-6 py-3 shrink-0" style={{ borderBottom: '1px solid var(--border-default)', background: 'var(--bg-surface)' }}>
-                    <div className="flex-1 min-w-0">
-                        <h1 className="text-xl font-bold leading-tight" style={{ color: 'var(--text-primary)' }}>{headerTitle()}</h1>
-                        <p className="text-[10px] font-bold uppercase tracking-widest mt-0.5" style={{ color: 'var(--text-muted)' }}>Kalender</p>
-                    </div>
-
-                    <ViewSwitcher<CalendarView>
-                        options={[
-                            { value: 'day',   label: 'Tag' },
-                            { value: 'week',  label: 'Woche' },
-                            { value: 'month', label: 'Monat' },
-                        ]}
-                        value={view}
-                        onChange={setView}
-                    />
-
+        <div className="page h-full flex flex-col">
+            <header className="page-head !mb-4">
+                <div className="flex flex-wrap items-center gap-x-6 gap-y-3">
+                    <h1 className="ds-display">{t('calendar.title')}</h1>
+                    <ViewSwitcher<CalendarView> value={view} onChange={setView} options={(['day', 'week', 'month'] as const).map(v => ({ value: v, label: t(`calendar.${v}`) }))} />
                     <PeriodNavigator
-                        onPrev={() => navigate(-1)}
-                        onNext={() => navigate(1)}
-                        centerLabel={navCenterLabel}
-                        hoverLabel={navHoverLabel}
-                        onCenterClick={goToday}
-                        centerMinWidth={140}
-                        centerTitle="Zur aktuellen Periode springen"
+                        onPrev={() => move(-1)} onNext={() => move(1)} centerLabel={label} centerMinWidth={130}
+                        hoverLabel={t('calendar.today')} onCenterClick={() => setAnchor(startOfDay(new Date()))}
+                        prevTitle={t('calendar.prev')} nextTitle={t('calendar.next')}
                     />
-
-                    <button onClick={() => openCreate()} className="flex items-center gap-1.5 px-4 py-2 rounded-xl text-xs font-bold transition-all shadow-sm"
-                        style={{ background: 'var(--accent)', color: 'var(--accent-text)' }}>
-                        <Plus size={14} /> Neuer Termin
-                    </button>
                 </div>
+                <button type="button" onClick={() => create()} className="btn-create"><Plus size={15} /> {t('calendar.event')}</button>
+            </header>
 
-                <div className="flex-1 overflow-hidden">
-                    {view === 'week' && (
-                        <WeekView
-                            days={weekDays}
-                            currentUser={currentUser}
-                            employees={employees}
-                            ownEvents={filteredOwnEvents}
-                            teamEvents={coloredTeamEvents}
-                            externalEvents={allExternalEvents}
-                            onSlotClick={d => openCreate(d, new Date(d.getTime() + 60 * 60 * 1000))}
-                            onEventClick={openEdit}
-                            onDetailClick={openDetail}
-                            onHideExternal={hideExternalEvent}
-                        />
-                    )}
-                    {view === 'day' && (
-                        <DayView
-                            day={anchor}
-                            currentUser={currentUser}
-                            employees={employees}
-                            ownEvents={filteredOwnEvents}
-                            teamEvents={coloredTeamEvents}
-                            externalEvents={allExternalEvents}
-                            onSlotClick={d => openCreate(d, new Date(d.getTime() + 60 * 60 * 1000))}
-                            onEventClick={openEdit}
-                            onDetailClick={openDetail}
-                            onHideExternal={hideExternalEvent}
-                        />
-                    )}
-                    {view === 'month' && (
-                        <MonthView
-                            anchor={anchor}
-                            currentUser={currentUser}
-                            employees={employees}
-                            ownEvents={filteredOwnEvents}
-                            teamEvents={coloredTeamEvents}
-                            externalEvents={allExternalEvents}
-                            onDayClick={onMonthDayClick}
-                            onEventClick={openEdit}
-                            onDetailClick={openDetail}
-                        />
-                    )}
-                </div>
+            <div className="mb-5">
+                <CalendarFilters
+                    me={me} employees={employees} calendars={externalCalendars} teamIds={visibleEmployeeIds}
+                    showOwn={showOwn} showAbsences={showAbsences} onOwn={() => setShowOwn(v => !v)} onAbsences={() => setShowAbsences(v => !v)}
+                    onTeam={setTeam} onChanged={refreshExternalCalendars}
+                />
             </div>
 
-            {showModal && (
+            {syncErrors.length > 0 && !errorsHidden && (
+                <div className="mb-5 pl-5 pr-2 py-2.5 rounded-2xl bg-danger-subtle text-danger-text text-[13px] flex items-start gap-3">
+                    <ul className="flex-1 min-w-0 space-y-1.5 py-1.5">
+                        {syncErrors.map(e => {
+                            const oauth = ['google', 'outlook', 'teams'].includes(e.providerType);
+                            return (
+                                <li key={e.calendarId} className="flex flex-wrap items-center gap-x-4">
+                                    <span>{t(e.isAuthError ? 'calendar.authError' : 'calendar.syncError', { name: e.calendarName })}</span>
+                                    {e.isAuthError && e.providerType !== 'ical' && (oauth
+                                        ? <button type="button" onClick={() => reconnect(e)} className="font-semibold underline underline-offset-4">{t('calendar.reconnect')}</button>
+                                        : <a href="/einstellungen?section=kalender" className="font-semibold underline underline-offset-4">{t('calendar.updatePassword')}</a>)}
+                                </li>
+                            );
+                        })}
+                    </ul>
+                    <button type="button" onClick={() => setErrorsHidden(true)} aria-label={t('common.close')} className="p-2"><X size={15} /></button>
+                </div>
+            )}
+
+            <div className="card flex-1 min-h-[460px]">
+                {view === 'month'
+                    ? <MonthGrid anchor={anchor} items={items} holidays={holidays} actions={actions} onCreate={d => create(d, true)} onDay={openDay} />
+                    : <TimeGrid key={view} days={days} items={items} holidays={holidays} actions={actions} onSlot={create} onDay={openDay} />}
+            </div>
+
+            {draft && (
                 <EventModal
-                    event={editEvent}
-                    defaultStart={modalDefaultStart}
-                    defaultEnd={modalDefaultEnd}
-                    defaultAllDay={modalAllDay}
-                    currentUser={currentUser}
-                    employees={employees}
-                    organizationId={organizationId}
-                    externalCalendars={externalCalendars}
-                    externalEdit={externalEditCtx}
-                    onClose={() => { setShowModal(false); setExternalEditCtx(null); }}
-                    onSaved={() => { if (externalEditCtx) refreshExternals(); /* sonst: realtime */ }}
-                    onDeleted={() => { if (externalEditCtx) refreshExternals(); /* sonst: realtime */ }}
+                    event={draft.event} externalEdit={draft.external} defaultStart={draft.start} defaultAllDay={draft.allDay}
+                    currentUser={me} employees={employees} organizationId={orgId} externalCalendars={externalCalendars}
+                    onClose={() => setDraft(null)}
+                    onSaved={() => { if (draft.external) refreshExternals(); }}
+                    onDeleted={() => { if (draft.external) refreshExternals(); }}
                     onHidden={hideEventLocally}
                 />
             )}
-
-            {detailEvent && (
-                <EventDetailModal
-                    event={detailEvent}
-                    employees={employees}
-                    isExternal={!!detailEvent.externalCalendarId || !!detailEvent.uid}
-                    canEdit={!!externalCalendars.find(c => c.id === detailEvent.externalCalendarId && c.is_writable)}
-                    onClose={() => setDetailEvent(null)}
-                    onEdit={() => openExternalEdit(detailEvent)}
-                    onHideExternal={hideExternalEvent}
-                />
-            )}
+            {detail && <EventDetailModal item={detail} employees={employees} canEdit={!!writable(detail)} actions={actions} onEdit={editExternal} onClose={() => setDetail(null)} />}
+            <TimeEntryModal
+                isOpen={!!booking} onClose={() => setBooking(null)} currentUser={me} projects={projects} onEntryCreated={() => toast.success(t('calendar.booked'))}
+                defaultDate={booking?.start} prefillDescription={booking?.title}
+                prefillHours={booking ? Math.round(((booking.end.getTime() - booking.start.getTime()) / 3600000) * 4) / 4 : undefined}
+            />
         </div>
     );
 }

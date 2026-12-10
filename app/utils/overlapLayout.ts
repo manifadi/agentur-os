@@ -79,3 +79,14 @@ export function computeOverlapLayout<T extends TimedItem>(events: T[]): Map<stri
 
     return result;
 }
+
+/** Verteilt Balken (von–bis, beide inklusive, nach Beginn sortiert) auf möglichst wenige Spuren. */
+export function assignLanes<T extends { from: number; to: number }>(bars: T[]): (T & { lane: number })[] {
+    const ends: number[] = [];
+    return bars.map(b => {
+        let lane = ends.findIndex(e => e < b.from);
+        if (lane < 0) lane = ends.length;
+        ends[lane] = b.to;
+        return { ...b, lane };
+    });
+}

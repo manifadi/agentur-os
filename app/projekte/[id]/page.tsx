@@ -95,7 +95,7 @@ export default function ProjektDetailPage() {
     // Projekt nicht gefunden
     if (!project) {
         return (
-            <div className="h-full w-full overflow-y-auto p-4 md:p-8">
+            <div className="page">
                 <button onClick={goBack} className="flex items-center gap-1.5 text-sm text-text-secondary hover:text-text-primary transition-colors group mb-8">
                     <ArrowLeft size={16} className="group-hover:-translate-x-0.5 transition-transform" />
                     {previousModule.label}
@@ -111,7 +111,7 @@ export default function ProjektDetailPage() {
     // Kein Mitglied → Beitritts-Abfrage (gilt für alle Einstiegspunkte/Deep-Links)
     if (!isMember) {
         return (
-            <div className="h-full w-full overflow-y-auto p-4 md:p-8">
+            <div className="page">
                 <button onClick={goBack} className="flex items-center gap-1.5 text-sm text-text-secondary hover:text-text-primary transition-colors group mb-8">
                     <ArrowLeft size={16} className="group-hover:-translate-x-0.5 transition-transform" />
                     {previousModule.label}
@@ -131,8 +131,9 @@ export default function ProjektDetailPage() {
     }
 
     return (
-        <div className="h-full w-full overflow-y-auto p-4 md:p-8">
+        <div className="page">
             <ProjectDetail
+                key={project.id}
                 project={project}
                 employees={employees}
                 currentEmployee={currentUser}

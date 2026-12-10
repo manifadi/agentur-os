@@ -1,13 +1,17 @@
 'use client';
 import React, { useState, useEffect, useRef } from 'react';
-import { X, MapPin, FileText, Clock, Users, Palette, Trash2, Plus, Globe, Lock, Video, Calendar, EyeOff } from 'lucide-react';
+import { createPortal } from 'react-dom';
+import { useTranslation } from 'react-i18next';
+import { EyeOff, Lock, MapPin, Plus, Trash2, Video, X } from 'lucide-react';
 import { toast } from 'sonner';
 import RichTextEditor from '../UI/RichTextEditor';
 import { CalendarEvent, CalendarAttendee, EventColor, Employee, ExternalCalendar, CalendarEventVisibility } from '../../types';
 import { supabase } from '../../supabaseClient';
 import { authFetch } from '../../utils/authFetch';
 import UserAvatar from '../UI/UserAvatar';
-import InlineNotice from '../UI/InlineNotice';
+import ConfirmModal from '../Modals/ConfirmModal';
+import { EVENT_COLORS, eventSpan } from '../../utils/calendar';
+import { addDays, isoLocal, parseIsoLocal } from '../../utils/date';
 
 // ── External-Calendar Sync Helpers ─────────────────────────────────
 interface ExternalPayload {
@@ -72,30 +76,11 @@ async function deleteExternal(cal: ExternalCalendar, externalId: string): Promis
     if (!res.ok) throw new Error(await parseError(res));
 }
 
-const COLORS: { id: EventColor; label: string; hex: string }[] = [
-    { id: 'blue', label: 'Blau', hex: '#3B82F6' },
-    { id: 'violet', label: 'Violett', hex: '#7C3AED' },
-    { id: 'rose', label: 'Rose', hex: '#F43F5E' },
-    { id: 'green', label: 'Grün', hex: '#10B981' },
-    { id: 'amber', label: 'Amber', hex: '#F59E0B' },
-    { id: 'cyan', label: 'Cyan', hex: '#06B6D4' },
-    { id: 'slate', label: 'Slate', hex: '#64748B' },
-    { id: 'red', label: 'Rot', hex: '#EF4444' },
-    { id: 'orange', label: 'Orange', hex: '#F97316' },
-];
-
-const COLOR_HEX: Record<EventColor, string> = Object.fromEntries(COLORS.map(c => [c.id, c.hex])) as any;
-
 const TIME_OPTIONS = Array.from({ length: 96 }).map((_, i) => {
     const h = Math.floor(i / 4);
     const m = (i % 4) * 15;
     return `${String(h).padStart(2, '0')}:${String(m).padStart(2, '0')}`;
 });
-
-function toLocalDateString(iso: string) {
-    const d = new Date(iso);
-    return d.toISOString().slice(0, 10);
-}
 
 // Wird gesetzt, wenn ein Event bearbeitet wird, das NUR im externen Provider
 // lebt (Google/Outlook/CalDAV) und nicht in der internen calendar_events-Tabelle.
@@ -104,15 +89,6 @@ export interface ExternalEditContext {
     calendar: ExternalCalendar;
     uid: string;
 }
-
-const PROVIDER_LABELS: Record<string, string> = {
-    google: 'Google Kalender',
-    outlook: 'Outlook',
-    teams: 'Microsoft Teams',
-    apple: 'Apple / iCloud',
-    troi: 'Troi',
-    ical: 'iCal-Abo',
-};
 
 interface Props {
     event?: CalendarEvent | null;
@@ -131,6 +107,7 @@ interface Props {
 }
 
 export default function EventModal({ event, defaultStart, defaultEnd, defaultAllDay, currentUser, employees, organizationId, externalCalendars = [], externalEdit, onClose, onSaved, onDeleted, onHidden }: Props) {
+    const { t, i18n } = useTranslation();
     const isEdit = !!event;
     const isExternalEdit = !!externalEdit;
     // CalDAV überschreibt die komplette .ics ohne Teilnehmer-Properties → Attendees nur
@@ -155,8 +132,13 @@ export default function EventModal({ event, defaultStart, defaultEnd, defaultAll
     const dEnd = new Date(event?.end_at || defaultEndDate.toISOString());
     const formatTimeStr = (d: Date) => `${String(d.getHours()).padStart(2, '0')}:${String(Math.floor(d.getMinutes() / 15) * 15).padStart(2, '0')}`;
 
-    const [startDateStr, setStartDate] = useState(toLocalDateString(dStart.toISOString()));
-    const [endDateStr, setEndDate] = useState(toLocalDateString(dEnd.toISOString()));
+    // Ganztägige Termine verbundener Kalender enden exklusiv: eventSpan liefert die gemeinten Tage.
+    const [initialDays] = useState(() => {
+        const span = event?.all_day ? eventSpan(event) : { first: dStart, last: dEnd };
+        return { from: isoLocal(span.first), to: isoLocal(span.last) };
+    });
+    const [startDateStr, setStartDate] = useState(initialDays.from);
+    const [endDateStr, setEndDate] = useState(initialDays.to);
     const [startTimeStr, setStartTime] = useState(formatTimeStr(dStart));
     const [endTimeStr, setEndTime] = useState(formatTimeStr(dEnd));
     const [attendees, setAttendees] = useState<CalendarAttendee[]>(event?.attendees || []);
@@ -164,7 +146,7 @@ export default function EventModal({ event, defaultStart, defaultEnd, defaultAll
 
     const [initialState] = useState({
         title, desc: description, loc: location, mtg: meetingUrl, col: color, ad: allDay, vis: visibility, target: targetCalendarId,
-        sd: toLocalDateString(dStart.toISOString()), ed: toLocalDateString(dEnd.toISOString()),
+        sd: initialDays.from, ed: initialDays.to,
         st: formatTimeStr(dStart), et: formatTimeStr(dEnd), att: JSON.stringify(event?.attendees || [])
     });
 
@@ -237,6 +219,25 @@ export default function EventModal({ event, defaultStart, defaultEnd, defaultAll
         return { start, end };
     };
 
+    // Verschiebt das Ende mit, damit die Dauer gleich bleibt.
+    const changeStartTime = (value: string) => {
+        const shift = new Date(`${startDateStr}T${value}`).getTime() - new Date(`${startDateStr}T${startTimeStr}`).getTime();
+        const end = new Date(new Date(`${endDateStr}T${endTimeStr}`).getTime() + shift);
+        setStartTime(value);
+        if (!Number.isNaN(end.getTime())) { setEndDate(isoLocal(end)); setEndTime(formatTimeStr(end)); }
+    };
+
+    const externalPayloadOf = (start: Date, end: Date): ExternalPayload => ({
+        title: title.trim(),
+        description, location,
+        meeting_url: meetingUrl || undefined,
+        // Anbieter erwarten bei Ganztägigem reine Tage (UTC-Mitternacht) mit exklusivem Ende.
+        start_at: allDay ? `${startDateStr}T00:00:00.000Z` : start.toISOString(),
+        end_at: allDay ? `${isoLocal(addDays(parseIsoLocal(endDateStr), 1))}T00:00:00.000Z` : end.toISOString(),
+        all_day: allDay,
+        attendees,
+    });
+
     // Prüft, ob eingeladene Team-Mitglieder im gewählten Zeitfenster bereits
     // einen Termin haben (als Besitzer ODER als Teilnehmer). Beim Bearbeiten
     // werden nur NEU hinzugefügte Personen geprüft — bestehende lösen keine
@@ -263,47 +264,39 @@ export default function EventModal({ event, defaultStart, defaultEnd, defaultAll
         for (const id of ids) {
             const emp = employees.find(e => e.id === id);
             const personName = id === currentUser.id
-                ? 'Du'
-                : (emp?.name || attendees.find(a => a.employee_id === id)?.name || 'Teilnehmer');
+                ? t('calendar.you')
+                : (emp?.name || attendees.find(a => a.employee_id === id)?.name || t('calendar.guest'));
             for (const ev of rows as any[]) {
                 const involved = ev.employee_id === id
                     || (Array.isArray(ev.attendees) && ev.attendees.some((a: any) => a.employee_id === id));
-                if (involved) out.push({ personName, title: ev.title || 'Ohne Titel', start_at: ev.start_at, end_at: ev.end_at, all_day: !!ev.all_day });
+                if (involved) out.push({ personName, title: ev.title || t('calendar.untitled'), start_at: ev.start_at, end_at: ev.end_at, all_day: !!ev.all_day });
             }
         }
         return out;
     };
 
     const handleSave = async () => {
-        if (!title.trim()) { setTitleError(true); toast.error('Bitte gib einen Titel ein.'); return; }
+        if (!title.trim()) { setTitleError(true); toast.error(t('calendar.titleMissing')); return; }
+        if (!startDateStr || !endDateStr || `${endDateStr}${allDay ? '' : endTimeStr}` < `${startDateStr}${allDay ? '' : startTimeStr}`) { toast.error(t('calendar.rangeInvalid')); return; }
 
         // ── Externer Direkt-Edit: kein interner DB-Write, direkt zum Provider ──
         if (externalEdit) {
             if (!externalEdit.calendar.is_writable) {
-                toast.error('Dieser Kalender ist schreibgeschützt.');
+                toast.error(t('calendar.readOnlyError'));
                 return;
             }
             setSaving(true);
             const { start, end } = buildDates();
-            const externalPayload: ExternalPayload = {
-                title: title.trim(),
-                description: description || undefined,
-                location: location || undefined,
-                meeting_url: meetingUrl || undefined,
-                start_at: start.toISOString(),
-                end_at: end.toISOString(),
-                all_day: allDay,
-                attendees,
-            };
+            const externalPayload = externalPayloadOf(start, end);
             try {
                 await patchExternal(externalEdit.calendar, externalEdit.uid, externalPayload);
             } catch (e: any) {
                 setSaving(false);
-                toast.error(`Aktualisierung fehlgeschlagen: ${e.message || 'Unbekannt'}`);
+                console.error('[Kalender]', e); toast.error(t('calendar.syncFailed', { name: externalEdit.calendar.name }));
                 return;
             }
             setSaving(false);
-            toast.success(`Termin in ${externalEdit.calendar.name} aktualisiert`);
+            toast.success(t('calendar.savedIn', { name: externalEdit.calendar.name }));
             onSaved();
             onClose();
             return;
@@ -356,21 +349,12 @@ export default function EventModal({ event, defaultStart, defaultEnd, defaultAll
 
         if (dbError) {
             setSaving(false);
-            toast.error(`Speichern fehlgeschlagen: ${dbError.message}`);
+            console.error('[Kalender]', dbError.message); toast.error(t('calendar.eventSaveError'));
             return;
         }
 
         // ── External-Sync Flow ─────────────────────────────────────
-        const externalPayload: ExternalPayload = {
-            title: title.trim(),
-            description: description || undefined,
-            location: location || undefined,
-            meeting_url: meetingUrl || undefined,
-            start_at: start.toISOString(),
-            end_at: end.toISOString(),
-            all_day: allDay,
-            attendees,
-        };
+        const externalPayload = externalPayloadOf(start, end);
 
         const prevExternalId = event?.source_external_id || undefined;
         const prevTargetId = event?.target_calendar_id || undefined;
@@ -382,7 +366,7 @@ export default function EventModal({ event, defaultStart, defaultEnd, defaultAll
             const oldCal = externalCalendars.find(c => c.id === prevTargetId);
             if (oldCal) {
                 try { await deleteExternal(oldCal, prevExternalId); }
-                catch (e: any) { toast.warning(`Alte Kopie in ${oldCal.name} blieb stehen: ${e.message}`); }
+                catch (e: any) { console.error('[Kalender]', e); toast.warning(t('calendar.copyLeft', { name: oldCal.name })); }
             }
             newExternalId = undefined;
         }
@@ -398,10 +382,10 @@ export default function EventModal({ event, defaultStart, defaultEnd, defaultAll
                         newExternalId = await pushExternal(targetCal, externalPayload);
                     }
                 } catch (e: any) {
-                    toast.error(`Sync zu ${targetCal.name} fehlgeschlagen: ${e.message || 'Unbekannt'}`);
+                    console.error('[Kalender]', e); toast.error(t('calendar.syncFailed', { name: targetCal.name }));
                 }
             } else if (targetCal && !targetCal.is_writable) {
-                toast.warning(`${targetCal.name} ist schreibgeschützt — nicht synchronisiert`);
+                toast.warning(t('calendar.readOnlyError'));
             }
         }
 
@@ -423,7 +407,7 @@ export default function EventModal({ event, defaultStart, defaultEnd, defaultAll
         // ── Externer Direkt-Edit: nur beim Provider löschen ──
         if (externalEdit) {
             if (!externalEdit.calendar.is_writable) {
-                toast.error('Dieser Kalender ist schreibgeschützt.');
+                toast.error(t('calendar.readOnlyError'));
                 return;
             }
             setSaving(true);
@@ -431,11 +415,11 @@ export default function EventModal({ event, defaultStart, defaultEnd, defaultAll
                 await deleteExternal(externalEdit.calendar, externalEdit.uid);
             } catch (e: any) {
                 setSaving(false);
-                toast.error(`Löschen fehlgeschlagen: ${e.message || 'Unbekannt'}`);
+                console.error('[Kalender]', e); toast.error(t('calendar.deleteError'));
                 return;
             }
             setSaving(false);
-            toast.success(`Termin in ${externalEdit.calendar.name} gelöscht`);
+            toast.success(t('calendar.deletedIn', { name: externalEdit.calendar.name }));
             onDeleted?.();
             onClose();
             return;
@@ -448,14 +432,14 @@ export default function EventModal({ event, defaultStart, defaultEnd, defaultAll
             const targetCal = externalCalendars.find(c => c.id === event.target_calendar_id);
             if (targetCal?.is_writable) {
                 try { await deleteExternal(targetCal, event.source_external_id); }
-                catch (e: any) { toast.warning(`Externe Kopie blieb stehen: ${e.message}`); }
+                catch (e: any) { console.error('[Kalender]', e); toast.warning(t('calendar.copyLeft', { name: targetCal.name })); }
             }
         }
 
         const { error } = await supabase.from('calendar_events').delete().eq('id', event.id);
         if (error) {
             setSaving(false);
-            toast.error(`Löschen fehlgeschlagen: ${error.message}`);
+            console.error('[Kalender]', error.message); toast.error(t('calendar.deleteError'));
             return;
         }
         onDeleted?.();
@@ -465,12 +449,13 @@ export default function EventModal({ event, defaultStart, defaultEnd, defaultAll
     const handleHide = async () => {
         if (!event) return;
         setSaving(true);
-        await authFetch('/api/calendar/hidden-events', {
+        const res = await authFetch('/api/calendar/hidden-events', {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify({ employeeId: currentUser.id, organizationId, eventId: event.id }),
         });
         setSaving(false);
+        if (!res.ok) { toast.error(t('calendar.eventSaveError')); return; }
         onHidden?.(event.id);
         onClose();
     };
@@ -482,363 +467,139 @@ export default function EventModal({ event, defaultStart, defaultEnd, defaultAll
 
     const writableCalendars = externalCalendars.filter(c => c.is_writable);
 
-    return (
-        <div className="fixed inset-0 z-[200] flex items-center justify-center p-4" style={{ background: 'rgba(0,0,0,0.4)', backdropFilter: 'blur(4px)' }}>
-            <div className="w-full max-w-lg rounded-2xl shadow-2xl overflow-hidden flex flex-col" style={{ background: 'var(--bg-card)', border: '1px solid var(--border-default)', maxHeight: '90vh' }}>
-                {/* Header */}
-                <div className="flex items-center justify-between p-5 pb-4" style={{ borderBottom: '1px solid var(--border-subtle)' }}>
-                    <div className="min-w-0">
-                        <h2 className="text-base font-bold" style={{ color: 'var(--text-primary)' }}>{isExternalEdit ? 'Externen Termin bearbeiten' : isEdit ? 'Termin bearbeiten' : 'Neuer Termin'}</h2>
-                        {isExternalEdit && (
-                            <div className="flex items-center gap-1.5 mt-0.5 text-[11px]" style={{ color: 'var(--text-muted)' }}>
-                                <Calendar size={11} />
-                                <span className="truncate">{externalEdit!.calendar.name} · {PROVIDER_LABELS[externalEdit!.calendar.provider_type] || 'Extern'}</span>
-                            </div>
+    const LABEL = 'block mb-2 text-[12px] font-medium text-text-muted';
+    const conflictText = conflictList.map(c => {
+        const s = new Date(c.start_at);
+        const time = (d: Date) => d.toLocaleTimeString(i18n.language, { hour: '2-digit', minute: '2-digit' });
+        const when = c.all_day ? t('calendar.allDay') : `${time(s)} – ${time(new Date(c.end_at))}`;
+        return `${c.personName}: ${c.title} (${s.toLocaleDateString(i18n.language, { day: 'numeric', month: 'short' })}, ${when})`;
+    }).slice(0, 5).join(' · ');
+
+    return createPortal(
+        <div className="fixed inset-0 bg-black/40 z-[140] flex items-center justify-center p-4 animate-in fade-in duration-200" onMouseDown={e => { if (e.target === e.currentTarget) handleCloseIntent(); }}>
+            <div role="dialog" aria-modal="true" aria-label={t(isEdit ? 'calendar.editEvent' : 'calendar.newEvent')} className="w-full max-w-lg max-h-[calc(100dvh-2rem)] overflow-y-auto rounded-2xl bg-surface border border-default shadow-2xl p-7 space-y-6">
+                <div className="flex items-center justify-between gap-3">
+                    <h2 className="ds-title">{t(isEdit ? 'calendar.editEvent' : 'calendar.newEvent')}</h2>
+                    <button type="button" onClick={handleCloseIntent} className="side-icon-btn -mr-2" aria-label={t('common.close')}><X size={17} /></button>
+                </div>
+                {externalEdit && <p className="!mt-1.5 text-[13px] text-text-muted">{t('calendar.externalHint', { name: externalEdit.calendar.name })}</p>}
+
+                <input
+                    autoFocus placeholder={t('calendar.eventTitle')} aria-label={t('calendar.eventTitle')} value={title}
+                    onChange={e => { setTitle(e.target.value); setTitleError(false); }}
+                    onKeyDown={e => { if (e.key === 'Enter' && !loading) handleSave(); }}
+                    className="input-field" style={{ borderColor: titleError ? 'var(--color-danger)' : undefined }}
+                />
+
+                <div>
+                    <div className="grid grid-cols-2 gap-4">
+                        <label><span className={LABEL}>{t('absences.from')}</span>
+                            <input type="date" value={startDateStr} onChange={e => { setStartDate(e.target.value); if (endDateStr < e.target.value) setEndDate(e.target.value); }} className="input-field" />
+                        </label>
+                        <label><span className={LABEL}>{t('absences.to')}</span>
+                            <input type="date" min={startDateStr} value={endDateStr} onChange={e => setEndDate(e.target.value)} className="input-field" />
+                        </label>
+                        {!allDay && (
+                            <>
+                                <select aria-label={t('calendar.startTime')} value={startTimeStr} onChange={e => changeStartTime(e.target.value)} className="input-field">{TIME_OPTIONS.map(x => <option key={x}>{x}</option>)}</select>
+                                <select aria-label={t('calendar.endTime')} value={endTimeStr} onChange={e => setEndTime(e.target.value)} className="input-field">{TIME_OPTIONS.map(x => <option key={x}>{x}</option>)}</select>
+                            </>
                         )}
                     </div>
-                    <button onClick={handleCloseIntent} className="p-1.5 rounded-lg transition-colors shrink-0" style={{ color: 'var(--text-muted)' }}>
-                        <X size={18} />
-                    </button>
+                    <div className="flex items-center gap-3 mt-4 text-[13px] text-text-secondary">
+                        <button type="button" role="switch" aria-checked={allDay} aria-label={t('calendar.allDay')} onClick={() => setAllDay(!allDay)} className="switch" />
+                        {t('calendar.allDay')}
+                    </div>
                 </div>
 
-                {/* Body */}
-                <div className="flex-1 overflow-y-auto p-5 space-y-4">
-                    {isExternalEdit && (
-                        <InlineNotice type="warning">
-                            Änderungen werden direkt in <strong>{externalEdit!.calendar.name}</strong> gespeichert und sind für alle sichtbar, die diesen Kalender nutzen.
-                        </InlineNotice>
-                    )}
-                    {/* Title */}
-                    <div className="flex items-center gap-3 p-3 rounded-xl" style={{ background: 'var(--bg-subtle)', border: `1px solid ${titleError ? 'var(--color-danger)' : 'var(--border-default)'}` }}>
-                        <div className="w-3 h-3 rounded-full shrink-0" style={{ background: COLOR_HEX[color] }} />
-                        <input autoFocus placeholder="Titel" value={title} onChange={e => { setTitle(e.target.value); setTitleError(false); }}
-                            className="flex-1 bg-transparent text-sm font-semibold outline-none" style={{ color: 'var(--text-primary)' }} />
-                    </div>
-
-                    {/* Kalender-Auswahl — primäre Wahl, wo der Termin stehen soll */}
-                    {!isExternalEdit && writableCalendars.length > 0 && (
-                        <div className="flex items-center gap-2 p-2.5 rounded-xl" style={{ background: 'var(--bg-subtle)', border: '1px solid var(--border-default)' }}>
-                            <Calendar size={15} style={{ color: 'var(--text-muted)' }} className="shrink-0" />
-                            <select
-                                value={targetCalendarId}
-                                onChange={e => setTargetCalendarId(e.target.value)}
-                                className="flex-1 bg-transparent text-xs font-medium outline-none"
-                                style={{ color: 'var(--text-primary)' }}
-                            >
-                                <option value="">Vela (interner Kalender)</option>
-                                {writableCalendars.map(cal => (
-                                    <option key={cal.id} value={cal.id}>{cal.name}</option>
-                                ))}
-                            </select>
-                        </div>
-                    )}
-
-                    {/* All Day + Dates */}
-                    <div className="space-y-3">
-                        <div className="flex items-center justify-between">
-                            <div className="flex items-center gap-2">
-                                <Clock size={15} style={{ color: 'var(--text-muted)' }} />
-                                <span className="text-xs font-medium" style={{ color: 'var(--text-secondary)' }}>Ganztägig</span>
-                            </div>
-                            <button onClick={() => setAllDay(!allDay)} className="relative w-9 h-5 rounded-full transition-colors" style={{ background: allDay ? 'var(--accent)' : 'var(--border-strong)' }}>
-                                <div className={`absolute top-0.5 w-4 h-4 rounded-full bg-surface shadow transition-transform ${allDay ? 'translate-x-4' : 'translate-x-0.5'}`} />
-                            </button>
-                        </div>
-
-                        <div className="grid grid-cols-2 gap-2" style={{ fontSize: 13 }}>
-                            <div>
-                                <label className="block text-[10px] font-bold uppercase mb-1" style={{ color: 'var(--text-muted)' }}>Von</label>
-                                <div className="flex gap-1">
-                                    <input type="date" value={startDateStr} onChange={e => setStartDate(e.target.value)} className="w-full p-2 rounded-xl text-xs" style={{ background: 'var(--bg-subtle)', border: '1px solid var(--border-default)', color: 'var(--text-primary)' }} />
-                                    {!allDay && (
-                                        <select value={startTimeStr} onChange={e => setStartTime(e.target.value)} className="w-20 p-2 rounded-xl text-xs outline-none" style={{ background: 'var(--bg-subtle)', border: '1px solid var(--border-default)', color: 'var(--text-primary)' }}>
-                                            {TIME_OPTIONS.map(t => <option key={t} value={t}>{t}</option>)}
-                                        </select>
-                                    )}
-                                </div>
-                            </div>
-                            <div>
-                                <label className="block text-[10px] font-bold uppercase mb-1" style={{ color: 'var(--text-muted)' }}>Bis</label>
-                                <div className="flex gap-1">
-                                    <input type="date" value={endDateStr} onChange={e => setEndDate(e.target.value)} className="w-full p-2 rounded-xl text-xs" style={{ background: 'var(--bg-subtle)', border: '1px solid var(--border-default)', color: 'var(--text-primary)' }} />
-                                    {!allDay && (
-                                        <select value={endTimeStr} onChange={e => setEndTime(e.target.value)} className="w-20 p-2 rounded-xl text-xs outline-none" style={{ background: 'var(--bg-subtle)', border: '1px solid var(--border-default)', color: 'var(--text-primary)' }}>
-                                            {TIME_OPTIONS.map(t => <option key={t} value={t}>{t}</option>)}
-                                        </select>
-                                    )}
-                                </div>
-                            </div>
-                        </div>
-                    </div>
-
-                    {/* Visibility toggle */}
-                    {!isExternalEdit && (
-                    <div className="flex items-center gap-3 p-2.5 rounded-xl" style={{ background: 'var(--bg-subtle)', border: '1px solid var(--border-default)' }}>
-                        <button
-                            onClick={() => setVisibility('public')}
-                            className="flex items-center gap-1.5 flex-1 px-2 py-1 rounded-lg text-xs font-medium transition-all"
-                            style={visibility === 'public' ? { background: 'var(--accent)', color: 'var(--accent-text)' } : { color: 'var(--text-muted)' }}
-                        >
-                            <Globe size={12} />
-                            Öffentlich
-                        </button>
-                        <button
-                            onClick={() => setVisibility('private')}
-                            className="flex items-center gap-1.5 flex-1 px-2 py-1 rounded-lg text-xs font-medium transition-all"
-                            style={visibility === 'private' ? { background: 'var(--bg-card)', color: 'var(--text-primary)', boxShadow: '0 1px 3px rgba(0,0,0,0.1)' } : { color: 'var(--text-muted)' }}
-                        >
-                            <Lock size={12} />
-                            Privat
-                        </button>
-                        <span className="text-[10px] shrink-0 hidden sm:block" style={{ color: 'var(--text-muted)' }}>
-                            {visibility === 'private' ? 'Nur du siehst diesen Termin' : 'Team kann sehen'}
-                        </span>
-                    </div>
-                    )}
-
-                    {/* Location */}
-                    <div className="flex items-center gap-2 p-2.5 rounded-xl" style={{ background: 'var(--bg-subtle)', border: '1px solid var(--border-default)' }}>
-                        <MapPin size={14} style={{ color: 'var(--text-muted)' }} className="shrink-0" />
-                        <input placeholder="Ort hinzufügen" value={location} onChange={e => setLocation(e.target.value)}
-                            className="flex-1 bg-transparent text-xs outline-none" style={{ color: 'var(--text-primary)' }} />
-                    </div>
-
-                    {/* Meeting URL */}
-                    <div className="flex items-center gap-2 p-2.5 rounded-xl" style={{ background: 'var(--bg-subtle)', border: '1px solid var(--border-default)' }}>
-                        <Video size={14} style={{ color: 'var(--text-muted)' }} className="shrink-0" />
-                        <input
-                            placeholder="Meeting-Link (Teams, Zoom, Google Meet…)"
-                            value={meetingUrl}
-                            onChange={e => setMeetingUrl(e.target.value)}
-                            className="flex-1 bg-transparent text-xs outline-none"
-                            style={{ color: 'var(--text-primary)' }}
-                        />
-                        {meetingUrl && (
-                            <a href={meetingUrl} target="_blank" rel="noopener noreferrer" className="text-[10px] font-bold px-2 py-0.5 rounded-lg shrink-0" style={{ background: '#5059C9', color: '#fff' }}>
-                                Beitreten
-                            </a>
-                        )}
-                    </div>
-
-                    {/* Description */}
-                    <div className="flex items-start gap-2">
-                        <FileText size={14} style={{ color: 'var(--text-muted)' }} className="shrink-0 mt-2.5" />
-                        <div className="flex-1 min-w-0">
-                            <RichTextEditor
-                                value={description}
-                                onChange={setDesc}
-                                placeholder="Notizen hinzufügen…"
-                                minHeight={70}
-                                compact
-                            />
-                        </div>
-                    </div>
-
-
-                    {/* Color */}
-                    {!isExternalEdit && (
-                    <div>
-                        <div className="flex items-center gap-2 mb-2">
-                            <Palette size={14} style={{ color: 'var(--text-muted)' }} />
-                            <span className="text-xs font-medium" style={{ color: 'var(--text-secondary)' }}>Farbe</span>
-                        </div>
-                        <div className="flex gap-2 flex-wrap">
-                            {COLORS.map(c => (
-                                <button key={c.id} onClick={() => setColor(c.id)}
-                                    className="w-6 h-6 rounded-full ring-offset-2 transition-all"
-                                    style={{ background: c.hex, outline: color === c.id ? `3px solid ${c.hex}` : 'none', outlineOffset: 2 }}
-                                    title={c.label}
-                                />
-                            ))}
-                        </div>
-                    </div>
-                    )}
-
-                    {/* Attendees */}
-                    {providerSupportsAttendees && (
-                    <div>
-                        <div className="flex items-center gap-2 mb-2">
-                            <Users size={14} style={{ color: 'var(--text-muted)' }} />
-                            <span className="text-xs font-medium" style={{ color: 'var(--text-secondary)' }}>Teilnehmer</span>
-                        </div>
+                {providerSupportsAttendees && (
+                    <div ref={attRef} className="relative">
+                        <span className={LABEL}>{t('calendar.guests')}</span>
                         {attendees.length > 0 && (
-                            <div className="space-y-1.5 mb-3">
+                            <div className="flex flex-wrap gap-2 mb-3">
                                 {attendees.map((a, i) => {
                                     const emp = employees.find(e => e.id === a.employee_id);
                                     return (
-                                        <div key={i} className="flex items-center gap-2 p-2 rounded-lg" style={{ background: 'var(--bg-subtle)' }}>
-                                            {emp
-                                                ? <UserAvatar src={emp.avatar_url} name={emp.name} initials={emp.initials} size="xs" />
-                                                : <div className="w-6 h-6 rounded-full flex items-center justify-center text-white text-[10px] font-bold" style={{ background: 'var(--accent)' }}>{a.name[0]}</div>
-                                            }
-                                            <div className="flex-1 min-w-0">
-                                                <div className="text-xs font-medium truncate" style={{ color: 'var(--text-primary)' }}>{a.name}</div>
-                                                {a.email && <div className="text-[10px] truncate" style={{ color: 'var(--text-muted)' }}>{a.email}</div>}
-                                            </div>
-                                            <button onClick={() => removeAttendee(i)} className="p-1 rounded" style={{ color: 'var(--text-muted)' }}><X size={12} /></button>
-                                        </div>
+                                        <span key={i} title={a.email} className="inline-flex items-center gap-2 h-8 pl-1.5 pr-1 rounded-full bg-subtle text-[12px] text-text-primary">
+                                            <UserAvatar src={emp?.avatar_url} name={a.name} initials={emp?.initials} size="xs" />
+                                            <span className="max-w-[160px] truncate">{a.name}</span>
+                                            <button type="button" onClick={() => removeAttendee(i)} aria-label={t('calendar.removeGuest', { name: a.name })} className="p-1 text-text-muted hover:text-text-primary"><X size={13} /></button>
+                                        </span>
                                     );
                                 })}
                             </div>
                         )}
-                        <div className="relative" ref={attRef}>
-                            <div className="flex gap-2">
-                                <input
-                                    placeholder="Name oder E-Mail eingeben..."
-                                    value={attendeeInput}
-                                    onChange={e => { setAttendeeInput(e.target.value); setShowEmpDropdown(true); }}
-                                    onFocus={() => setShowEmpDropdown(true)}
-                                    className="flex-1 p-2 rounded-xl text-xs outline-none"
-                                    style={{ background: 'var(--bg-subtle)', border: '1px solid var(--border-default)', color: 'var(--text-primary)' }}
-                                />
-                                {attendeeInput.includes('@') && (
-                                    <button onClick={addExternalAttendee} className="px-3 py-2 rounded-xl text-xs font-bold flex items-center gap-1" style={{ background: 'var(--accent)', color: 'var(--accent-text)' }}>
-                                        <Plus size={12} /> Hinzufügen
-                                    </button>
-                                )}
-                            </div>
-                            {showEmpDropdown && filteredEmps.length > 0 && (
-                                <div className="absolute left-0 right-0 top-full mt-1 rounded-xl shadow-xl z-50 overflow-hidden" style={{ background: 'var(--bg-card)', border: '1px solid var(--border-default)' }}>
-                                    {filteredEmps.slice(0, 6).map(emp => (
-                                        <button key={emp.id} onClick={() => addEmployee(emp)}
-                                            className="w-full flex items-center gap-2.5 px-3 py-2 text-left transition-colors"
-                                            style={{ color: 'var(--text-primary)' }}
-                                            onMouseEnter={e => (e.currentTarget.style.background = 'var(--bg-hover)')}
-                                            onMouseLeave={e => (e.currentTarget.style.background = '')}
-                                        >
-                                            <UserAvatar src={emp.avatar_url} name={emp.name} initials={emp.initials} size="xs" />
-                                            <div>
-                                                <div className="text-xs font-medium">{emp.name}</div>
-                                                <div className="text-[10px]" style={{ color: 'var(--text-muted)' }}>{emp.email}</div>
-                                            </div>
-                                        </button>
-                                    ))}
-                                </div>
-                            )}
+                        <div className="flex gap-2">
+                            <input
+                                value={attendeeInput} placeholder={t('calendar.guestPlaceholder')} aria-label={t('calendar.guests')}
+                                onChange={e => { setAttendeeInput(e.target.value); setShowEmpDropdown(true); }} onFocus={() => setShowEmpDropdown(true)}
+                                onKeyDown={e => { if (e.key === 'Enter') { if (attendeeInput.includes('@')) addExternalAttendee(); else if (attendeeInput && filteredEmps[0]) addEmployee(filteredEmps[0]); } }}
+                                className="input-field"
+                            />
+                            {attendeeInput.includes('@') && <button type="button" onClick={addExternalAttendee} aria-label={t('common.add')} className="btn-secondary"><Plus size={15} /></button>}
                         </div>
-                    </div>
-                    )}
-                </div>
-
-                {/* Footer */}
-                <div className="flex items-center justify-between p-4" style={{ borderTop: '1px solid var(--border-subtle)' }}>
-                    <div className="flex gap-1">
-                        {isEdit && (
-                            <>
-                                <button onClick={() => setShowDeleteConfirm(true)} className="flex items-center gap-1.5 text-xs font-medium px-3 py-2 rounded-xl transition-colors" style={{ color: '#EF4444' }}>
-                                    <Trash2 size={13} /> Löschen
-                                </button>
-                                {!isExternalEdit && (
-                                    <button onClick={() => setShowHideConfirm(true)} className="flex items-center gap-1.5 text-xs font-medium px-3 py-2 rounded-xl transition-colors" style={{ color: 'var(--text-muted)' }}
-                                        title="Termin ausblenden (bleibt erhalten, wird nur versteckt)"
-                                    >
-                                        <EyeOff size={13} /> Ausblenden
+                        {showEmpDropdown && filteredEmps.length > 0 && (
+                            <div className="absolute inset-x-0 top-full mt-1.5 z-20 p-1.5 rounded-2xl bg-surface border border-default shadow-lg">
+                                {filteredEmps.slice(0, 5).map(emp => (
+                                    <button key={emp.id} type="button" onClick={() => addEmployee(emp)} className="w-full flex items-center gap-3 px-3 py-2 rounded-xl text-left text-[13px] text-text-primary hover:bg-hover transition-colors">
+                                        <UserAvatar src={emp.avatar_url} name={emp.name} initials={emp.initials} size="xs" /> {emp.name}
                                     </button>
-                                )}
-                            </>
+                                ))}
+                            </div>
                         )}
                     </div>
+                )}
+
+                <div className="space-y-3">
+                    <div className="relative"><MapPin size={15} className="absolute left-3.5 top-1/2 -translate-y-1/2 text-text-muted" /><input value={location} onChange={e => setLocation(e.target.value)} placeholder={t('calendar.location')} aria-label={t('calendar.location')} className="input-field !pl-10" /></div>
+                    <div className="relative"><Video size={15} className="absolute left-3.5 top-1/2 -translate-y-1/2 text-text-muted" /><input value={meetingUrl} onChange={e => setMeetingUrl(e.target.value)} placeholder={t('calendar.meetingLink')} aria-label={t('calendar.meetingLink')} className="input-field !pl-10" /></div>
+                    {isEdit && /^https?:\/\//i.test(meetingUrl) && <a href={meetingUrl} target="_blank" rel="noopener noreferrer" className="btn-dark h-10 w-full"><Video size={15} /> {t('calendar.join')}</a>}
+                </div>
+
+                <RichTextEditor value={description} onChange={setDesc} placeholder={t('calendar.notes')} minHeight={70} compact />
+
+                {!isExternalEdit && (
+                    <>
+                        {writableCalendars.length > 0 && (
+                            <label className="block"><span className={LABEL}>{t('calendar.saveIn')}</span>
+                                <select value={targetCalendarId} onChange={e => setTargetCalendarId(e.target.value)} className="input-field">
+                                    <option value="">{t('calendar.internal')}</option>
+                                    {writableCalendars.map(cal => <option key={cal.id} value={cal.id}>{cal.name}</option>)}
+                                </select>
+                            </label>
+                        )}
+                        <div className="flex flex-wrap items-center justify-between gap-4">
+                            <div className="flex gap-2" role="radiogroup" aria-label={t('calendar.color')}>
+                                {(Object.keys(EVENT_COLORS) as EventColor[]).map(c => (
+                                    <button key={c} type="button" role="radio" aria-checked={color === c} aria-label={t(`calendar.colors.${c}`)} title={t(`calendar.colors.${c}`)} onClick={() => setColor(c)} className="w-5 h-5 rounded-full" style={{ background: EVENT_COLORS[c], outline: color === c ? `2px solid ${EVENT_COLORS[c]}` : undefined, outlineOffset: 2 }} />
+                                ))}
+                            </div>
+                            <button type="button" aria-pressed={visibility === 'private'} onClick={() => setVisibility(visibility === 'private' ? 'public' : 'private')} title={t('calendar.privateHint')} className={`filter-pill ${visibility === 'private' ? 'active' : ''}`}><Lock size={13} /> {t('calendar.private')}</button>
+                        </div>
+                    </>
+                )}
+
+                <div className="flex items-center justify-between gap-3 pt-1">
+                    <div className="flex -ml-3">
+                        {isEdit && <button type="button" onClick={() => setShowDeleteConfirm(true)} className="btn-ghost"><Trash2 size={15} /> {t('common.delete')}</button>}
+                        {isEdit && !isExternalEdit && <button type="button" onClick={() => setShowHideConfirm(true)} className="btn-ghost"><EyeOff size={15} /> {t('calendar.hide')}</button>}
+                    </div>
                     <div className="flex gap-2">
-                        <button onClick={handleCloseIntent} className="text-xs font-medium px-4 py-2 rounded-xl transition-colors" style={{ background: 'var(--bg-subtle)', color: 'var(--text-secondary)', border: '1px solid var(--border-default)' }}>
-                            Abbrechen
-                        </button>
-                        <button onClick={handleSave} disabled={loading} className="text-xs font-bold px-4 py-2 rounded-xl transition-all disabled:opacity-50" style={{ background: 'var(--accent)', color: 'var(--accent-text)' }}>
-                            {loading ? '...' : isEdit ? 'Speichern' : 'Erstellen'}
-                        </button>
+                        {!isEdit && <button type="button" onClick={handleCloseIntent} className="btn-ghost">{t('common.cancel')}</button>}
+                        <button type="button" onClick={handleSave} disabled={loading} className="btn-dark h-10">{t(isEdit ? 'common.save' : 'common.create')}</button>
                     </div>
                 </div>
             </div>
 
-            {/* Cancel Confirm */}
-            {showCancelConfirm && (
-                <div className="fixed inset-0 z-[210] flex items-center justify-center p-4" style={{ background: 'rgba(0,0,0,0.5)', backdropFilter: 'blur(2px)' }}>
-                    <div className="w-full max-w-sm rounded-2xl shadow-2xl p-6" style={{ background: 'var(--bg-card)', border: '1px solid var(--border-default)' }}>
-                        <h3 className="text-lg font-bold mb-2" style={{ color: 'var(--text-primary)' }}>Wirklich verwerfen?</h3>
-                        <p className="text-sm mb-6" style={{ color: 'var(--text-secondary)' }}>Du hast ungespeicherte Änderungen. Möchtest du diese wirklich verwerfen?</p>
-                        <div className="flex justify-end gap-2">
-                            <button onClick={() => setShowCancelConfirm(false)} className="px-4 py-2 rounded-xl text-xs font-medium" style={{ background: 'var(--bg-subtle)', color: 'var(--text-secondary)' }}>Nein, bearbeiten</button>
-                            <button onClick={onClose} className="px-4 py-2 rounded-xl text-xs font-bold" style={{ background: '#EF4444', color: '#fff' }}>Ja, verwerfen</button>
-                        </div>
-                    </div>
-                </div>
-            )}
-
-            {/* Delete Confirm */}
-            {showDeleteConfirm && (
-                <div className="fixed inset-0 z-[210] flex items-center justify-center p-4" style={{ background: 'rgba(0,0,0,0.5)', backdropFilter: 'blur(2px)' }}>
-                    <div className="w-full max-w-sm rounded-2xl shadow-2xl p-6" style={{ background: 'var(--bg-card)', border: '1px solid var(--border-default)' }}>
-                        <h3 className="text-lg font-bold mb-2" style={{ color: 'var(--text-primary)' }}>Termin löschen?</h3>
-                        <p className="text-sm mb-6" style={{ color: 'var(--text-secondary)' }}>Möchtest du diesen Termin wirklich löschen? Diese Aktion kann nicht rückgängig gemacht werden.</p>
-                        <div className="flex justify-end gap-2">
-                            <button onClick={() => setShowDeleteConfirm(false)} className="px-4 py-2 rounded-xl text-xs font-medium" style={{ background: 'var(--bg-subtle)', color: 'var(--text-secondary)' }}>Abbrechen</button>
-                            <button onClick={handleDelete} disabled={loading} className="px-4 py-2 rounded-xl text-xs font-bold disabled:opacity-50" style={{ background: '#EF4444', color: '#fff' }}>
-                                {loading ? 'Lösche...' : 'Löschen'}
-                            </button>
-                        </div>
-                    </div>
-                </div>
-            )}
-
-            {/* Hide Confirm */}
-            {showHideConfirm && (
-                <div className="fixed inset-0 z-[210] flex items-center justify-center p-4" style={{ background: 'rgba(0,0,0,0.5)', backdropFilter: 'blur(2px)' }}>
-                    <div className="w-full max-w-sm rounded-2xl shadow-2xl p-6" style={{ background: 'var(--bg-card)', border: '1px solid var(--border-default)' }}>
-                        <h3 className="text-lg font-bold mb-2" style={{ color: 'var(--text-primary)' }}>Termin ausblenden?</h3>
-                        <p className="text-sm mb-6" style={{ color: 'var(--text-secondary)' }}>Der Termin bleibt erhalten, wird aber in deinem Kalender nicht mehr angezeigt. Nützlich um Duplikate zu verbergen.</p>
-                        <div className="flex justify-end gap-2">
-                            <button onClick={() => setShowHideConfirm(false)} className="px-4 py-2 rounded-xl text-xs font-medium" style={{ background: 'var(--bg-subtle)', color: 'var(--text-secondary)' }}>Abbrechen</button>
-                            <button onClick={handleHide} disabled={loading} className="px-4 py-2 rounded-xl text-xs font-bold disabled:opacity-50" style={{ background: 'var(--bg-subtle)', color: 'var(--text-secondary)', border: '1px solid var(--border-default)' }}>
-                                {loading ? '...' : 'Ausblenden'}
-                            </button>
-                        </div>
-                    </div>
-                </div>
-            )}
-
-            {/* Conflict Confirm — Teilnehmer hat bereits einen Termin im Zeitfenster */}
-            {showConflictConfirm && (
-                <div className="fixed inset-0 z-[210] flex items-center justify-center p-4" style={{ background: 'rgba(0,0,0,0.5)', backdropFilter: 'blur(2px)' }}>
-                    <div className="w-full max-w-md rounded-2xl shadow-2xl p-6" style={{ background: 'var(--bg-card)', border: '1px solid var(--border-default)' }}>
-                        <h3 className="text-lg font-bold mb-2" style={{ color: 'var(--text-primary)' }}>Terminkonflikt</h3>
-                        <p className="text-sm mb-4" style={{ color: 'var(--text-secondary)' }}>
-                            Folgende Teilnehmer haben in diesem Zeitraum bereits einen Termin:
-                        </p>
-                        <div className="space-y-2 mb-6 max-h-56 overflow-y-auto">
-                            {conflictList.map((c, i) => {
-                                const s = new Date(c.start_at);
-                                const e = new Date(c.end_at);
-                                const opt = { hour: '2-digit', minute: '2-digit' } as const;
-                                const dateOpt = { day: '2-digit', month: '2-digit' } as const;
-                                const when = c.all_day
-                                    ? `${s.toLocaleDateString('de-DE', dateOpt)} · ganztägig`
-                                    : `${s.toLocaleDateString('de-DE', dateOpt)} · ${s.toLocaleTimeString('de-DE', opt)} – ${e.toLocaleTimeString('de-DE', opt)} Uhr`;
-                                return (
-                                    <div key={i} className="flex items-start gap-2.5 p-2.5 rounded-xl" style={{ background: 'var(--color-warning-subtle)', border: '1px solid var(--color-warning-border)' }}>
-                                        <Clock size={13} className="shrink-0 mt-0.5" style={{ color: 'var(--color-warning-text)' }} />
-                                        <div className="min-w-0">
-                                            <div className="text-xs font-bold" style={{ color: 'var(--text-primary)' }}>{c.personName}</div>
-                                            <div className="text-[11px] truncate" style={{ color: 'var(--text-secondary)' }}>{c.title}</div>
-                                            <div className="text-[11px]" style={{ color: 'var(--color-warning-text)' }}>{when}</div>
-                                        </div>
-                                    </div>
-                                );
-                            })}
-                        </div>
-                        <p className="text-sm mb-6" style={{ color: 'var(--text-secondary)' }}>Möchtest du den Termin trotzdem eintragen?</p>
-                        <div className="flex justify-end gap-2">
-                            <button onClick={() => setShowConflictConfirm(false)} className="px-4 py-2 rounded-xl text-xs font-medium" style={{ background: 'var(--bg-subtle)', color: 'var(--text-secondary)' }}>Abbrechen</button>
-                            <button
-                                onClick={async () => { setShowConflictConfirm(false); const { start, end } = buildDates(); await persistInternal(start, end); }}
-                                disabled={loading}
-                                className="px-4 py-2 rounded-xl text-xs font-bold disabled:opacity-50"
-                                style={{ background: 'var(--accent)', color: 'var(--accent-text)' }}
-                            >
-                                {loading ? '...' : 'Trotzdem eintragen'}
-                            </button>
-                        </div>
-                    </div>
-                </div>
-            )}
-        </div>
+            <ConfirmModal isOpen={showCancelConfirm} type="warning" title={t('calendar.discardTitle')} message={t('calendar.discardText')} confirmText={t('calendar.discard')} cancelText={t('calendar.keepEditing')} onConfirm={onClose} onCancel={() => setShowCancelConfirm(false)} />
+            <ConfirmModal isOpen={showDeleteConfirm} type="danger" isLoading={loading} title={t('calendar.deleteTitle')} message={t('calendar.deleteText', { name: event?.title })} confirmText={t('common.delete')} cancelText={t('common.cancel')} onConfirm={handleDelete} onCancel={() => setShowDeleteConfirm(false)} />
+            <ConfirmModal isOpen={showHideConfirm} type="info" isLoading={loading} title={t('calendar.hideTitle')} message={t('calendar.hideText')} confirmText={t('calendar.hide')} cancelText={t('common.cancel')} onConfirm={handleHide} onCancel={() => setShowHideConfirm(false)} />
+            <ConfirmModal
+                isOpen={showConflictConfirm} type="warning" isLoading={loading} title={t('calendar.conflictTitle')} message={conflictText}
+                confirmText={t('calendar.conflictSave')} cancelText={t('common.cancel')} onCancel={() => setShowConflictConfirm(false)}
+                onConfirm={async () => { setShowConflictConfirm(false); const { start, end } = buildDates(); await persistInternal(start, end); }}
+            />
+        </div>,
+        document.body,
     );
 }

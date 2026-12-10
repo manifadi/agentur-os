@@ -1,3 +1,4 @@
+import { viennaToIso } from '../../../utils/calendar';
 import { NextRequest, NextResponse } from 'next/server';
 import { encrypt, safeDecrypt } from '../../../utils/crypto';
 import { serviceClient, requireUser, loadOwnedCalendar, apiError } from '../../../utils/apiAuth';
@@ -104,8 +105,8 @@ export async function GET(request: NextRequest) {
                 uid: ev.id,
                 externalCalendarId: calendarId,
                 title: ev.subject || '(Kein Titel)',
-                start_at: new Date(ev.start.dateTime + (ev.start.timeZone === 'UTC' ? 'Z' : '')).toISOString(),
-                end_at: new Date(ev.end.dateTime + (ev.end.timeZone === 'UTC' ? 'Z' : '')).toISOString(),
+                start_at: ev.isAllDay ? `${ev.start.dateTime.slice(0, 10)}T00:00:00.000Z` : ev.start.timeZone === 'UTC' ? new Date(`${ev.start.dateTime.slice(0, 19)}Z`).toISOString() : viennaToIso(ev.start.dateTime),
+                end_at: ev.isAllDay ? `${ev.end.dateTime.slice(0, 10)}T00:00:00.000Z` : ev.end.timeZone === 'UTC' ? new Date(`${ev.end.dateTime.slice(0, 19)}Z`).toISOString() : viennaToIso(ev.end.dateTime),
                 all_day: allDay,
                 color: cal?.color || '#0078D4',
                 calendarName: cal?.name || 'Outlook',
@@ -133,7 +134,7 @@ function buildMsEventBody(event: any): any {
             ? { dateTime: event.start_at.slice(0, 10) + 'T00:00:00', timeZone: 'Europe/Vienna' }
             : { dateTime: event.start_at, timeZone: 'UTC' },
         end: event.all_day
-            ? { dateTime: event.end_at.slice(0, 10) + 'T23:59:59', timeZone: 'Europe/Vienna' }
+            ? { dateTime: event.end_at.slice(0, 10) + 'T00:00:00', timeZone: 'Europe/Vienna' }
             : { dateTime: event.end_at, timeZone: 'UTC' },
         isAllDay: event.all_day,
         location: event.location ? { displayName: event.location } : undefined,

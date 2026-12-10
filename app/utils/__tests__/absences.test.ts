@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { absenceWorkingDays, absenceWorkingHours, avgWorkdayHours, computeVacationBalance } from '../absences';
+import { absenceDaysInYear, absenceWorkingDays, absenceWorkingHours, avgWorkdayHours, computeVacationBalance, holidaysInMonth, monthBars, shownAbsenceType } from '../absences';
 import type { Absence, Employee } from '../../types';
 
 // Wochenplan Mo–Do 8h, Fr 6h (38h-Woche)
@@ -76,5 +76,29 @@ describe('computeVacationBalance', () => {
         expect(b.weeks).toBe(6);
         expect(b.seniorityApplied).toBe(true);
         expect(b.entitlementHours).toBe(228); // 6 × 38
+    });
+});
+
+describe('Monatsansicht', () => {
+    const abs = (id: string, start_date: string, end_date: string, x: any = {}): any => ({ id, employee_id: 'a', type: 'vacation', status: 'approved', half_day: 'none', start_date, end_date, ...x });
+
+    it('schneidet Balken am Monatsrand ab und stapelt Überschneidungen', () => {
+        const bars = monthBars([abs('b', '2026-12-10', '2026-12-11'), abs('a', '2026-11-28', '2026-12-10'), abs('weg', '2026-12-01', '2026-12-02', { status: 'rejected' }), abs('c', '2026-12-30', '2027-01-05')], 2026, 11);
+        expect(bars.map(b => [b.absence.id, b.from, b.to, b.lane])).toEqual([['a', 1, 10, 0], ['b', 10, 11, 1], ['c', 30, 31, 0]]);
+    });
+    it('kennt die Feiertage', () => {
+        const days = holidaysInMonth(2026, 11, 'AT');
+        expect(Array.from(days.keys())).toEqual([8, 25, 26]);
+    });
+    it('trennt genommene, geplante und beantragte Tage', () => {
+        const days = absenceDaysInYear({ id: 'a', weekly_schedule: [8, 8, 8, 8, 8, 0, 0] } as any,
+            [abs('1', '2026-06-15', '2026-06-19'), abs('2', '2026-06-22', '2026-06-23', { status: 'requested' })], 2026, '2026-06-16', 'DE');
+        expect([days('vacation', 'past'), days('vacation', 'future'), days('vacation', 'requested')]).toEqual([2, 3, 2]);
+    });
+    it('zeigt Krankheit nur der Person selbst und der Leitung', () => {
+        const team: any = [{ id: 'a', manager_id: 'm' }, { id: 'b' }, { id: 'm' }, { id: 'x', role: 'admin' }];
+        const sick = abs('k', '2026-06-15', '2026-06-15', { type: 'sick' });
+        expect(team.map((v: any) => shownAbsenceType(sick, v, team))).toEqual(['sick', 'other', 'sick', 'sick']);
+        expect(shownAbsenceType(abs('u', '2026-06-15', '2026-06-15'), team[1], team)).toBe('vacation');
     });
 });

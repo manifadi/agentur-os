@@ -81,8 +81,8 @@ export async function GET(request: NextRequest) {
         const data = await res.json();
         const events = (data.items || []).map((ev: any) => {
             const allDay = !!ev.start?.date;
-            const start = allDay ? ev.start.date + 'T00:00:00' : ev.start?.dateTime;
-            const end = allDay ? (ev.end?.date || ev.start?.date) + 'T23:59:59' : ev.end?.dateTime;
+            const start = allDay ? ev.start.date + 'T00:00:00Z' : ev.start?.dateTime;
+            const end = allDay ? (ev.end?.date || ev.start?.date) + 'T00:00:00Z' : ev.end?.dateTime;
             const meetingUrl = ev.hangoutLink || ev.conferenceData?.entryPoints?.find((e: any) => e.entryPointType === 'video')?.uri;
 
             return {

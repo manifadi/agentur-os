@@ -7,7 +7,7 @@ import { toast } from 'sonner';
 import { Check, Play } from 'lucide-react';
 import { useApp } from '../../context/AppContext';
 import { supabase } from '../../supabaseClient';
-import { Absence, ABSENCE_TYPE_LABEL, Employee, ResourceAllocation, Todo } from '../../types';
+import { Absence, Employee, ResourceAllocation, Todo } from '../../types';
 import { DAYS, allocTotal, buildWeek, fmtHours } from './shared';
 import { StatusDot } from './TeamWeek';
 
@@ -151,7 +151,7 @@ export default function MyWeek({ me, employees, allocations, absences, days, tod
                             }} />
                         </span>
                         <span className={`min-w-[56px] text-right text-[13px] tabular-nums ${d.over ? 'font-semibold text-danger-text' : 'text-text-primary'}`}>
-                            {d.planned ? `${fmtHours(d.planned)} h` : d.absence && d.blocked ? ABSENCE_TYPE_LABEL[d.absence.type] : '–'}
+                            {d.planned ? `${fmtHours(d.planned)} h` : d.absence && d.blocked ? t(`absences.type.${d.absence.type}`) : '–'}
                         </span>
                     </div>
                 ))}

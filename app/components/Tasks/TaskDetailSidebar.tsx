@@ -1,4 +1,6 @@
 import React, { useState, useEffect, useRef } from 'react';
+import { useTranslation } from 'react-i18next';
+import { toast } from 'sonner';
 import { X, CheckCircle2, Calendar, User, Image as ImageIcon, Plus, Globe, Lock, Trash2, Layout, Edit2, Check, GripVertical } from 'lucide-react';
 import RichTextEditor from '../UI/RichTextEditor';
 import { Todo, Employee, Project } from '../../types';
@@ -22,6 +24,7 @@ interface TaskDetailSidebarProps {
 }
 
 export default function TaskDetailSidebar({ task, employees, projects, onClose, onUpdate, onDelete, onTaskClick, onRefresh }: TaskDetailSidebarProps) {
+    const { t } = useTranslation();
     const [title, setTitle] = useState(task.title);
     const [description, setDescription] = useState(task.description || '');
     const [deadline, setDeadline] = useState(task.deadline || '');
@@ -164,11 +167,12 @@ export default function TaskDetailSidebar({ task, employees, projects, onClose, 
             project_id: task.project_id || null,
             organization_id: task.organization_id,
             parent_id: task.id,
-            title: 'Neue Unteraufgabe',
+            title: t('tasks.newSubtask'),
             is_done: false,
             order_index: maxOrder + 1
         }]).select(`*, employees(id, initials, name, avatar_url)`);
 
+        if (error) toast.error(t('tasks.createError'));
         if (data) {
             const newSubtask = data[0] as any;
             setSubtasks([...subtasks, newSubtask]);
@@ -211,7 +215,8 @@ export default function TaskDetailSidebar({ task, employees, projects, onClose, 
 
     const confirmDeleteSubtask = async () => {
         if (!subtaskToDelete) return;
-        await supabase.from('todos').delete().eq('id', subtaskToDelete);
+        const { error } = await supabase.from('todos').delete().eq('id', subtaskToDelete);
+        if (error) { toast.error(t('tasks.deleteError')); setSubtaskToDelete(null); return; }
         setSubtasks(prev => prev.filter(t => t.id !== subtaskToDelete));
         setSubtaskToDelete(null);
         onRefresh?.();
@@ -273,7 +278,7 @@ export default function TaskDetailSidebar({ task, employees, projects, onClose, 
         <>
             {/* Backdrop */}
             <div
-                className="fixed inset-0 bg-black/5 z-[55] animate-in fade-in duration-300"
+                className="fixed inset-0 bg-black/20 z-[55] animate-in fade-in duration-300"
                 onClick={handleClose}
             />
 
@@ -282,15 +287,15 @@ export default function TaskDetailSidebar({ task, employees, projects, onClose, 
                 <div className="flex items-center justify-between p-4 border-b border-default">
                     <button
                         onClick={handleToggleMainTaskWithDelay}
-                        className={`group/check flex items-center gap-2 px-3 py-1.5 rounded-xl border text-sm font-medium transition duration-200 ${task.is_done || pendingIds.has(task.id) ? 'bg-accent border-accent text-white' : 'bg-surface border-default text-text-secondary hover:border-accent'}`}
+                        className={`group/check flex items-center gap-2 px-3 py-1.5 rounded-xl border text-sm font-medium transition duration-200 ${task.is_done || pendingIds.has(task.id) ? 'bg-text-primary border-text-primary text-surface' : 'bg-surface border-default text-text-secondary hover:border-accent'}`}
                     >
                         <div className={`w-5 h-5 rounded-full border flex items-center justify-center transition-all ${task.is_done || pendingIds.has(task.id) ? 'bg-surface/20 border-white/40' : 'border-default group-hover/check:border-accent'}`}>
                             <Check size={12} className={`transition-opacity ${task.is_done || pendingIds.has(task.id) ? 'opacity-100' : 'opacity-0'}`} />
                         </div>
-                        {task.is_done || pendingIds.has(task.id) ? 'Erledigt' : 'Als erledigt markieren'}
+                        {task.is_done || pendingIds.has(task.id) ? t('tasks.doneLabel') : t('tasks.markDone')}
                     </button>
                     <div className="flex items-center gap-2">
-                        <button onClick={() => onDelete(task.id)} className="p-2 text-text-placeholder hover:text-red-500 transition-colors">
+                        <button onClick={() => onDelete(task.id)} className="p-2 text-text-placeholder hover:text-danger transition-colors">
                             <Trash2 size={20} />
                         </button>
                         <button onClick={handleClose} className="p-2 text-text-placeholder hover:text-text-primary transition-colors">
@@ -304,9 +309,9 @@ export default function TaskDetailSidebar({ task, employees, projects, onClose, 
                     {/* Breadcrumbs & Title */}
                     <div className="space-y-2">
                         {/* Breadcrumbs */}
-                        <div className="flex items-center gap-1.5 text-[11px] font-bold text-text-placeholder uppercase tracking-wider overflow-hidden">
+                        <div className="flex items-center gap-1.5 text-[12px] text-text-muted overflow-hidden">
                             <span className="truncate max-w-[150px]">
-                                {projectId ? (projects.find(p => p.id === projectId)?.title || 'Unbekanntes Projekt') : 'Persönliche Aufgaben'}
+                                {projectId ? (projects.find(p => p.id === projectId)?.title || t('tasks.unknownProject')) : t('tasks.private')}
                             </span>
                             {breadcrumbs.map((crumb, idx) => (
                                 <React.Fragment key={crumb.id}>
@@ -325,8 +330,8 @@ export default function TaskDetailSidebar({ task, employees, projects, onClose, 
                         </div>
 
                         <textarea
-                            className="w-full text-2xl font-bold border-none focus:ring-0 p-0 placeholder-gray-300 bg-transparent resize-none leading-tight"
-                            placeholder="Aufgabentitel..."
+                            className="w-full text-[22px] font-semibold border-none outline-none focus:ring-0 p-0 placeholder:text-text-placeholder text-text-primary bg-transparent resize-none leading-tight"
+                            placeholder={t('tasks.titlePlaceholder')} aria-label={t('tasks.titlePlaceholder')}
                             rows={1}
                             value={title}
                             onChange={(e) => {
@@ -361,28 +366,28 @@ export default function TaskDetailSidebar({ task, employees, projects, onClose, 
                     {/* Metadata */}
                     <div className="space-y-4">
                         <div className="grid grid-cols-3 items-center">
-                            <div className="text-sm text-text-muted flex items-center gap-2"><User size={16} /> Verantwortlich</div>
+                            <div className="text-sm text-text-muted flex items-center gap-2"><User size={16} /> {t('tasks.assignee')}</div>
                             <div className="col-span-2">
                                 <select
-                                    className="w-full p-2 border-none rounded-xl text-sm hover:bg-subtle focus:ring-1 focus:ring-accent transition cursor-pointer"
+                                    className="w-full p-2 border-none rounded-xl text-sm bg-transparent text-text-primary hover:bg-hover focus:ring-1 focus:ring-accent transition cursor-pointer"
                                     value={assigneeId}
                                     onChange={(e) => {
                                         setAssigneeId(e.target.value);
                                         handleUpdate({ assigned_to: e.target.value || null });
                                     }}
                                 >
-                                    <option value="">Niemand</option>
+                                    <option value="">{t('tasks.nobody')}</option>
                                     {employees.map(e => <option key={e.id} value={e.id}>{e.name}</option>)}
                                 </select>
                             </div>
                         </div>
 
                         <div className="grid grid-cols-3 items-center">
-                            <div className="text-sm text-text-muted flex items-center gap-2"><Calendar size={16} /> Fälligkeit</div>
+                            <div className="text-sm text-text-muted flex items-center gap-2"><Calendar size={16} /> {t('tasks.due')}</div>
                             <div className="col-span-2">
                                 <input
                                     type="date"
-                                    className="w-full p-2 border-none rounded-xl text-sm hover:bg-subtle focus:ring-1 focus:ring-accent transition cursor-pointer"
+                                    className="w-full p-2 border-none rounded-xl text-sm bg-transparent text-text-primary hover:bg-hover focus:ring-1 focus:ring-accent transition cursor-pointer"
                                     value={deadline}
                                     onChange={(e) => {
                                         setDeadline(e.target.value);
@@ -393,21 +398,21 @@ export default function TaskDetailSidebar({ task, employees, projects, onClose, 
                         </div>
 
                         <div className="grid grid-cols-3 items-center">
-                            <div className="text-sm text-text-muted flex items-center gap-2"><Layout size={16} /> Projekt</div>
+                            <div className="text-sm text-text-muted flex items-center gap-2"><Layout size={16} /> {t('projects.project')}</div>
                             <div className="col-span-2 px-2 py-1.5 text-sm font-medium text-text-secondary">
-                                {projectId ? (projects.find(p => p.id === projectId)?.title || 'Unbekanntes Projekt') : 'Persönlich'}
+                                {projectId ? (projects.find(p => p.id === projectId)?.title || t('tasks.unknownProject')) : t('tasks.private')}
                             </div>
                         </div>
                     </div>
 
                     {/* Description */}
                     <div className="space-y-2">
-                        <label className="text-xs font-bold text-text-placeholder uppercase tracking-wider">Beschreibung</label>
+                        <label className="text-[13px] font-semibold text-text-primary">{t('tasks.description')}</label>
                         <div onPaste={handlePaste}>
                             <RichTextEditor
                                 value={description}
                                 onChange={setDescription}
-                                placeholder="Hier klicken, um Details hinzuzufügen…"
+                                placeholder={t('tasks.descriptionPlaceholder')}
                                 minHeight={120}
                                 onBlur={() => description !== task.description && handleUpdate({ description })}
                             />
@@ -423,7 +428,7 @@ export default function TaskDetailSidebar({ task, employees, projects, onClose, 
                                                     setImageUrls(updated);
                                                     handleUpdate({ image_urls: updated });
                                                 }}
-                                                className="absolute -top-1 -right-1 bg-red-500 text-white rounded-xl p-0.5 opacity-0 group-hover/img:opacity-100 transition shadow-sm"
+                                                className="absolute -top-1 -right-1 bg-danger text-white rounded-xl p-0.5 opacity-0 group-hover/img:opacity-100 transition shadow-sm"
                                             >
                                                 <X size={10} />
                                             </button>
@@ -441,11 +446,11 @@ export default function TaskDetailSidebar({ task, employees, projects, onClose, 
                                 <button
                                     onClick={() => fileInputRef.current?.click()}
                                     className="inline-flex items-center gap-1.5 text-xs font-medium text-text-muted hover:text-text-primary px-2 py-1 rounded-lg hover:bg-hover transition"
-                                    title="Bilder anhängen"
+                                    title={t('tasks.attachImage')}
                                 >
-                                    <ImageIcon size={12} /> Bild anhängen
+                                    <ImageIcon size={12} /> {t('tasks.attachImage')}
                                 </button>
-                                <p className="text-[10px] text-text-placeholder italic">Tipp: Strg+V zum Einfügen</p>
+                                <p className="text-[11px] text-text-placeholder">{t('tasks.pasteHint')}</p>
                             </div>
                         </div>
                         <input type="file" ref={fileInputRef} className="hidden" multiple accept="image/*" onChange={(e) => e.target.files && handleUpload(e.target.files)} />
@@ -454,9 +459,9 @@ export default function TaskDetailSidebar({ task, employees, projects, onClose, 
                     {/* Subtasks */}
                     <div className="space-y-4">
                         <div className="flex items-center justify-between">
-                            <label className="text-xs font-bold text-text-placeholder uppercase tracking-wider">Unteraufgaben</label>
+                            <label className="text-[13px] font-semibold text-text-primary">{t('tasks.subtaskTitle')}</label>
                             <button onClick={handleAddSubtask} className="text-xs text-accent font-bold hover:underline flex items-center gap-1">
-                                <Plus size={12} /> Hinzufügen
+                                <Plus size={12} /> {t('common.add')}
                             </button>
                         </div>
 
@@ -480,7 +485,7 @@ export default function TaskDetailSidebar({ task, employees, projects, onClose, 
                                 </SortableContext>
                             </DndContext>
                             {subtasks.length === 0 && !loadingSubtasks && (
-                                <div className="text-sm text-text-placeholder italic pl-2">Noch keine Unteraufgaben vorhanden.</div>
+                                <div className="text-[13px] text-text-muted">{t('tasks.noSubtasks')}</div>
                             )}
                         </div>
                     </div>
@@ -488,20 +493,20 @@ export default function TaskDetailSidebar({ task, employees, projects, onClose, 
 
                 {/* Footer / Status indication */}
                 <div className="p-4 border-t border-default bg-subtle/30 flex justify-between items-center">
-                    <span className="text-[10px] text-text-placeholder">Automatische Speicherung erfolgt beim Verlassen der Felder.</span>
-                    {isSaving && <div className="text-[10px] text-accent font-bold animate-pulse">Wird gespeichert...</div>}
+                    <span className="text-[10px] text-text-placeholder">{t('tasks.autosave')}</span>
+                    {isSaving && <div className="text-[10px] text-accent font-bold animate-pulse">{t('tasks.saving')}</div>}
                 </div>
             </div>
 
             <ConfirmModal
                 isOpen={!!subtaskToDelete}
-                title="Unteraufgabe löschen?"
-                message="Möchtest du diese Unteraufgabe wirklich dauerhaft löschen?"
+                title={t('tasks.deleteTitle')}
+                message={t('tasks.deleteText', { title: subtasks.find(x => x.id === subtaskToDelete)?.title })}
                 onConfirm={confirmDeleteSubtask}
                 onCancel={() => setSubtaskToDelete(null)}
                 type="danger"
-                confirmText="Löschen"
-                cancelText="Abbrechen"
+                confirmText={t('common.delete')}
+                cancelText={t('common.cancel')}
             />
         </>
     );
@@ -529,6 +534,7 @@ function SortableSubtask({
     setEditingSubtaskId: (id: string | null) => void;
     handleDeleteSubtask: (id: string, e: React.MouseEvent) => void;
 }) {
+    const { t } = useTranslation();
     const { attributes, listeners, setNodeRef, transform, transition, isDragging } = useSortable({ id: subtask.id });
 
     const style = {
@@ -599,14 +605,14 @@ function SortableSubtask({
                         setEditingSubtaskId(subtask.id);
                     }}
                     className="p-1 text-text-placeholder hover:text-accent transition border rounded-md border-transparent hover:border-accent hover:bg-accent-subtle"
-                    title="Bearbeiten"
+                    title={t('common.edit')}
                 >
                     <Edit2 size={12} />
                 </button>
                 <button
                     onClick={(e) => handleDeleteSubtask(subtask.id, e)}
-                    className="p-1 text-text-placeholder hover:text-red-500 transition border rounded-md border-transparent hover:border-red-100 hover:bg-red-50"
-                    title="Löschen"
+                    className="p-1 text-text-placeholder hover:text-danger transition border rounded-md border-transparent hover:bg-danger-subtle"
+                    title={t('common.delete')}
                 >
                     <Trash2 size={12} />
                 </button>

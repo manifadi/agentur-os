@@ -1,276 +1,236 @@
-import React, { useState, useEffect, useMemo } from 'react';
-import { Clock, Download, PackageOpen } from 'lucide-react';
-import { supabase } from '../../supabaseClient';
+import React, { useMemo, useState } from 'react';
+import { useTranslation } from 'react-i18next';
+import { ChevronDown, Download } from 'lucide-react';
+import { Employee, ProjectPosition, ResourceAllocation } from '../../types';
+import { isoLocal, isoWeek, parseIsoLocal } from '../../utils/date';
+import { ProjectEntry, entryCost, entryRate, fmtEur, laborBudget, remainingPlan, weeklyHours } from '../../utils/projectFinance';
+import { fmtHours } from '../ResourcePlanner/shared';
 import UserAvatar from '../UI/UserAvatar';
+import ViewSwitcher from '../UI/ViewSwitcher';
 
-interface ProjectReportingTabProps {
-    projectId: string;
-    timeEntries: any[];
-    sections: any[];
-    deadline?: string | null;
+const PAGE_SIZE = 25;
+type Group = 'person' | 'service';
+
+const TH = 'h-11 px-3 text-[11px] font-semibold uppercase text-text-muted whitespace-nowrap';
+
+export default function ProjectReportingTab({ jobNumber, entries: unsorted, positions, allocations, employees, onOpenRatesSidebar }: {
+    jobNumber: string;
+    entries: ProjectEntry[];
+    positions: ProjectPosition[];
+    allocations: ResourceAllocation[];
+    employees: Employee[];
     onOpenRatesSidebar: () => void;
-}
+}) {
+    const { t, i18n } = useTranslation();
+    const [group, setGroup] = useState<Group>('person');
+    const [limit, setLimit] = useState(PAGE_SIZE);
+    const date = (iso: string) => parseIsoLocal(iso).toLocaleDateString(i18n.language, { day: '2-digit', month: '2-digit', year: '2-digit' });
 
-function fmt(v: number) {
-    return v.toLocaleString('de-DE', { style: 'currency', currency: 'EUR', maximumFractionDigits: 0 });
-}
+    const entries = useMemo(() => [...unsorted].sort((a, b) => b.date.localeCompare(a.date)), [unsorted]);
+    const weeks = useMemo(() => weeklyHours(entries, new Date()), [entries]);
+    const peak = Math.max(...weeks.map(w => w.hours), 1);
 
-export default function ProjectReportingTab({ projectId, sections, onOpenRatesSidebar }: ProjectReportingTabProps) {
-    const [entries, setEntries] = useState<any[]>([]);
-    const [loading, setLoading] = useState(false);
+    const budget = laborBudget(positions);
+    const cost = entries.reduce((s, e) => s + entryCost(e), 0);
+    const hours = entries.reduce((s, e) => s + (Number(e.hours) || 0), 0);
+    const rest = useMemo(
+        () => remainingPlan(allocations, entries, id => Number(employees.find(e => e.id === id)?.hourly_rate) || 0, new Date()),
+        [allocations, entries, employees]);
+    const expected = cost + rest.cost;
 
-    useEffect(() => { if (projectId) load(); }, [projectId]);
+    const groups = useMemo(() => {
+        const map = new Map<string, { label: string; person?: ProjectEntry['employees']; hours: number; cost: number }>();
+        for (const e of entries) {
+            const key = group === 'person' ? e.employee_id : (e.agency_positions?.id ?? '');
+            const row = map.get(key) ?? {
+                label: (group === 'person' ? e.employees?.name : e.agency_positions?.title) ?? (group === 'person' ? '–' : t('project.noService')),
+                person: group === 'person' ? e.employees : undefined, hours: 0, cost: 0,
+            };
+            map.set(key, { ...row, hours: row.hours + (Number(e.hours) || 0), cost: row.cost + entryCost(e) });
+        }
+        return Array.from(map.entries()).sort((a, b) => b[1].hours - a[1].hours);
+    }, [entries, group, t]);
 
-    const load = async () => {
-        setLoading(true);
-        const { data } = await supabase
-            .from('time_entries')
-            .select(`*, employees(id, name, initials, avatar_url, hourly_rate), agency_positions(id, title, hourly_rate)`)
-            .eq('project_id', projectId)
-            .order('date', { ascending: false });
-        if (data) setEntries(data);
-        setLoading(false);
-    };
-
-    const rate = (t: any) => Number(t.agency_positions?.hourly_rate) || Number(t.employees?.hourly_rate) || 0;
-
-    const totalBudget = useMemo(() =>
-        sections.reduce((s: number, sec: any) =>
-            s + (sec.positions || []).reduce((ps: number, p: any) =>
-                ps + (p.quantity || 0) * (p.unit_price || 0), 0), 0),
-    [sections]);
-
-    const totalCost = useMemo(() => entries.reduce((s, t) => s + (Number(t.hours) || 0) * rate(t), 0), [entries]);
-    const totalH    = useMemo(() => entries.reduce((s, t) => s + (Number(t.hours) || 0), 0), [entries]);
-
-    const margin    = totalBudget - totalCost;
-    const budgetPct = totalBudget > 0 ? Math.min((totalCost / totalBudget) * 100, 100) : 0;
-
-    const externalPositions = useMemo(() =>
-        sections.flatMap((sec: any) =>
-            (sec.positions || []).filter((p: any) => p.is_external).map((p: any) => ({
-                title: p.title || '—',
-                qty: p.quantity || 0,
-                unit: p.unit || '',
-                ek: (p.quantity || 0) * (p.purchase_price || 0),
-                vk: (p.quantity || 0) * (p.unit_price || 0),
-            }))
-        ),
-    [sections]);
-
-    const totalEK = useMemo(() => externalPositions.reduce((s, p) => s + p.ek, 0), [externalPositions]);
-    const totalVK = useMemo(() => externalPositions.reduce((s, p) => s + p.vk, 0), [externalPositions]);
-    const externalMargin = totalVK - totalEK;
-
-    const barColor = budgetPct >= 100 ? 'bg-red-500' : budgetPct >= 80 ? 'bg-amber-500' : 'bg-emerald-500';
-    const marginColor = margin >= 0 ? 'text-emerald-600 dark:text-emerald-400' : 'text-red-500';
+    const external = positions.filter(p => p.is_external).map(p => ({
+        ...p, buy: (Number(p.quantity) || 0) * (Number(p.purchase_price) || 0), sell: (Number(p.quantity) || 0) * (Number(p.unit_price) || 0),
+    }));
 
     const exportCSV = () => {
+        const num = (n: number) => n.toFixed(2).replace('.', ',');
+        // Führendes =, +, -, @ würde Excel als Formel ausführen.
+        const cell = (v: string) => `"${(/^[=+\-@]/.test(v) ? `'${v}` : v).replace(/"/g, '""')}"`;
         const rows = [
-            ['Datum', 'Mitarbeiter', 'Position', 'Beschreibung', 'Stunden', 'Stundensatz', 'Kosten'],
-            ...entries.map(t => {
-                const h = Number(t.hours) || 0;
-                const r = rate(t);
-                return [
-                    new Date(t.date).toLocaleDateString('de-DE'),
-                    t.employees?.name || '',
-                    t.agency_positions?.title || '',
-                    t.description || '',
-                    h.toFixed(2).replace('.', ','),
-                    r.toFixed(2).replace('.', ','),
-                    (h * r).toFixed(2).replace('.', ','),
-                ];
-            }),
+            [t('project.date'), t('resources.person'), t('project.service'), t('project.description'), t('project.hours'), t('project.rate'), t('project.value')],
+            ...entries.map(e => [date(e.date), e.employees?.name || '', e.agency_positions?.title || '', e.description || '', num(Number(e.hours) || 0), num(entryRate(e)), num(entryCost(e))]),
         ];
-        const csv  = rows.map(r => r.map(v => `"${String(v).replace(/"/g, '""')}"`).join(';')).join('\n');
-        const blob = new Blob(['﻿' + csv], { type: 'text/csv;charset=utf-8;' });
-        const url  = URL.createObjectURL(blob);
-        const a    = document.createElement('a');
-        a.href = url; a.download = `reporting-${projectId}.csv`; a.click();
+        const blob = new Blob(['﻿' + rows.map(r => r.map(cell).join(';')).join('\n')], { type: 'text/csv;charset=utf-8;' });
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement('a');
+        a.href = url; a.download = `${jobNumber}-${isoLocal(new Date())}.csv`; a.click();
         URL.revokeObjectURL(url);
     };
 
+    const line = (label: string, value: string, strong = false) => (
+        <div className="flex items-baseline justify-between gap-4">
+            <dt className="text-text-muted">{label}</dt>
+            <dd className={`tabular-nums text-text-primary ${strong ? 'text-[17px] font-semibold' : ''}`}>{value}</dd>
+        </div>
+    );
+
     return (
-        <div className="space-y-8 pb-12">
-
-            {/* ── Soll / Ist ── */}
-            {totalBudget > 0 && (
-                <div className="bg-surface border border-default rounded-2xl p-6 shadow-sm">
-                    <div className="flex items-center justify-between mb-5">
-                        <h3 className="text-xs font-bold text-text-muted uppercase tracking-widest">Soll / Ist</h3>
-                        <button
-                            onClick={onOpenRatesSidebar}
-                            className="flex items-center gap-1.5 text-xs text-text-muted hover:text-text-primary transition px-3 py-1.5 rounded-lg border border-default bg-subtle"
-                        >
-                            <Clock size={12} /> Stundensätze
-                        </button>
-                    </div>
-
-                    <div className="grid grid-cols-3 gap-6 mb-5">
-                        <div>
-                            <div className="text-[10px] font-bold text-text-muted uppercase tracking-widest mb-1">Soll (Budget)</div>
-                            <div className="text-2xl font-black text-text-primary tabular-nums">{fmt(totalBudget)}</div>
+        <div className="space-y-6">
+            <div className="grid grid-cols-1 lg:grid-cols-3 gap-6 items-stretch">
+                <section className="card p-7 lg:col-span-2 min-w-0 flex flex-col">
+                    <h2 className="ds-title">{t('project.hoursPerWeek')}</h2>
+                    {weeks.length === 0 ? <p className="mt-5 text-[13px] text-text-muted">{t('project.noEntries')}</p> : (
+                        <div className="flex items-stretch gap-1 mt-6 flex-1 min-h-[210px]">
+                            {weeks.map(w => {
+                                const kw = isoWeek(parseIsoLocal(w.monday)).week;
+                                return (
+                                    <div
+                                        key={w.monday} tabIndex={0} role="img"
+                                        aria-label={t('project.weekHours', { week: kw, hours: fmtHours(w.hours) })}
+                                        className="group relative flex-1 flex flex-col items-center rounded-xl outline-none hover:bg-subtle focus-visible:bg-subtle"
+                                    >
+                                        <span className="flex-1 w-full flex flex-col items-center justify-end">
+                                            <span className="h-5 text-[12px] tabular-nums text-text-primary opacity-0 group-hover:opacity-100 group-focus-visible:opacity-100">{fmtHours(w.hours)} h</span>
+                                            <span className="w-full flex items-end justify-center" style={{ height: 'calc(100% - 20px)' }}>
+                                                <span className="block w-full max-w-[24px] rounded-t" style={{ height: `${(w.hours / peak) * 100}%`, background: 'var(--text-primary)' }} />
+                                            </span>
+                                        </span>
+                                        <span className="w-full pt-2 pb-1 text-center text-[11px] text-text-muted tabular-nums whitespace-nowrap" style={{ borderTop: '1px solid var(--border-default)' }}>{kw}</span>
+                                    </div>
+                                );
+                            })}
                         </div>
-                        <div>
-                            <div className="text-[10px] font-bold text-text-muted uppercase tracking-widest mb-1">Ist (Kosten)</div>
-                            <div className="text-2xl font-black text-text-primary tabular-nums">{fmt(totalCost)}</div>
-                            <div className="text-xs text-text-placeholder mt-0.5">{totalH % 1 === 0 ? totalH.toFixed(0) : totalH.toFixed(1)} h gebucht</div>
-                        </div>
-                        <div>
-                            <div className="text-[10px] font-bold text-text-muted uppercase tracking-widest mb-1">Differenz</div>
-                            <div className={`text-2xl font-black tabular-nums ${marginColor}`}>
-                                {margin >= 0 ? '+' : ''}{fmt(margin)}
-                            </div>
-                            <div className="text-xs text-text-placeholder mt-0.5">{Math.round(budgetPct)} % verbraucht</div>
-                        </div>
-                    </div>
-
-                    <div className="w-full h-2 bg-hover rounded-full overflow-hidden">
-                        <div className={`h-full rounded-full transition-all duration-700 ${barColor}`} style={{ width: `${budgetPct}%` }} />
-                    </div>
-                </div>
-            )}
-
-            {/* ── Fremdleistungen ── */}
-            {externalPositions.length > 0 && (
-                <div className="bg-surface border border-orange-200 dark:border-orange-800 rounded-2xl p-6 shadow-sm">
-                    <div className="flex items-center gap-2 mb-5">
-                        <div className="w-6 h-6 rounded-lg bg-orange-100 dark:bg-orange-900/40 text-orange-600 dark:text-orange-400 flex items-center justify-center">
-                            <PackageOpen size={13} />
-                        </div>
-                        <h3 className="text-xs font-bold text-orange-700 dark:text-orange-400 uppercase tracking-widest">Fremdleistungen</h3>
-                    </div>
-
-                    <div className="rounded-xl border border-orange-100 dark:border-orange-900 overflow-hidden mb-5">
-                        <table className="w-full text-sm">
-                            <thead className="bg-orange-50 dark:bg-orange-950/30 text-[10px] text-orange-600 dark:text-orange-400 uppercase tracking-widest font-semibold border-b border-orange-100 dark:border-orange-900">
-                                <tr>
-                                    <th className="px-4 py-3 text-left">Position</th>
-                                    <th className="px-4 py-3 text-right w-32 hidden sm:table-cell">Menge</th>
-                                    <th className="px-4 py-3 text-right w-32">EK gesamt</th>
-                                    <th className="px-4 py-3 text-right w-32">VK gesamt</th>
-                                    <th className="px-4 py-3 text-right w-28 hidden sm:table-cell">Marge</th>
-                                </tr>
-                            </thead>
-                            <tbody className="divide-y divide-orange-50 dark:divide-orange-900/40">
-                                {externalPositions.map((p, i) => {
-                                    const m = p.vk - p.ek;
-                                    return (
-                                        <tr key={i} className="hover:bg-orange-50/40 dark:hover:bg-orange-950/10 transition">
-                                            <td className="px-4 py-3 font-medium text-text-primary">{p.title}</td>
-                                            <td className="px-4 py-3 text-right text-text-muted font-mono text-xs hidden sm:table-cell">
-                                                {p.qty % 1 === 0 ? p.qty.toFixed(0) : p.qty.toFixed(2)} {p.unit}
-                                            </td>
-                                            <td className="px-4 py-3 text-right font-mono text-text-muted">{fmt(p.ek)}</td>
-                                            <td className="px-4 py-3 text-right font-mono font-bold text-text-primary">{fmt(p.vk)}</td>
-                                            <td className={`px-4 py-3 text-right font-mono text-sm hidden sm:table-cell ${m >= 0 ? 'text-emerald-600 dark:text-emerald-400' : 'text-red-500'}`}>
-                                                {m >= 0 ? '+' : ''}{fmt(m)}
-                                            </td>
-                                        </tr>
-                                    );
-                                })}
-                            </tbody>
-                            <tfoot className="border-t-2 border-orange-100 dark:border-orange-900 bg-orange-50/60 dark:bg-orange-950/20">
-                                <tr>
-                                    <td colSpan={2} className="px-4 py-3 text-xs font-bold text-orange-700 dark:text-orange-400 hidden sm:table-cell">Gesamt</td>
-                                    <td colSpan={2} className="px-4 py-3 text-xs font-bold text-orange-700 dark:text-orange-400 sm:hidden">Gesamt</td>
-                                    <td className="px-4 py-3 text-right font-mono font-black text-text-muted text-sm">{fmt(totalEK)}</td>
-                                    <td className="px-4 py-3 text-right font-mono font-black text-text-primary text-sm">{fmt(totalVK)}</td>
-                                    <td className={`px-4 py-3 text-right font-mono font-black text-sm hidden sm:table-cell ${externalMargin >= 0 ? 'text-emerald-600 dark:text-emerald-400' : 'text-red-500'}`}>
-                                        {externalMargin >= 0 ? '+' : ''}{fmt(externalMargin)}
-                                    </td>
-                                </tr>
-                            </tfoot>
-                        </table>
-                    </div>
-                </div>
-            )}
-
-            {/* ── Zeiteinträge ── */}
-            <div>
-                <div className="flex items-center justify-between mb-4">
-                    <h3 className="text-xs font-bold text-text-muted uppercase tracking-widest">
-                        Zeiteinträge {entries.length > 0 && <span className="font-normal normal-case text-text-placeholder ml-1">({entries.length})</span>}
-                    </h3>
-                    {entries.length > 0 && (
-                        <button
-                            onClick={exportCSV}
-                            className="flex items-center gap-1.5 text-xs text-text-muted hover:text-text-primary transition"
-                        >
-                            <Download size={12} /> CSV exportieren
-                        </button>
                     )}
-                </div>
+                    {weeks.length > 0 && <p className="mt-1 text-[11px] text-text-muted">{t('project.weekAxis')}</p>}
+                </section>
 
-                {loading ? (
-                    <div className="space-y-2">
-                        {[1, 2, 3].map(i => <div key={i} className="h-12 bg-subtle rounded-xl animate-pulse" />)}
+                <section className="card p-7">
+                    <div className="flex items-center justify-between gap-4 mb-5">
+                        <h2 className="ds-title">{t('project.forecast')}</h2>
+                        <button onClick={onOpenRatesSidebar} className="text-[13px] text-text-muted hover:text-text-primary transition-colors">{t('project.rates')}</button>
                     </div>
-                ) : entries.length === 0 ? (
-                    <div className="flex flex-col items-center py-16 gap-3 text-text-muted">
-                        <Clock size={28} strokeWidth={1.5} className="opacity-30" />
-                        <p className="text-sm">Noch keine Zeiten erfasst.</p>
-                    </div>
-                ) : (
-                    <div className="rounded-xl border border-default overflow-hidden">
-                        <table className="w-full text-sm">
-                            <thead className="bg-subtle text-[10px] text-text-placeholder uppercase tracking-widest font-semibold border-b border-default">
-                                <tr>
-                                    <th className="px-4 py-3 text-left w-28">Datum</th>
-                                    <th className="px-4 py-3 text-left">Mitarbeiter</th>
-                                    <th className="px-4 py-3 text-left hidden md:table-cell">Position</th>
-                                    <th className="px-4 py-3 text-left hidden lg:table-cell">Beschreibung</th>
-                                    <th className="px-4 py-3 text-right w-20">Stunden</th>
-                                    <th className="px-4 py-3 text-right w-28 hidden sm:table-cell">Kosten</th>
-                                </tr>
-                            </thead>
-                            <tbody className="divide-y divide-default">
-                                {entries.map((t: any) => {
-                                    const h = Number(t.hours) || 0;
-                                    const r = rate(t);
-                                    return (
-                                        <tr key={t.id} className="hover:bg-subtle/40 transition">
-                                            <td className="px-4 py-3 font-mono text-xs text-text-muted whitespace-nowrap">
-                                                {new Date(t.date).toLocaleDateString('de-DE', { day: '2-digit', month: '2-digit', year: '2-digit' })}
-                                            </td>
-                                            <td className="px-4 py-3">
-                                                <div className="flex items-center gap-2.5">
-                                                    <UserAvatar src={t.employees?.avatar_url} name={t.employees?.name} initials={t.employees?.initials} size="xs" />
-                                                    <span className="text-sm font-medium text-text-primary">{t.employees?.name || '—'}</span>
-                                                </div>
-                                            </td>
-                                            <td className="px-4 py-3 text-sm text-text-muted hidden md:table-cell">
-                                                {t.agency_positions?.title || <span className="opacity-40">—</span>}
-                                            </td>
-                                            <td className="px-4 py-3 text-sm text-text-muted max-w-[240px] truncate hidden lg:table-cell">
-                                                {t.description || <span className="italic opacity-40">—</span>}
-                                            </td>
-                                            <td className="px-4 py-3 text-right font-mono font-bold text-text-primary text-sm">
-                                                {h % 1 === 0 ? h.toFixed(0) : h.toFixed(2)}
-                                            </td>
-                                            <td className="px-4 py-3 text-right font-mono text-sm text-text-muted hidden sm:table-cell">
-                                                {r > 0 ? fmt(h * r) : <span className="opacity-40">—</span>}
-                                            </td>
-                                        </tr>
-                                    );
-                                })}
-                            </tbody>
-                            <tfoot className="border-t-2 border-default bg-subtle/60">
-                                <tr>
-                                    <td colSpan={4} className="px-4 py-3 text-xs font-bold text-text-muted hidden lg:table-cell">Gesamt</td>
-                                    <td colSpan={4} className="px-4 py-3 text-xs font-bold text-text-muted lg:hidden">Gesamt</td>
-                                    <td className="px-4 py-3 text-right font-mono font-black text-text-primary text-sm">
-                                        {totalH % 1 === 0 ? totalH.toFixed(0) : totalH.toFixed(1)}
-                                    </td>
-                                    <td className="px-4 py-3 text-right font-mono font-black text-text-primary text-sm hidden sm:table-cell">
-                                        {totalCost > 0 ? fmt(totalCost) : ''}
-                                    </td>
-                                </tr>
-                            </tfoot>
-                        </table>
-                    </div>
-                )}
+                    <dl className="space-y-3.5 text-[13px]">
+                        {line(t('project.soFar', { hours: fmtHours(hours) }), fmtEur(cost))}
+                        {line(t('project.stillPlanned', { hours: fmtHours(rest.hours) }), fmtEur(rest.cost))}
+                        <div className="border-t border-default pt-3.5">{line(t('project.expected'), fmtEur(expected), true)}</div>
+                        {budget > 0 && line(t('project.calculated'), fmtEur(budget))}
+                    </dl>
+                    {budget > 0 && (
+                        <p className={`mt-5 px-4 py-3 rounded-xl text-[13px] ${expected > budget ? 'bg-danger-subtle text-danger-text' : 'bg-success-subtle text-success-text'}`}>
+                            {t(expected > budget ? 'project.over' : 'project.within', { amount: fmtEur(Math.abs(budget - expected)) })}
+                        </p>
+                    )}
+                    <p className="mt-4 text-[12px] text-text-muted">{t('project.forecastHint')}</p>
+                </section>
             </div>
+
+            {entries.length > 0 && (
+                <section className="card overflow-x-auto">
+                    <div className="flex items-center justify-between gap-4 px-7 pt-6 pb-3">
+                        <h2 className="ds-title">{t('project.whoWhat')}</h2>
+                        <ViewSwitcher<Group> size="sm" value={group} onChange={setGroup} options={[{ value: 'person', label: t('resources.person') }, { value: 'service', label: t('project.service') }]} />
+                    </div>
+                    <table className="w-full min-w-[560px] text-[13px]">
+                        <thead>
+                            <tr style={{ borderBottom: '1px solid var(--border-default)' }}>
+                                <th className={`${TH} pl-7 text-left`}>{t(group === 'person' ? 'resources.person' : 'project.service')}</th>
+                                <th className={`${TH} text-right w-28`}>{t('project.hours')}</th>
+                                <th className={`${TH} text-right w-32`}>{t('project.value')}</th>
+                                <th className={`${TH} pr-7 text-left w-56`}>{t('project.share')}</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            {groups.map(([key, g]) => {
+                                const share = hours ? Math.round((g.hours / hours) * 100) : 0;
+                                return (
+                                    <tr key={key} className="h-14 border-b border-border-subtle last:border-b-0">
+                                        <td className="pl-7 pr-3">
+                                            <span className="flex items-center gap-3 text-text-primary">
+                                                {g.person && <UserAvatar src={g.person.avatar_url} name={g.person.name} initials={g.person.initials} size="xs" />}{g.label}
+                                            </span>
+                                        </td>
+                                        <td className="px-3 text-right tabular-nums text-text-primary">{fmtHours(g.hours)}</td>
+                                        <td className="px-3 text-right tabular-nums text-text-primary">{fmtEur(g.cost)}</td>
+                                        <td className="pl-3 pr-7">
+                                            <span className="flex items-center gap-3">
+                                                <span className="flex-1 h-1.5 rounded-full overflow-hidden" style={{ background: 'var(--bg-hover)' }}>
+                                                    <span className="block h-full rounded-full" style={{ width: `${share}%`, background: 'var(--text-primary)' }} />
+                                                </span>
+                                                <span className="w-10 text-right tabular-nums text-text-muted">{share} %</span>
+                                            </span>
+                                        </td>
+                                    </tr>
+                                );
+                            })}
+                        </tbody>
+                    </table>
+                </section>
+            )}
+
+            {external.length > 0 && (
+                <section className="card overflow-x-auto">
+                    <h2 className="ds-title px-7 pt-6 pb-3">{t('project.external')}</h2>
+                    <table className="w-full min-w-[560px] text-[13px]">
+                        <thead>
+                            <tr style={{ borderBottom: '1px solid var(--border-default)' }}>
+                                <th className={`${TH} pl-7 text-left`}>{t('project.service')}</th>
+                                <th className={`${TH} text-right w-32`}>{t('project.buy')}</th>
+                                <th className={`${TH} text-right w-32`}>{t('project.sell')}</th>
+                                <th className={`${TH} pr-7 text-right w-36`}>{t('project.margin')}</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            {external.map(p => (
+                                <tr key={p.id} className="h-12 border-b border-border-subtle last:border-b-0 tabular-nums">
+                                    <td className="pl-7 pr-3 text-text-primary">{p.title || '–'}</td>
+                                    <td className="px-3 text-right text-text-muted">{fmtEur(p.buy)}</td>
+                                    <td className="px-3 text-right text-text-primary">{fmtEur(p.sell)}</td>
+                                    <td className={`pl-3 pr-7 text-right ${p.sell < p.buy ? 'text-danger-text font-semibold' : 'text-text-primary'}`}>{fmtEur(p.sell - p.buy)}</td>
+                                </tr>
+                            ))}
+                        </tbody>
+                    </table>
+                </section>
+            )}
+
+            {entries.length > 0 && (
+                <section className="card overflow-x-auto">
+                    <div className="flex items-center justify-between gap-4 px-7 pt-6 pb-3">
+                        <h2 className="ds-title">{t('project.entries')} <span className="font-normal text-text-muted">{entries.length}</span></h2>
+                        <button onClick={exportCSV} className="btn-ghost"><Download size={14} /> CSV</button>
+                    </div>
+                    <table className="w-full min-w-[760px] text-[13px]">
+                        <thead>
+                            <tr style={{ borderBottom: '1px solid var(--border-default)' }}>
+                                <th className={`${TH} pl-7 text-left w-28`}>{t('project.date')}</th>
+                                <th className={`${TH} text-left`}>{t('resources.person')}</th>
+                                <th className={`${TH} text-left`}>{t('project.service')}</th>
+                                <th className={`${TH} text-left`}>{t('project.description')}</th>
+                                <th className={`${TH} text-right`}>{t('project.hours')}</th>
+                                <th className={`${TH} pr-7 text-right`}>{t('project.value')}</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            {entries.slice(0, limit).map(e => (
+                                <tr key={e.id} className="h-12 border-b border-border-subtle last:border-b-0">
+                                    <td className="pl-7 pr-3 text-text-muted tabular-nums">{date(e.date)}</td>
+                                    <td className="px-3 text-text-primary whitespace-nowrap">{e.employees?.name ?? '–'}</td>
+                                    <td className="px-3 text-text-muted">{e.agency_positions?.title ?? '–'}</td>
+                                    <td className="px-3 text-text-muted max-w-[320px] truncate" title={e.description ?? undefined}>{e.description || '–'}</td>
+                                    <td className="px-3 text-right tabular-nums text-text-primary">{fmtHours(Number(e.hours) || 0)}</td>
+                                    <td className="pl-3 pr-7 text-right tabular-nums text-text-muted">{entryRate(e) ? fmtEur(entryCost(e)) : '–'}</td>
+                                </tr>
+                            ))}
+                        </tbody>
+                    </table>
+                    {entries.length > limit && (
+                        <button onClick={() => setLimit(l => l + PAGE_SIZE)} className="btn-ghost mx-auto my-4 flex"><ChevronDown size={14} /> {t('projects.more', { count: entries.length - limit })}</button>
+                    )}
+                </section>
+            )}
         </div>
     );
 }

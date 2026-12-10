@@ -5,7 +5,8 @@ import Link from 'next/link';
 import { useTranslation } from 'react-i18next';
 import { toast } from 'sonner';
 import { ChevronDown, ChevronUp, Plus, X } from 'lucide-react';
-import { Absence, ABSENCE_TYPE_LABEL, Employee, ResourceAllocation } from '../../types';
+import { Absence, Employee, ResourceAllocation } from '../../types';
+import { shownAbsenceType } from '../../utils/absences';
 import UserAvatar from '../UI/UserAvatar';
 import { ALLOCATION_STATUS, DAYS, DayPlan, allocTotal, buildWeek, fmtHours, parseHours, statusOf } from './shared';
 
@@ -201,6 +202,8 @@ function Utilization({ planned, target }: { planned: number; target: number }) {
 export default function TeamWeek(props: Props) {
     const { people, employees, allocations, absences, days, todayIso, isoOf, canPlan, currentUserId, onUpdate, onAssign, onDelete, onToggleHomeoffice } = props;
     const { t, i18n } = useTranslation();
+    const viewer = employees.find(e => e.id === currentUserId);
+    const absenceLabel = (a: Absence) => t(`absences.type.${shownAbsenceType(a, viewer, employees)}`);
     const byId = useMemo(() => new Map(employees.map(e => [e.id, e])), [employees]);
 
     // Anfangs ist eine Person offen: man selbst, sonst die erste der Liste.
@@ -242,7 +245,7 @@ export default function TeamWeek(props: Props) {
                                     {week.map(d => (
                                         <span key={isoOf(d.date)} className="w-[50px] text-center">
                                             {d.blocked && d.absence
-                                                ? <span className="block text-[11px] text-text-muted truncate" title={ABSENCE_TYPE_LABEL[d.absence.type]}>{ABSENCE_TYPE_LABEL[d.absence.type]}</span>
+                                                ? <span className="block text-[11px] text-text-muted truncate" title={absenceLabel(d.absence)}>{absenceLabel(d.absence)}</span>
                                                 : <>
                                                     <span className="block text-[13px] tabular-nums text-text-secondary">{d.planned ? fmtHours(d.planned) : '–'}</span>
                                                     <span className="block h-1 mt-1 rounded-full overflow-hidden" style={{ background: 'var(--bg-hover)' }}>
@@ -271,7 +274,7 @@ export default function TeamWeek(props: Props) {
                                         <span>{t('resources.pm')}</span>
                                         {week.map(d => {
                                             const homeoffice = d.absence?.type === 'home_office';
-                                            const note = d.absence ? (homeoffice ? t('resources.homeoffice') : ABSENCE_TYPE_LABEL[d.absence.type]) : '';
+                                            const note = d.absence ? absenceLabel(d.absence) : '';
                                             return (
                                                 <span key={isoOf(d.date)} className="group/day text-center leading-tight">
                                                     <span className={isoOf(d.date) === todayIso ? 'text-text-primary font-bold' : ''}>

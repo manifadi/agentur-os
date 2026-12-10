@@ -2,7 +2,8 @@
 // Abwesenheits-Helpers — Working-Days, Feiertags-Logik
 // Nutzt die date-holidays-Library für DE/AT/CH komplett.
 // ─────────────────────────────────────────────────────────────
-import { isoLocal } from './date';
+import { addDays, isoLocal, parseIsoLocal } from './date';
+import { assignLanes } from './overlapLayout';
 import Holidays from 'date-holidays';
 import { Absence, AbsenceType, Employee, VacationBalance } from '../types';
 
@@ -258,19 +259,71 @@ export function capacityFactorForAbsence(type: AbsenceType): number {
     return type === 'home_office' ? 1 : 0;
 }
 
-/** Formatiert ein Datums-Bereich-Label, z.B. "2.-6. Juni" oder "12. Juni" */
-export function formatAbsenceRange(start: string, end: string, half?: string, startTime?: string | null, endTime?: string | null): string {
-    const s = new Date(start);
-    const e = new Date(end);
-    const hhmm = (t?: string | null) => (t ? t.slice(0, 5) : '');
-    const timeSuffix = (startTime && endTime) ? ` (${hhmm(startTime)}–${hhmm(endTime)})` : '';
-    const halfSuffix = timeSuffix || (half === 'start' ? ' (vorm.)' : half === 'end' ? ' (nachm.)' : '');
-    if (start === end) {
-        return s.toLocaleDateString('de-DE', { day: 'numeric', month: 'long', year: 'numeric' }) + halfSuffix;
+/** Zeitraum als Text, z.B. „2.–6. Juni 2026" oder „12. Juni 2026, vormittags". */
+export function absenceRangeLabel(a: Pick<Absence, 'start_date' | 'end_date' | 'half_day' | 'start_time' | 'end_time'>, t: (key: string) => string, locale: string): string {
+    const s = parseIsoLocal(a.start_date);
+    const e = parseIsoLocal(a.end_date);
+    const full: Intl.DateTimeFormatOptions = { day: 'numeric', month: 'long', year: 'numeric' };
+    if (a.start_date !== a.end_date) return new Intl.DateTimeFormat(locale, full).formatRange(s, e);
+    const part = a.start_time && a.end_time ? `${a.start_time.slice(0, 5)}–${a.end_time.slice(0, 5)}`
+        : a.half_day === 'start' ? t('absences.morning')
+        : a.half_day === 'end' ? t('absences.afternoon') : '';
+    return s.toLocaleDateString(locale, full) + (part && `, ${part}`);
+}
+
+/** Gesetzliche Feiertage eines Monats: Tag → Name. `month` zählt ab 0. */
+export function holidaysInMonth(year: number, month: number, country = 'DE', state?: string | null): Map<number, string> {
+    const h = getHolidays(country, state);
+    const days = new Map<number, string>();
+    for (let d = 1; d <= new Date(year, month + 1, 0).getDate(); d++) {
+        const hit = [h.isHoliday(new Date(year, month, d)) || []].flat().find((x: any) => x.type === 'public');
+        if (hit) days.set(d, hit.name);
     }
-    const sameMonth = s.getMonth() === e.getMonth() && s.getFullYear() === e.getFullYear();
-    if (sameMonth) {
-        return `${s.getDate()}.–${e.getDate()}. ${e.toLocaleDateString('de-DE', { month: 'long', year: 'numeric' })}`;
-    }
-    return `${s.toLocaleDateString('de-DE', { day: 'numeric', month: 'short' })} – ${e.toLocaleDateString('de-DE', { day: 'numeric', month: 'short', year: 'numeric' })}`;
+    return days;
+}
+
+export interface MonthBar { absence: Absence; from: number; to: number; lane: number }
+
+/** Balken einer Person für die Monatsansicht. Überschneidungen landen in einer eigenen Spur. */
+export function monthBars(absences: Absence[], year: number, month: number): MonthBar[] {
+    const last = new Date(year, month + 1, 0).getDate();
+    const first = isoLocal(new Date(year, month, 1));
+    const end = isoLocal(new Date(year, month, last));
+    return assignLanes(absences
+        .filter(a => (a.status === 'approved' || a.status === 'requested') && a.start_date <= end && a.end_date >= first)
+        .sort((a, b) => a.start_date.localeCompare(b.start_date) || b.end_date.localeCompare(a.end_date))
+        .map(absence => ({
+            absence,
+            from: absence.start_date < first ? 1 : Number(absence.start_date.slice(8, 10)),
+            to: absence.end_date > end ? last : Number(absence.end_date.slice(8, 10)),
+        })));
+}
+
+/** Arbeitstage je Art und Stand in einem Jahr, gerechnet nach dem Wochenplan der Person. */
+export function absenceDaysInYear(
+    emp: Employee, absences: Absence[], year: number, today: string, country = 'DE', state?: string | null,
+): (type: AbsenceType, kind: 'past' | 'future' | 'requested') => number {
+    const schedule = scheduleOf(emp);
+    const avg = avgWorkdayHours(schedule);
+    const tomorrow = isoLocal(addDays(parseIsoLocal(today), 1));
+    return (type, kind) => {
+        const from = kind === 'future' && tomorrow > `${year}-01-01` ? tomorrow : `${year}-01-01`;
+        const to = kind === 'past' && today < `${year}-12-31` ? today : `${year}-12-31`;
+        const hours = absences
+            .filter(a => a.type === type && a.status === (kind === 'requested' ? 'requested' : 'approved') && a.start_date <= to && a.end_date >= from)
+            .reduce((sum, a) => sum + absenceWorkingHours({
+                ...a,
+                start_date: a.start_date < from ? from : a.start_date,
+                end_date: a.end_date > to ? to : a.end_date,
+            }, schedule, country, state), 0);
+        return avg > 0 ? round1(hours / avg) : 0;
+    };
+}
+
+/** Warum jemand fehlt, geht nur die Person selbst und ihre Leitung etwas an. Andere sehen „abwesend". */
+export function shownAbsenceType(a: Absence, viewer: Employee | undefined, employees: Employee[]): AbsenceType {
+    const isPrivate = a.type === 'sick' || a.type === 'unpaid_vacation';
+    const maySee = viewer?.role === 'admin' || a.employee_id === viewer?.id
+        || employees.some(e => e.id === a.employee_id && e.manager_id === viewer?.id);
+    return isPrivate && !maySee ? 'other' : a.type;
 }

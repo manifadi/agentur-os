@@ -80,7 +80,7 @@ export function SortableTodoItem({
                             )}
                         </div>
                         {todo.deadline && (
-                            <div className={`flex items-center gap-1 text-[10px] ${new Date(todo.deadline) < new Date() && !todo.is_done ? 'text-red-500 font-medium' : 'text-text-muted'}`}>
+                            <div className={`flex items-center gap-1 text-[10px] ${new Date(todo.deadline) < new Date() && !todo.is_done ? 'text-danger-text font-medium' : 'text-text-muted'}`}>
                                 <Calendar size={10} />
                                 <span>{new Date(todo.deadline).toLocaleDateString('de-DE')}</span>
                             </div>
@@ -99,7 +99,7 @@ export function SortableTodoItem({
                     />
                 )}
                 <div className="opacity-0 group-hover:opacity-100 flex gap-1 transition-opacity">
-                    <button onClick={onDelete} className="p-1 text-text-muted hover:text-red-500 transition-colors">
+                    <button onClick={onDelete} className="p-1 text-text-muted hover:text-danger transition-colors">
                         <Trash2 size={12} />
                     </button>
                 </div>
