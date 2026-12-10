@@ -40,7 +40,7 @@ export default function PeriodNavigator({
     centerTitle,
     className = '',
 }: PeriodNavigatorProps) {
-    // Höhe abgestimmt auf DaySwitcher (36px Zellen + p-1 außen = 44px) und
+    // Höhe abgestimmt auf 44px Gesamthöhe und
     // die begleitenden Action-Buttons (z.B. "Zeit erfassen") — alle Controls
     // in derselben Kopfzeile landen so auf identischer Gesamthöhe.
     const arrowSize = size === 'sm' ? 14 : 16;

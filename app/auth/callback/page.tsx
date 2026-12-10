@@ -46,7 +46,11 @@ export default function AuthCallbackPage() {
 
         // Implicit/Hash-Link (Standard bei server-seitig erzeugten Links): die Session
         // wird automatisch aus dem URL-Hash erkannt → über Event + aktuellen Stand abgreifen.
-        const { data: { subscription } } = supabase.auth.onAuthStateChange((_e, session) => routeBySession(session));
+        const { data: { subscription } } = supabase.auth.onAuthStateChange((_e, session) => {
+            // Entkoppelt: Supabase-Aufrufe direkt im Auth-Callback warten auf eine
+            // Sperre, die erst nach dem Callback frei wird → Einladung hängt ewig.
+            setTimeout(() => routeBySession(session), 0);
+        });
         supabase.auth.getSession().then(({ data: { session } }) => routeBySession(session));
 
         const timeout = setTimeout(() => {

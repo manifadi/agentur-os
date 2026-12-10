@@ -41,7 +41,7 @@ const DEFAULT_PREFS: ThemePreferences = {
     accentColor: 'default',
     fontFamily: 'vela-sans',
     backgroundStyle: 'clean',
-    isSidebarExpanded: false,
+    isSidebarExpanded: true,
 };
 
 function getLocalPrefs(): ThemePreferences {
@@ -51,7 +51,7 @@ function getLocalPrefs(): ThemePreferences {
         if (!stored) {
             // Migrate old sidebar state
             const oldSidebar = localStorage.getItem('sidebarExpanded');
-            return { ...DEFAULT_PREFS, isSidebarExpanded: oldSidebar ? JSON.parse(oldSidebar) : false };
+            return { ...DEFAULT_PREFS, isSidebarExpanded: oldSidebar ? JSON.parse(oldSidebar) : true };
         }
         return { ...DEFAULT_PREFS, ...JSON.parse(stored) };
     } catch {

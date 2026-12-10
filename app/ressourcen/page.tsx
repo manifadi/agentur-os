@@ -1,21 +1,12 @@
 'use client';
 
 import React from 'react';
-import { useApp } from '../context/AppContext';
+import { useTranslation } from 'react-i18next';
 import ResourcePlanner from '../components/ResourcePlanner/ResourcePlanner';
 import { usePageTitle } from '../hooks/usePageTitle';
 
 export default function RessourcenPage() {
-    const { employees, projects, currentUser } = useApp();
-    usePageTitle('Ressourcen');
-
-    return (
-        <div className="p-4 md:p-8 h-full">
-            <ResourcePlanner
-                employees={employees}
-                projects={projects}
-                currentUser={currentUser}
-            />
-        </div>
-    );
+    const { t } = useTranslation();
+    usePageTitle(t('resources.title'));
+    return <ResourcePlanner />;
 }

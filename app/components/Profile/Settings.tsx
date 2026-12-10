@@ -1,5 +1,6 @@
 'use client';
 
+import { findOwnEmployee } from '../../utils/employee';
 import React, { useState, useEffect } from 'react';
 import { useRouter, useSearchParams } from 'next/navigation';
 import {
@@ -73,7 +74,7 @@ export default function Settings({ session, employees, departments, onUpdate }: 
     const [loading, setLoading] = useState(false);
     const [saved, setSaved] = useState(false);
 
-    const currentUser = employees.find(e => e.email === session?.user?.email) ?? null;
+    const currentUser = findOwnEmployee(employees, session) ?? null;
     const isAdmin = currentUser?.role === 'admin';
 
     // URL → State (z.B. wenn der User über einen externen Link mit ?section=… kommt)
@@ -317,12 +318,12 @@ export default function Settings({ session, employees, departments, onUpdate }: 
                                     <Lock size={12} /> {t('settings.account')}
                                 </p>
                                 <div
-                                    className={`p-3 rounded-xl text-sm font-medium ${currentUser?.email === session?.user?.email
+                                    className={`p-3 rounded-xl text-sm font-medium ${currentUser?.email?.toLowerCase() === session?.user?.email?.toLowerCase()
                                         ? 'bg-green-500/10 text-green-600'
                                         : 'bg-orange-500/10 text-orange-600'
                                         }`}
                                 >
-                                    {currentUser?.email === session?.user?.email
+                                    {currentUser?.email?.toLowerCase() === session?.user?.email?.toLowerCase()
                                         ? `Eingeloggt als ${currentUser?.name} · ${session?.user?.email}`
                                         : `Login (${session?.user?.email}) stimmt nicht mit Profil-E-Mail überein.`}
                                 </div>

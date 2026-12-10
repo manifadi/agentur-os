@@ -12,6 +12,8 @@ import ConfirmModal from '../components/Modals/ConfirmModal';
 import { supabase } from '../supabaseClient';
 import { Project, Client, Employee } from '../types';
 import { toast } from 'sonner';
+import { isoLocal } from '../utils/date';
+import { findOwnEmployee } from '../utils/employee';
 import { usePageTitle } from '../hooks/usePageTitle';
 import { useLocalStorage } from '../hooks/useLocalStorage';
 
@@ -21,7 +23,7 @@ export default function UebersichtPage() {
     const { session, projects, clients, employees, members, allocations, fetchData, setClients, setEmployees } = useApp();
     usePageTitle('Projekte');
 
-    const activeUser = employees.find(e => e.email?.toLowerCase() === session?.user?.email?.toLowerCase());
+    const activeUser = findOwnEmployee(employees, session);
     const joinedProjectIds = members
         ?.filter((m: any) => m.employee_id === activeUser?.id)
         .map((m: any) => m.project_id) || [];
@@ -96,7 +98,7 @@ export default function UebersichtPage() {
 
     const fetchTodaysHours = async () => {
         if (!activeUser) return;
-        const today = new Date().toISOString().split('T')[0];
+        const today = isoLocal(new Date());
         const { data } = await supabase.from('time_entries')
             .select('hours')
             .eq('employee_id', activeUser.id)

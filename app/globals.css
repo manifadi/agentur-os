@@ -60,64 +60,76 @@
    VELA — DESIGN SYSTEM VARIABLES (Light Mode Default)
    ============================================================ */
 :root {
-  /* App Backgrounds */
-  --bg-app: #F5F5F7;
+  /* App Backgrounds — warme, helle Neutraltöne (v3) */
+  --bg-app: #F6F5F3;
   --bg-surface: #ffffff;
   --bg-card: #ffffff;
   --bg-input: #ffffff;
-  --bg-hover: #F0F0F2;
-  --bg-subtle: #F5F5F7;
+  --bg-hover: #F1F0EE;
+  --bg-subtle: #F6F5F3;
 
   /* Sidebar */
-  --sidebar-bg: #ffffff;
-  --sidebar-border: #F3F4F6;
-  --sidebar-text: #6B7280;
-  --sidebar-text-hover: #111827;
-  --sidebar-active-bg: #111827;
-  --sidebar-active-text: #ffffff;
-  --sidebar-hover-bg: #F3F4F6;
+  --sidebar-bg: #FAFAF9;
+  --sidebar-border: #ECEBE8;
+  --sidebar-text: #3A3A3E;
+  --sidebar-text-hover: #17171A;
+  --sidebar-active-bg: #ffffff;
+  --sidebar-active-text: #17171A;
+  --sidebar-active-border: #E4E3E0;
+  --sidebar-hover-bg: #F1F0EE;
 
-  /* Text */
-  --text-primary: #111827;
-  --text-secondary: #374151;
-  --text-muted: #6B7280;
-  --text-placeholder: #9CA3AF;
+  /* Text — muted bewusst dunkler als im Entwurf (WCAG AA auf hellem Grund) */
+  --text-primary: #17171A;
+  --text-secondary: #3A3A3E;
+  --text-muted: #6E6E73;
+  --text-placeholder: #8E8E93;
 
   /* Borders */
-  --border-default: #E5E7EB;
-  --border-strong: #D1D5DB;
-  --border-subtle: #F3F4F6;
+  --border-default: #EAE9E6;
+  --border-strong: #D3D2CE;
+  --border-subtle: #F1F0EE;
 
   /* Accent / Highlight Color */
-  --accent: #111827;
-  --accent-hover: #374151;
+  --accent: #17171A;
+  --accent-hover: #3A3A3E;
   --accent-text: #ffffff;
-  --accent-subtle: rgba(17, 24, 39, 0.08);
-  --accent-subtle-hover: rgba(17, 24, 39, 0.12);
+  --accent-subtle: rgba(23, 23, 26, 0.07);
+  --accent-subtle-hover: rgba(23, 23, 26, 0.11);
+
+  /* Marke: Anlegen-Aktionen und Hinweise. Dunkle Flächen: Speichern, Stempeluhr */
+  --brand: #E8423A;
+  --brand-hover: #D4372F;
+  --brand-text: #ffffff;
+  --brand-subtle: #FDE7E5;
+  --brand-subtle-text: #C8322B;
+  --ink-surface: #17171A;
+  --ink-surface-raised: #37373C;
+  --ink-text: #ffffff;
+  --ink-text-muted: #A3A3A8;
 
   /* ── Semantic Status Colors ──────────────────────────────── */
-  --color-success:        #10B981;
-  --color-success-subtle: rgba(16, 185, 129, 0.10);
-  --color-success-text:   #065F46;
-  --color-success-border: rgba(16, 185, 129, 0.25);
+  --color-success:        #22A55A;
+  --color-success-subtle: #E7F6EC;
+  --color-success-text:   #1F7A3F;
+  --color-success-border: rgba(34, 165, 90, 0.25);
 
   --color-warning:        #F59E0B;
-  --color-warning-subtle: rgba(245, 158, 11, 0.10);
-  --color-warning-text:   #78350F;
+  --color-warning-subtle: #FDF1DC;
+  --color-warning-text:   #8A5100;
   --color-warning-border: rgba(245, 158, 11, 0.25);
 
-  --color-danger:        #EF4444;
-  --color-danger-subtle: rgba(239, 68, 68, 0.10);
-  --color-danger-text:   #991B1B;
-  --color-danger-border: rgba(239, 68, 68, 0.25);
+  --color-danger:        #E8423A;
+  --color-danger-subtle: #FDE7E5;
+  --color-danger-text:   #C8322B;
+  --color-danger-border: rgba(232, 66, 58, 0.25);
 
   --color-info:        #3B82F6;
-  --color-info-subtle: rgba(59, 130, 246, 0.10);
-  --color-info-text:   #1E40AF;
+  --color-info-subtle: #E6F0FD;
+  --color-info-text:   #1D5FBF;
   --color-info-border: rgba(59, 130, 246, 0.25);
 
   /* Selection */
-  --selection-bg: rgba(17, 24, 39, 0.15);
+  --selection-bg: rgba(23, 23, 26, 0.15);
 
   /* Scrollbar */
   --scrollbar-thumb: rgba(0, 0, 0, 0.12);
@@ -133,7 +145,7 @@
   --radius-xl: 20px;
 
   /* Shadows */
-  --shadow-sm: 0 1px 3px rgba(0, 0, 0, 0.06), 0 1px 2px rgba(0, 0, 0, 0.04);
+  --shadow-sm: 0 1px 2px rgba(23, 23, 26, 0.03);
   --shadow-md: 0 4px 12px rgba(0, 0, 0, 0.08), 0 1px 3px rgba(0, 0, 0, 0.04);
   --shadow-lg: 0 10px 30px rgba(0, 0, 0, 0.1), 0 2px 8px rgba(0, 0, 0, 0.05);
   --shadow-2xl: 0 25px 50px -12px rgba(0, 0, 0, 0.25);
@@ -154,9 +166,10 @@ html.dark {
   --sidebar-border: #252530;
   --sidebar-text: #71717A;
   --sidebar-text-hover: #FAFAFA;
-  --sidebar-active-bg: #FAFAFA;
-  --sidebar-active-text: #111114;
-  --sidebar-hover-bg: #252530;
+  --sidebar-active-bg: #252530;
+  --sidebar-active-text: #FAFAFA;
+  --sidebar-active-border: #33333D;
+  --sidebar-hover-bg: #1C1C22;
 
   --text-primary: #FAFAFA;
   --text-secondary: #D4D4D8;
@@ -169,7 +182,24 @@ html.dark {
   --border-strong: #3F3F46;
   --border-subtle: #252530;
 
+  /* Standard-Akzent im Dark Mode hell, sonst schwarz auf schwarz. Gewählte
+     Akzentfarben überschreiben das weiterhin (html[data-accent]). */
+  --accent: #FAFAFA;
+  --accent-hover: #D4D4D8;
+  --accent-text: #17171A;
+  --accent-subtle: rgba(250, 250, 250, 0.10);
+  --accent-subtle-hover: rgba(250, 250, 250, 0.16);
+
+  --brand-subtle: rgba(232, 66, 58, 0.18);
+  --brand-subtle-text: #FCA5A5;
+  --ink-surface: #2A2A35;
+  --ink-surface-raised: #3F3F4C;
+
   /* Dark mode semantic tokens — lighter text for readability */
+  --color-success-subtle: rgba(34, 165, 90, 0.16);
+  --color-warning-subtle: rgba(245, 158, 11, 0.16);
+  --color-danger-subtle:  rgba(232, 66, 58, 0.18);
+  --color-info-subtle:    rgba(59, 130, 246, 0.18);
   --color-success-text:  #6EE7B7;
   --color-warning-text:  #FCD34D;
   --color-danger-text:   #FCA5A5;
@@ -499,6 +529,110 @@ body {
     color: var(--accent-text);
   }
 
+  /* ── v3: dunkle und rote Hauptaktionen ───────────────────── */
+  /* Dunkel = speichern/bestätigen, Rot = etwas Neues anlegen */
+  .btn-dark,
+  .btn-create {
+    @apply inline-flex items-center justify-center gap-2
+      px-4 rounded-xl
+      text-[13px] font-semibold
+      transition-all duration-150
+      active:scale-[0.98] cursor-pointer;
+  }
+  .btn-dark { background-color: var(--ink-surface); color: var(--ink-text); }
+  .btn-dark:hover { background-color: var(--ink-surface-raised); }
+  .btn-create { height: 40px; background-color: var(--brand); color: var(--brand-text); }
+  .btn-create:hover { background-color: var(--brand-hover); }
+  .btn-dark:disabled,
+  .btn-create:disabled { @apply opacity-50 cursor-not-allowed; }
+
+  /* ── v3: Seitenrahmen ────────────────────────────────────── */
+  .page { @apply w-full max-w-[1480px] mx-auto px-5 py-6 md:px-8 lg:px-12 lg:py-11; }
+  .page-head { @apply flex flex-wrap items-center justify-between gap-x-6 gap-y-4 mb-6; }
+
+  .filter-pill {
+    @apply inline-flex items-center gap-1.5 h-8 px-4 rounded-full text-[12px] font-medium whitespace-nowrap transition-colors;
+    background: var(--bg-surface);
+    color: var(--text-secondary);
+    border: 1px solid var(--border-default);
+  }
+  .filter-pill:hover { border-color: var(--border-strong); }
+  .filter-pill.active { background: var(--ink-surface); color: var(--ink-text); border-color: transparent; }
+
+  /* ── v3: Seitenleiste ────────────────────────────────────── */
+  .side-item {
+    @apply flex items-center gap-3 h-[34px] px-2.5 rounded-[10px] text-[13px] transition-colors;
+    color: var(--sidebar-text);
+    border: 1px solid transparent;
+  }
+  .side-item:hover { background: var(--sidebar-hover-bg); color: var(--sidebar-text-hover); }
+  .side-item.active {
+    background: var(--sidebar-active-bg);
+    color: var(--sidebar-active-text);
+    border-color: var(--sidebar-active-border);
+    font-weight: 500;
+  }
+  .side-label {
+    @apply px-2.5 pt-3 pb-2 text-[11px] font-semibold uppercase tracking-[0.03em];
+    color: var(--text-muted);
+  }
+  .side-badge {
+    @apply min-w-[20px] h-5 px-1.5 rounded-full inline-flex items-center justify-center text-[11px] font-semibold tabular-nums;
+    background: var(--brand-subtle);
+    color: var(--brand-subtle-text);
+  }
+  .side-search {
+    @apply w-full flex items-center gap-2.5 h-[34px] px-2.5 rounded-[10px] text-[13px] transition-colors;
+    background: var(--bg-hover);
+    color: var(--text-muted);
+  }
+  .side-search:hover { color: var(--text-primary); }
+  .side-search kbd {
+    @apply text-[10px] font-semibold px-1.5 py-0.5 rounded-md;
+    font-family: inherit;
+    background: var(--bg-surface);
+  }
+  .side-icon-btn {
+    @apply inline-flex items-center justify-center w-9 h-9 shrink-0 rounded-lg transition-colors;
+    color: var(--text-muted);
+  }
+  .side-icon-btn:hover { background: var(--bg-hover); color: var(--text-primary); }
+
+  /* ── v3: Stundenzellen im Ressourcenplan ─────────────────── */
+  .hour-cell {
+    @apply inline-flex items-center justify-center w-full h-8 rounded-lg text-center text-[13px] tabular-nums;
+    background: color-mix(in srgb, var(--bg-subtle) 55%, transparent);
+    color: var(--text-primary);
+  }
+  .hour-cell.filled { background: var(--bg-hover); font-weight: 500; }
+  input.hour-cell:hover { background: var(--bg-hover); }
+  input.hour-cell:focus { background: var(--bg-surface); box-shadow: 0 0 0 1.5px var(--accent); }
+  .hour-cell.blocked {
+    background: repeating-linear-gradient(135deg, var(--bg-hover) 0 5px, transparent 5px 10px);
+  }
+
+  .clock-box { @apply rounded-xl overflow-hidden; background: var(--ink-surface); color: var(--ink-text); }
+  .clock-box-muted { color: var(--ink-text-muted); }
+  .clock-box-divider { border-top: 1px solid var(--ink-surface-raised); }
+  .clock-box-btn {
+    @apply inline-flex items-center justify-center w-7 h-7 shrink-0 rounded-full transition-all;
+    background: var(--ink-surface-raised);
+    color: var(--ink-text);
+  }
+  .clock-box-btn:hover { filter: brightness(1.25); }
+  .clock-box-btn:disabled { opacity: 0.5; }
+
+  .btn-dark:focus-visible,
+  .btn-create:focus-visible,
+  .filter-pill:focus-visible,
+  .side-item:focus-visible,
+  .side-search:focus-visible,
+  .side-icon-btn:focus-visible,
+  .clock-box-btn:focus-visible {
+    outline: 2px solid var(--accent);
+    outline-offset: 2px;
+  }
+
   /* ── Badges ──────────────────────────────────────────────── */
   .badge {
     @apply inline-flex items-center gap-1
@@ -680,7 +814,7 @@ body {
      System ist 11px (.ds-caption) — Apple-Tipp „Text ≥ 11pt". */
   .ds-display {
     font-size: 26px;
-    font-weight: 800;
+    font-weight: 700;
     letter-spacing: -0.025em;
     line-height: 1.15;
     color: var(--text-primary);
@@ -910,60 +1044,6 @@ body {
   10%  { opacity: 1; }
   85%  { opacity: 1; }
   100% { opacity: 0; }
-}
-
-/* ------------------------------------------------------------
-   Sidebar-Icon Hover-Mikroanimationen
-   Jedes Nav-Icon bewegt eigene innere SVG-Teile (keine Skalierung),
-   ausgelöst beim Hover über das Nav-Item (.group). Pro Icon einzigartig.
-   ------------------------------------------------------------ */
-.navicon,
-.navicon * {
-  transition: transform 0.35s cubic-bezier(0.22, 1, 0.36, 1);
-}
-
-/* Dashboard (LayoutGrid): die 4 Kästchen rücken etwas auseinander */
-.group:hover .navicon-dashboard rect:nth-of-type(1) { transform: translate(-1px, -1px); }
-.group:hover .navicon-dashboard rect:nth-of-type(2) { transform: translate(1px, -1px); }
-.group:hover .navicon-dashboard rect:nth-of-type(3) { transform: translate(1px, 1px); }
-.group:hover .navicon-dashboard rect:nth-of-type(4) { transform: translate(-1px, 1px); }
-
-/* Projekte (FolderKanban): die Striche im Ordner verschieben sich gestaffelt */
-.group:hover .navicon-projects_overview path:nth-of-type(2) { transform: translateY(-1.4px); }
-.group:hover .navicon-projects_overview path:nth-of-type(3) { transform: translateY(1.2px); }
-.group:hover .navicon-projects_overview path:nth-of-type(4) { transform: translateY(-0.8px); }
-
-/* Aufgaben (Globe): dreht sich leicht */
-.group:hover .navicon-global_tasks { transform: rotate(18deg); }
-
-/* Ressourcen (CalendarRange): die Bereichs-Linien verschieben sich gegenläufig */
-.group:hover .navicon-resource_planning path:nth-of-type(4) { transform: translateX(1.6px); }
-.group:hover .navicon-resource_planning path:nth-of-type(5) { transform: translateX(-1.6px); }
-
-/* Zeiterfassung (Timer): der Zeiger tickt um den Mittelpunkt */
-.navicon-time_tracking line:nth-of-type(2) { transform-box: fill-box; transform-origin: 0% 100%; }
-.group:hover .navicon-time_tracking line:nth-of-type(2) { transform: rotate(-24deg); }
-
-/* Kalender (CalendarDays): wird von oben „umgeblättert" */
-.navicon-kalender { transform-origin: top center; }
-.group:hover .navicon-kalender { transform: perspective(120px) rotateX(32deg); }
-
-/* Reporting (BarChart3): die Balken wachsen gestaffelt */
-.group:hover .navicon-reporting path:nth-of-type(2) { transform: translateY(-1.4px); }
-.group:hover .navicon-reporting path:nth-of-type(3) { transform: translateY(-2.2px); }
-.group:hover .navicon-reporting path:nth-of-type(4) { transform: translateY(-0.8px); }
-
-/* Abwesenheiten (CalendarOff): der Schrägstrich zieht leicht durch */
-.group:hover .navicon-absences path:nth-of-type(6) { transform: translate(1.2px, 1.2px); }
-
-/* Rechnungsausgang (BookText): die Textzeilen schieben sich (wie geschrieben) */
-.group:hover .navicon-invoices_register path:nth-of-type(2) { transform: translateX(2px); }
-.group:hover .navicon-invoices_register path:nth-of-type(3) { transform: translateX(1.2px); }
-
-@media (prefers-reduced-motion: reduce) {
-  .navicon, .navicon * { transition: none; }
-  .group:hover [class*="navicon-"],
-  .group:hover [class*="navicon-"] * { transform: none !important; }
 }
 
 /* ============================================================

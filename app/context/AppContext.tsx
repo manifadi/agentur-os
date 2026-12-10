@@ -1,7 +1,8 @@
 import React, { createContext, useContext } from 'react';
-import { Project, Client, Employee, Department, TimeEntry, Todo, AgencySettings, AttendanceEntry } from '../types';
+import { Project, Client, Employee, Department, TimeEntry, Todo, AgencySettings, AttendanceEntry, ProjectTimer } from '../types';
 import { ThemePreferences } from '../hooks/useTheme';
 import { StoredAccount } from '../utils/accountVault';
+import { ShiftStatus } from '../hooks/useShift';
 import { MyOrganization } from '../components/OrgPicker';
 
 interface AppContextType {
@@ -18,8 +19,16 @@ interface AppContextType {
     // Stempeluhr / Anwesenheitszeit (aktueller Nutzer, heute)
     attendanceToday: AttendanceEntry[];
     openAttendance: AttendanceEntry | null; // laufende Session (clock_out === null)
-    clockIn: () => Promise<void>;
-    clockOut: () => Promise<void>;
+    shiftStatus: ShiftStatus;
+    startShift: () => Promise<boolean>;
+    pauseShift: () => Promise<boolean>;
+    resumeShift: () => Promise<boolean>;
+    stopShift: () => Promise<boolean>;
+
+    // Projekt-Timer — unabhängig von der Anwesenheit, höchstens einer läuft
+    projectTimer: ProjectTimer | null;
+    startProjectTimer: (projectId: string) => Promise<void>;
+    openTimerBooking: () => void;
 
     personalTodos: Todo[];
     setPersonalTodos: (todos: Todo[]) => void;
@@ -67,7 +76,7 @@ const defaultTheme: ThemePreferences = {
     accentColor: 'default',
     fontFamily: 'vela-sans',
     backgroundStyle: 'clean',
-    isSidebarExpanded: false,
+    isSidebarExpanded: true,
 };
 
 export const AppContext = createContext<AppContextType>({
@@ -81,8 +90,14 @@ export const AppContext = createContext<AppContextType>({
     timeEntries: [],
     attendanceToday: [],
     openAttendance: null,
-    clockIn: async () => { },
-    clockOut: async () => { },
+    shiftStatus: 'idle',
+    startShift: async () => false,
+    pauseShift: async () => false,
+    resumeShift: async () => false,
+    stopShift: async () => false,
+    projectTimer: null,
+    startProjectTimer: async () => { },
+    openTimerBooking: () => { },
     personalTodos: [],
     agencySettings: null,
     loading: true,

@@ -51,25 +51,36 @@ export interface DashboardConfig {
     favoriteProjectIds?: string[];
     has_seen_welcome?: boolean;
     sidebar_items?: SidebarItemId[]; // Reihenfolge + Sichtbarkeit der Sidebar-Items
+    sidebar_v3?: boolean;            // Auswahl wurde nach Einführung von 'clients' gespeichert
 }
 
-export type SidebarItemId = 'dashboard' | 'projects_overview' | 'global_tasks' | 'resource_planning' | 'time_tracking' | 'kalender' | 'reporting' | 'absences' | 'invoices_register';
+export type SidebarItemId = 'dashboard' | 'projects_overview' | 'clients' | 'global_tasks' | 'resource_planning' | 'time_tracking' | 'kalender' | 'reporting' | 'absences' | 'invoices_register';
 
 export const DEFAULT_SIDEBAR_ITEMS: SidebarItemId[] = [
-    'dashboard', 'projects_overview', 'global_tasks', 'resource_planning', 'time_tracking', 'kalender', 'absences', 'invoices_register'
-    // 'reporting' bewusst nicht im default — User kann es in Einstellungen aktivieren
+    'dashboard', 'global_tasks', 'kalender',
+    'projects_overview', 'clients', 'resource_planning', 'time_tracking', 'absences', 'reporting',
+    'invoices_register',
 ];
+
+/** Sichtbare Menüpunkte eines Nutzers. Ältere gespeicherte Auswahlen kennen
+ *  'clients' noch nicht — dort einmalig ergänzen statt still zu verstecken. */
+export function visibleSidebarItems(config?: DashboardConfig): SidebarItemId[] {
+    const saved = config?.sidebar_items;
+    if (!saved) return DEFAULT_SIDEBAR_ITEMS;
+    return config?.sidebar_v3 || saved.includes('clients') ? saved : [...saved, 'clients'];
+}
 
 export const ALL_SIDEBAR_ITEMS: { id: SidebarItemId; label: string; href: string }[] = [
     { id: 'dashboard', label: 'Mein Bereich', href: '/dashboard' },
     { id: 'projects_overview', label: 'Projekte', href: '/uebersicht' },
-    { id: 'global_tasks', label: 'Alle Aufgaben', href: '/aufgaben' },
+    { id: 'clients', label: 'Kunden', href: '/clients' },
+    { id: 'global_tasks', label: 'Aufgaben', href: '/aufgaben' },
     { id: 'resource_planning', label: 'Ressourcen', href: '/ressourcen' },
     { id: 'time_tracking', label: 'Zeiterfassung', href: '/zeiterfassung' },
     { id: 'kalender', label: 'Kalender', href: '/kalender' },
     { id: 'absences', label: 'Abwesenheiten', href: '/abwesenheiten' },
     { id: 'reporting', label: 'Reporting', href: '/reporting' },
-    { id: 'invoices_register', label: 'Rechnungsausgang', href: '/rechnungen' },
+    { id: 'invoices_register', label: 'Buchhaltung', href: '/rechnungen' },
 ];
 
 export interface Employee {
@@ -354,6 +365,8 @@ export interface ResourceAllocation {
     comment?: string;
     task_description?: string;
     allocation_status?: string;
+    scope_open?: boolean;          // Projekt kommt, Umfang noch offen
+    assigned_by?: string | null;   // Mitarbeiter, der eingeplant hat
     position_id?: string | null;
     projects?: Project;
     positions?: ProjectPosition;
@@ -387,6 +400,17 @@ export interface AttendanceEntry {
     updated_at?: string;
     // Joined
     employees?: Employee;
+}
+
+// Laufender Projekt-Timer (höchstens einer pro Mitarbeiter). started_at === null
+// bedeutet pausiert — die bisherige Zeit steht dann in accumulated_seconds.
+export interface ProjectTimer {
+    id: string;
+    organization_id: string;
+    employee_id: string;
+    project_id: string;
+    started_at: string | null;
+    accumulated_seconds: number;
 }
 
 // Map for grid: Employee -> Allocations[]

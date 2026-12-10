@@ -2,6 +2,7 @@
 // Abwesenheits-Helpers — Working-Days, Feiertags-Logik
 // Nutzt die date-holidays-Library für DE/AT/CH komplett.
 // ─────────────────────────────────────────────────────────────
+import { isoLocal } from './date';
 import Holidays from 'date-holidays';
 import { Absence, AbsenceType, Employee, VacationBalance } from '../types';
 
@@ -229,7 +230,7 @@ export function computeVacationBalance(
 
 /** Prüft ob ein bestimmter Tag durch eine Abwesenheit abgedeckt ist. */
 export function isDateCovered(date: Date, a: Absence): boolean {
-    const d = date.toISOString().slice(0, 10);
+    const d = isoLocal(date);
     return d >= a.start_date && d <= a.end_date;
 }
 

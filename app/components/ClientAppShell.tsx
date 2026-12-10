@@ -3,10 +3,10 @@
 import React, { useState, useEffect, useCallback, useRef } from 'react';
 import { usePathname, useRouter } from 'next/navigation';
 import { supabase } from '../supabaseClient';
-import { Project, Client, Employee, Todo, OrganizationFeature, FEATURE_CATALOG, AttendanceEntry } from '../types';
+import { Project, Client, Employee, Todo, OrganizationFeature, FEATURE_CATALOG, AttendanceEntry, ProjectTimer } from '../types';
 import { AppContext } from '../context/AppContext';
 import { CalendarDataProvider } from '../context/CalendarDataContext';
-import MainSidebar from './MainSidebar';
+import MainSidebar, { SidebarView } from './MainSidebar';
 import LoginScreen from './LoginScreen';
 import OrgPicker, { MyOrganization } from './OrgPicker';
 import GlobalSearch from './GlobalSearch';
@@ -17,6 +17,10 @@ import { Toaster, toast } from 'sonner';
 import i18n from '../i18n/config';
 import { isLocale } from '../i18n/config';
 import { useTheme } from '../hooks/useTheme';
+import { useShift } from '../hooks/useShift';
+import { findOwnEmployee } from '../utils/employee';
+import { timerSeconds } from '../utils/projectTimer';
+import TimerBookingModal from './TimeTracking/TimerBookingModal';
 import {
     StoredAccount, getAccounts, upsertAccount, updateAccountMeta,
     removeAccount as removeAccountFromVault, subscribeAccounts,
@@ -46,6 +50,7 @@ export default function ClientAppShell({ children }: { children: React.ReactNode
     const [session, setSession] = useState<any>(null);
     const [loadingSession, setLoadingSession] = useState(true);
     const [loading, setLoading] = useState(true);
+    const [loadError, setLoadError] = useState(false);
 
     // Data
     const [clients, setClients] = useState<Client[]>([]);
@@ -56,6 +61,8 @@ export default function ClientAppShell({ children }: { children: React.ReactNode
     const [members, setMembers] = useState<any[]>([]);
     const [timeEntries, setTimeEntries] = useState<any[]>([]);
     const [attendanceToday, setAttendanceToday] = useState<AttendanceEntry[]>([]);
+    const [projectTimer, setProjectTimer] = useState<ProjectTimer | null>(null);
+    const [timerBookingOpen, setTimerBookingOpen] = useState(false);
     const [personalTodos, setPersonalTodos] = useState<Todo[]>([]);
     const [agencySettings, setAgencySettings] = useState<any>(null);
     const [orgFeatures, setOrgFeatures] = useState<OrganizationFeature[]>([]);
@@ -74,18 +81,14 @@ export default function ClientAppShell({ children }: { children: React.ReactNode
     const [activeOrganizationId, setActiveOrganizationId] = useState<string | undefined>(undefined);
     const [showOrgPicker, setShowOrgPicker] = useState(false);
 
-    // Resolve current user after employees load — bevorzugt über die eindeutige
-    // user_id (robust gegen doppelte E-Mail-Zeilen), mit E-Mail-Fallback.
-    const currentUser =
-        employees.find(e => e.user_id && e.user_id === session?.user?.id)
-        ?? employees.find(e => e.email === session?.user?.email);
+    const currentUser = findOwnEmployee(employees, session);
     const orgId = activeOrganizationId;
 
     // Theme — pass employeeId so prefs sync to Supabase
     const { prefs: themePrefs, updateThemePrefs, isSidebarExpanded, setSidebarExpanded, loaded: themeLoaded } = useTheme(currentUser?.id);
 
     // State mapping for Sidebar highlighting
-    const getSidebarView = () => {
+    const getSidebarView = (): SidebarView => {
         if (!pathname) return 'dashboard';
         if (pathname.startsWith('/uebersicht') || pathname.startsWith('/projekte')) return 'projects_overview';
         if (pathname.startsWith('/aufgaben')) return 'global_tasks';
@@ -93,6 +96,7 @@ export default function ClientAppShell({ children }: { children: React.ReactNode
         if (pathname.startsWith('/zeiterfassung')) return 'time_tracking';
         if (pathname.startsWith('/einstellungen')) return 'settings';
         if (pathname.startsWith('/kalender')) return 'kalender';
+        if (pathname.startsWith('/clients')) return 'clients';
         if (pathname.startsWith('/reporting')) return 'reporting';
         if (pathname.startsWith('/rechnungen')) return 'invoices_register';
         if (pathname.startsWith('/abwesenheiten')) return 'absences';
@@ -109,6 +113,17 @@ export default function ClientAppShell({ children }: { children: React.ReactNode
             refreshToken: s.refresh_token,
         });
         setAccounts(getAccounts());
+    }, []);
+
+    // Daten des vorherigen Accounts verwerfen (Logout / Account-Wechsel), damit
+    // nie Inhalte einer anderen Agentur kurz stehen bleiben.
+    const resetData = useCallback(() => {
+        setClients([]); setEmployees([]); setDepartments([]); setProjects([]);
+        setAllocations([]); setMembers([]); setTimeEntries([]); setAttendanceToday([]);
+        setPersonalTodos([]); setAgencySettings(null); setOrgFeatures([]);
+        setProjectTimer(null); setTimerBookingOpen(false);
+        setMyOrganizations([]); setActiveOrganizationId(undefined); setShowOrgPicker(false);
+        setLoadError(false);
     }, []);
 
     // --- INIT & FETCH ---
@@ -130,18 +145,22 @@ export default function ClientAppShell({ children }: { children: React.ReactNode
                 captureSession(session);
                 // Tatsächlicher Account-Wechsel (nicht nur Token-Refresh) → Daten neu laden,
                 // bis dahin loading=true halten, sonst springt der Gatekeeper auf /onboarding.
-                if (session.user.id !== prevSessionUserIdRef.current) setLoading(true);
+                if (session.user.id !== prevSessionUserIdRef.current) {
+                    if (prevSessionUserIdRef.current) resetData();
+                    setLoading(true);
+                    // Nur beim echten Wechsel schließen: SIGNED_IN feuert auch, wenn
+                    // ein Browser-Tab wieder in den Vordergrund kommt.
+                    setAddingAccount(false);
+                }
                 prevSessionUserIdRef.current = session.user.id;
             } else {
                 prevSessionUserIdRef.current = undefined;
             }
-            // Nach erfolgreichem Login (auch beim "weitere Agentur hinzufügen") Overlay schließen
-            if (event === 'SIGNED_IN') setAddingAccount(false);
             // Passwort-vergessen-Link angeklickt → immer zur Passwort-Setzen-Seite
             if (event === 'PASSWORD_RECOVERY') router.replace('/reset-password');
         });
         return () => subscription.unsubscribe();
-    }, [captureSession, router]);
+    }, [captureSession, resetData, router]);
 
     // Vault-Liste laden + auf Änderungen (auch aus anderen Tabs) hören
     useEffect(() => {
@@ -249,29 +268,104 @@ export default function ClientAppShell({ children }: { children: React.ReactNode
     // Stempeluhr: laufende Session (clock_out === null), falls vorhanden
     const openAttendance = attendanceToday.find(a => !a.clock_out) ?? null;
 
-    const clockIn = useCallback(async () => {
+    const clockIn = useCallback(async (): Promise<boolean> => {
         const empId = currentUser?.id;
-        if (!empId || !orgId) return;
-        if (attendanceToday.some(a => !a.clock_out)) return; // bereits eingestempelt
+        if (!empId || !orgId) return false;
+        if (attendanceToday.some(a => !a.clock_out)) return true; // bereits eingestempelt
         const { error } = await supabase.from('attendance_entries').insert([{
             organization_id: orgId,
             employee_id: empId,
             clock_in: new Date().toISOString(),
         }]);
-        if (error) { toast.error('Einstempeln fehlgeschlagen.'); return; }
+        if (error) { toast.error('Einstempeln fehlgeschlagen.'); return false; }
         await fetchAttendanceToday(empId);
+        return true;
     }, [orgId, currentUser?.id, attendanceToday, fetchAttendanceToday]);
 
-    const clockOut = useCallback(async () => {
+    const clockOut = useCallback(async (): Promise<boolean> => {
         const empId = currentUser?.id;
         const open = attendanceToday.find(a => !a.clock_out);
-        if (!empId || !open) return;
+        if (!empId || !open) return false;
         const { error } = await supabase.from('attendance_entries')
             .update({ clock_out: new Date().toISOString() })
             .eq('id', open.id);
-        if (error) { toast.error('Ausstempeln fehlgeschlagen.'); return; }
+        if (error) { toast.error('Ausstempeln fehlgeschlagen.'); return false; }
         await fetchAttendanceToday(empId);
+        return true;
     }, [currentUser?.id, attendanceToday, fetchAttendanceToday]);
+
+    const shift = useShift({ employeeId: currentUser?.id, openAttendance, clockIn, clockOut });
+
+    // ── Projekt-Timer ──
+    // Läuft nie ohne Arbeitszeit: Start stempelt ein, Pause/Ausstempeln hält ihn an.
+    const fetchProjectTimer = useCallback(async (employeeId: string) => {
+        const { data, error } = await supabase.from('project_timers')
+            .select('*').eq('employee_id', employeeId).maybeSingle();
+        if (!error) setProjectTimer((data as ProjectTimer) ?? null);
+    }, []);
+
+    const pauseProjectTimer = useCallback(async () => {
+        if (!projectTimer?.started_at) return;
+        const next = { started_at: null, accumulated_seconds: timerSeconds(projectTimer) };
+        const { error } = await supabase.from('project_timers').update(next).eq('id', projectTimer.id);
+        if (error) { toast.error(i18n.t('timer.pauseError')); return; }
+        setProjectTimer({ ...projectTimer, ...next });
+    }, [projectTimer]);
+
+    const startProjectTimer = useCallback(async (projectId: string) => {
+        if (!currentUser?.id || !orgId) return;
+        // Anderes Projekt läuft noch → erst buchen, sonst ginge dessen Zeit verloren.
+        if (projectTimer && projectTimer.project_id !== projectId) {
+            toast.info(i18n.t('timer.bookFirst'));
+            setTimerBookingOpen(true);
+            return;
+        }
+        const started_at = projectTimer?.started_at ?? new Date().toISOString();
+        const { data, error } = projectTimer
+            ? await supabase.from('project_timers').update({ started_at }).eq('id', projectTimer.id).select().single()
+            : await supabase.from('project_timers').insert([{
+                organization_id: orgId, employee_id: currentUser.id, project_id: projectId, started_at,
+            }]).select().single();
+        if (error) {
+            // PGRST205 / 42P01: Tabelle fehlt noch
+            const missing = error.code === 'PGRST205' || error.code === '42P01';
+            toast.error(i18n.t(missing ? 'timer.migrationMissing' : 'timer.startError'));
+            return;
+        }
+        setProjectTimer(data as ProjectTimer);
+        if (shift.shiftStatus === 'idle') await shift.startShift();
+        else if (shift.shiftStatus === 'paused') await shift.resumeShift();
+    }, [currentUser?.id, orgId, projectTimer, shift]);
+
+    const pauseShift = useCallback(async () => {
+        const ok = await shift.pauseShift();
+        if (ok) await pauseProjectTimer();
+        return ok;
+    }, [shift, pauseProjectTimer]);
+
+    const resumeShift = useCallback(async () => {
+        const ok = await shift.resumeShift();
+        if (ok && projectTimer && !projectTimer.started_at) {
+            // Direkt fortsetzen, nicht über startProjectTimer: das würde noch den
+            // Zustand „pausiert" sehen und ein zweites Mal einstempeln.
+            const started_at = new Date().toISOString();
+            const { error } = await supabase.from('project_timers').update({ started_at }).eq('id', projectTimer.id);
+            if (error) toast.error(i18n.t('timer.startError'));
+            else setProjectTimer({ ...projectTimer, started_at });
+        }
+        return ok;
+    }, [shift, projectTimer]);
+
+    const stopShift = useCallback(async () => {
+        const ok = await shift.stopShift();
+        if (ok && projectTimer) {
+            await pauseProjectTimer();
+            setTimerBookingOpen(true);
+        }
+        return ok;
+    }, [shift, projectTimer, pauseProjectTimer]);
+
+    const openTimerBooking = useCallback(() => setTimerBookingOpen(true), []);
 
     // Feature-Flag-Check: explizit gesetzter Wert, sonst Katalog-Default
     const isFeatureEnabled = useCallback((key: string): boolean => {
@@ -281,34 +375,63 @@ export default function ClientAppShell({ children }: { children: React.ReactNode
     }, [orgFeatures]);
 
     // Cold-load: fetches everything in parallel
+    const sessionRef = useRef<any>(null);
+    sessionRef.current = session;
+
     const fetchData = useCallback(async () => {
+        const session = sessionRef.current;
         if (!session?.user?.email) {
             setLoading(false);
             return;
         }
 
         setLoading(true);
+        setLoadError(false);
 
         // Self-Heal: Account zuverlässig serverseitig verknüpfen (Service-Role).
         // Ersetzt die alte link_invited_employee-RPC — die hing an einer manuellen
         // Migration und kollidierte bei Duplikat-Zeilen mit dem user_id-Unique-
         // Constraint (409). Nötig u.a. wenn ein Account über den Agentur-Switcher
         // hinzugefügt wurde und damit /onboarding (= Linking) übersprang.
-        try {
-            await fetch('/api/link-account', {
-                method: 'POST',
-                headers: { Authorization: `Bearer ${session.access_token ?? ''}` },
-            });
-        } catch { /* best-effort, unten via Query gegengeprüft */ }
+        const linkAccount = () => fetch('/api/link-account', {
+            method: 'POST',
+            headers: { Authorization: `Bearer ${session.access_token ?? ''}` },
+        }).catch(() => null); // best-effort, unten via Query gegengeprüft
 
         // Aktive Organisation auflösen (Multi-Org: ein User kann mehrere
         // employees-Zeilen haben — eine pro Organisations-Mitgliedschaft).
-        const [{ data: activeRow }, { data: myOrgsRaw }] = await Promise.all([
+        const loadOrgs = () => Promise.all([
             supabase.from('user_active_organization').select('organization_id').eq('user_id', session.user.id).maybeSingle(),
             supabase.rpc('get_my_organizations'),
         ]);
+        let [activeRes, orgsRes] = await loadOrgs();
 
-        const orgList = (myOrgsRaw as MyOrganization[]) || [];
+        // Noch keine Mitgliedschaft → Einladung jetzt verknüpfen und neu laden.
+        // Sonst im Hintergrund: der Login wartet nicht darauf, neue Einladungen
+        // weiterer Agenturen tauchen trotzdem im Switcher auf.
+        if (!orgsRes.error && !((orgsRes.data as MyOrganization[]) || []).length) {
+            await linkAccount();
+            [activeRes, orgsRes] = await loadOrgs();
+        } else if (!orgsRes.error) {
+            const known = ((orgsRes.data as MyOrganization[]) || []).length;
+            linkAccount().then(async res => {
+                const body = res?.ok ? await res.json().catch(() => null) : null;
+                if ((body?.organizationIds?.length ?? 0) <= known) return;
+                const { data } = await supabase.rpc('get_my_organizations');
+                if (data && sessionRef.current?.user?.id === session.user.id) setMyOrganizations(data as MyOrganization[]);
+            });
+        }
+
+        // Netz-/Serverfehler ist NICHT „kein Zugang": Retry-Screen statt Onboarding.
+        if (orgsRes.error || activeRes.error) {
+            console.error('Organisationen laden fehlgeschlagen:', orgsRes.error || activeRes.error);
+            setLoadError(true);
+            setLoading(false);
+            return;
+        }
+
+        const activeRow = activeRes.data;
+        const orgList = (orgsRes.data as MyOrganization[]) || [];
         setMyOrganizations(orgList);
 
         // Stale Referenz (Mitgliedschaft wurde inzwischen entfernt) ignorieren.
@@ -339,13 +462,14 @@ export default function ClientAppShell({ children }: { children: React.ReactNode
         }
 
         // Mitarbeiter-Eintrag für die aktive Organisation auflösen.
-        const { data: currentUserData } = await supabase.from('employees')
+        const { data: currentUserData, error: currentUserError } = await supabase.from('employees')
             .select('*')
             .eq('user_id', session.user.id)
             .eq('organization_id', organizationId)
             .maybeSingle();
 
-        if (!currentUserData) {
+        if (currentUserError || !currentUserData) {
+            if (currentUserError) setLoadError(true);
             setLoading(false);
             return;
         }
@@ -362,6 +486,7 @@ export default function ClientAppShell({ children }: { children: React.ReactNode
                 fetchProjects(organizationId),
                 fetchTimeEntries(employeeId),
                 fetchAttendanceToday(employeeId),
+                fetchProjectTimer(employeeId),
                 fetchPersonalTodos(organizationId, employeeId),
                 fetchAgencySettings(organizationId),
                 fetchOrgFeatures(organizationId),
@@ -371,12 +496,14 @@ export default function ClientAppShell({ children }: { children: React.ReactNode
         } finally {
             setLoading(false);
         }
-    }, [session, fetchClients, fetchEmployees, fetchDepartments, fetchAllocations, fetchMembers, fetchProjects, fetchTimeEntries, fetchAttendanceToday, fetchPersonalTodos, fetchAgencySettings, fetchOrgFeatures]);
+    }, [fetchClients, fetchEmployees, fetchDepartments, fetchAllocations, fetchMembers, fetchProjects, fetchTimeEntries, fetchAttendanceToday, fetchProjectTimer, fetchPersonalTodos, fetchAgencySettings, fetchOrgFeatures]);
 
+    // Nur beim Nutzerwechsel laden. Das session-Objekt wird auch bei jedem
+    // Token-Refresh und Tab-Fokus ersetzt — das darf die App nicht neu laden.
+    const sessionUserId: string | undefined = session?.user?.id;
     useEffect(() => {
-        if (!session) return;
-        fetchData();
-    }, [session, fetchData]);
+        if (sessionUserId) fetchData();
+    }, [sessionUserId, fetchData]);
 
     // ── Per-table realtime subscriptions ──
     // Each subscription refetches ONLY its own table (with joins) on change.
@@ -454,6 +581,14 @@ export default function ClientAppShell({ children }: { children: React.ReactNode
                     })
                 .subscribe(),
 
+            supabase.channel(`shell:project_timers:${currentUser?.id}`)
+                .on('postgres_changes' as any, { event: '*', schema: 'public', table: 'project_timers' },
+                    () => {
+                        const empId = currentUserIdRef.current;
+                        if (empId) fetchProjectTimer(empId);
+                    })
+                .subscribe(),
+
             supabase.channel(`shell:agency_settings:${orgId}`)
                 .on('postgres_changes' as any, { event: '*', schema: 'public', table: 'agency_settings', filter: `organization_id=eq.${orgId}` },
                     () => fetchAgencySettings(orgId))
@@ -469,7 +604,7 @@ export default function ClientAppShell({ children }: { children: React.ReactNode
         return () => {
             for (const ch of channels) supabase.removeChannel(ch);
         };
-    }, [orgId, currentUser?.id, fetchClients, fetchEmployees, fetchDepartments, fetchProjects, fetchPersonalTodos, fetchMembers, fetchAllocations, fetchTimeEntries, fetchAttendanceToday, fetchAgencySettings, fetchOrgFeatures]);
+    }, [orgId, currentUser?.id, fetchClients, fetchEmployees, fetchDepartments, fetchProjects, fetchPersonalTodos, fetchMembers, fetchAllocations, fetchTimeEntries, fetchAttendanceToday, fetchProjectTimer, fetchAgencySettings, fetchOrgFeatures]);
 
     // GATEKEEPER: Passwort-Pflicht + Employee-Zuordnung prüfen.
     // Läuft zentral hier statt nur in /auth/callback, weil der Supabase-Client
@@ -477,7 +612,7 @@ export default function ClientAppShell({ children }: { children: React.ReactNode
     // Magic-Link-Klick z.B. wegen Redirect-URL-Mismatch nicht exakt auf /auth/callback,
     // wäre die Passwort-Pflicht sonst komplett umgehbar.
     useEffect(() => {
-        if (loadingSession || !session || loading || showOrgPicker) return;
+        if (loadingSession || !session || loading || loadError || showOrgPicker) return;
         if (['/onboarding', '/reset-password', '/set-password', '/auth/callback'].includes(pathname || '')) return;
 
         if (session.user?.user_metadata?.password_set !== true) {
@@ -485,9 +620,8 @@ export default function ClientAppShell({ children }: { children: React.ReactNode
             return;
         }
 
-        const found = employees.find(e => e.email === session.user.email);
-        if (!found) router.replace('/onboarding');
-    }, [loadingSession, session, loading, showOrgPicker, pathname, router, employees]);
+        if (!currentUser) router.replace('/onboarding');
+    }, [loadingSession, session, loading, loadError, showOrgPicker, pathname, router, currentUser]);
 
     // Welcome modal: show once for users who haven't seen it
     useEffect(() => {
@@ -609,7 +743,7 @@ export default function ClientAppShell({ children }: { children: React.ReactNode
         }
 
         setSession(null);
-        setProjects([]);
+        resetData();
         router.push('/');
     };
 
@@ -617,7 +751,7 @@ export default function ClientAppShell({ children }: { children: React.ReactNode
 
     if (loadingSession) return (
         <div className="flex h-screen items-center justify-center text-sm font-medium" style={{ color: 'var(--text-muted)', background: 'var(--bg-app)' }}>
-            Lade App Session...
+            {i18n.t('common.loading')}
         </div>
     );
     const isAuthCallback = pathname === '/auth/callback';
@@ -633,6 +767,19 @@ export default function ClientAppShell({ children }: { children: React.ReactNode
     // Mehrdeutigkeit dann noch besteht.
     if (showOrgPicker && !isChromeless) {
         return <OrgPicker organizations={myOrganizations} onPick={handlePickOrg} />;
+    }
+
+    if (loadError && !isChromeless) {
+        return (
+            <div className="flex h-screen flex-col items-center justify-center gap-2 text-center p-6" style={{ background: 'var(--bg-app)' }}>
+                <h1 className="ds-title">{i18n.t('auth.loadErrorTitle')}</h1>
+                <p className="ds-callout max-w-sm">{i18n.t('auth.loadErrorText')}</p>
+                <div className="flex gap-2 mt-4">
+                    <button className="btn-secondary" onClick={handleLogout}>{i18n.t('auth.logout')}</button>
+                    <button className="btn-primary" onClick={fetchData}>{i18n.t('auth.retry')}</button>
+                </div>
+            </div>
+        );
     }
 
     return (
@@ -665,8 +812,14 @@ export default function ClientAppShell({ children }: { children: React.ReactNode
             setTimeEntries,
             attendanceToday,
             openAttendance,
-            clockIn,
-            clockOut,
+            shiftStatus: shift.shiftStatus,
+            startShift: shift.startShift,
+            pauseShift,
+            resumeShift,
+            stopShift,
+            projectTimer,
+            startProjectTimer,
+            openTimerBooking,
             personalTodos,
             setPersonalTodos,
             themePrefs,
@@ -688,7 +841,6 @@ export default function ClientAppShell({ children }: { children: React.ReactNode
                             isSidebarExpanded={isSidebarExpanded}
                             setIsSidebarExpanded={setSidebarExpanded}
                             agencySettings={agencySettings}
-                            session={session}
                             activeUser={currentUser}
                         />
                     )}
@@ -709,12 +861,25 @@ export default function ClientAppShell({ children }: { children: React.ReactNode
                     )}
 
                     <main
-                        className={`flex-1 flex flex-col min-w-0 overflow-y-auto overflow-x-hidden relative transition-all duration-300 ${pathname?.startsWith('/admin') || isChromeless ? '' : (isSidebarExpanded ? 'pl-72' : 'pl-20')}`}
+                        className={`flex-1 flex flex-col min-w-0 overflow-y-auto overflow-x-hidden relative transition-all duration-300 ${pathname?.startsWith('/admin') || isChromeless ? '' : (isSidebarExpanded ? 'pl-[232px]' : 'pl-[72px]')}`}
                         style={{ background: 'var(--bg-app)' }}
                     >
                         {children}
                     </main>
                 </div>
+
+                {projectTimer && currentUser && (
+                    <TimerBookingModal
+                        isOpen={timerBookingOpen}
+                        timer={projectTimer}
+                        onClose={() => setTimerBookingOpen(false)}
+                        onDone={() => {
+                            setTimerBookingOpen(false);
+                            setProjectTimer(null);
+                            fetchTimeEntries(currentUser.id);
+                        }}
+                    />
+                )}
 
                 {addingAccount && (
                     <div className="fixed inset-0 z-[200]" style={{ background: 'var(--bg-app)' }}>

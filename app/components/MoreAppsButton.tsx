@@ -51,7 +51,7 @@ export default function MoreAppsButton({ hidden, isSidebarExpanded }: Props) {
                 title="Weitere Bereiche"
             >
                 <div
-                    className={`flex items-center rounded-xl transition-all duration-200 w-full ${isSidebarExpanded ? 'gap-3 px-3 py-2.5' : 'justify-center p-2.5'}`}
+                    className={`flex items-center rounded-xl transition-all duration-200 w-full ${isSidebarExpanded ? 'gap-3 px-2.5 h-[34px]' : 'justify-center h-[34px]'}`}
                     style={open ? {
                         background: 'var(--bg-hover)',
                         color: 'var(--sidebar-text-hover)',
@@ -72,11 +72,11 @@ export default function MoreAppsButton({ hidden, isSidebarExpanded }: Props) {
                     }}
                 >
                     <div className="shrink-0">
-                        <Grid3x3 size={22} strokeWidth={1.5} />
+                        <Grid3x3 size={16} strokeWidth={1.6} />
                     </div>
                     {isSidebarExpanded && (
                         <>
-                            <span className="text-sm font-medium whitespace-nowrap overflow-hidden flex-1 text-left">
+                            <span className="text-[13px] whitespace-nowrap overflow-hidden flex-1 text-left">
                                 Weitere
                             </span>
                             <span
@@ -94,7 +94,7 @@ export default function MoreAppsButton({ hidden, isSidebarExpanded }: Props) {
                     <div className="absolute left-[calc(100%+12px)] top-1/2 -translate-y-1/2 opacity-0 group-hover:opacity-100 transition-all duration-200 pointer-events-none z-[60]">
                         <div
                             className="text-[10px] font-bold py-1.5 px-2.5 rounded-lg whitespace-nowrap shadow-xl border border-white/10"
-                            style={{ background: 'var(--sidebar-active-bg)', color: 'var(--sidebar-active-text)' }}
+                            style={{ background: 'var(--ink-surface)', color: 'var(--ink-text)' }}
                         >
                             Weitere ({hidden.length})
                         </div>

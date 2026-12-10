@@ -1,373 +1,239 @@
-import React, { useState, useEffect, useMemo } from 'react';
-import { ChevronRight, CalendarRange, Trash2, Search } from 'lucide-react';
-import { supabase } from '../../supabaseClient';
-import { Employee, Project, ResourceAllocation, AllocationRow, Client, Absence } from '../../types';
-import { useApp } from '../../context/AppContext';
-import ResourceList from './ResourceList';
-import PeriodNavigator from '../UI/PeriodNavigator';
-import { toast } from 'sonner';
+'use client';
 
-interface ResourcePlannerProps {
-    employees: Employee[];
-    projects: Project[];
-    currentUser?: Employee;
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useTranslation } from 'react-i18next';
+import { toast } from 'sonner';
+import { Plus } from 'lucide-react';
+import { supabase } from '../../supabaseClient';
+import { useApp } from '../../context/AppContext';
+import { Absence, Employee, ResourceAllocation } from '../../types';
+import { addDays, isoLocal, isoWeek, mondayOf } from '../../utils/date';
+import ConfirmModal from '../Modals/ConfirmModal';
+import PeriodNavigator from '../UI/PeriodNavigator';
+import ViewSwitcher from '../UI/ViewSwitcher';
+import AssignModal from './AssignModal';
+import MyWeek from './MyWeek';
+import TeamWeek from './TeamWeek';
+import { ALLOCATION_STATUS, DAYS, canPlanResources } from './shared';
+
+type View = 'team' | 'mine';
+
+// Spalten aus v3_foundation_migration. Fehlt die Migration, wird ohne sie
+// gespeichert, damit das Einplanen trotzdem funktioniert.
+const withoutV3Columns = ({ assigned_by, scope_open, ...row }: Record<string, any>) => row;
+const isMissingColumn = (error: any) => error?.code === 'PGRST204' || error?.code === '42703';
+
+async function insertAllocations(rows: Record<string, any>[]) {
+    const res = await supabase.from('resource_allocations').insert(rows).select();
+    return isMissingColumn(res.error)
+        ? supabase.from('resource_allocations').insert(rows.map(withoutV3Columns)).select()
+        : res;
 }
 
-export default function ResourcePlanner({ employees: propsEmployees, projects, currentUser }: ResourcePlannerProps) {
-    const { fetchData, departments: contextDepartments, agencySettings, clients } = useApp();
-    const [currentDate, setCurrentDate] = useState(new Date());
-    const [selectedDeptId, setSelectedDeptId] = useState<string>(currentUser?.department_id || '');
-    const [searchQuery, setSearchQuery] = useState('');
+export default function ResourcePlanner() {
+    const { t, i18n } = useTranslation();
+    const { employees, projects, currentUser, departments, agencySettings, activeOrganizationId } = useApp();
+
+    const [monday, setMonday] = useState(() => mondayOf(new Date()));
+    const canPlan = canPlanResources(currentUser, projects);
+    const [pickedView, setPickedView] = useState<View | null>(null);
+    const view = pickedView ?? (canPlan ? 'team' : 'mine');
+    const [departmentId, setDepartmentId] = useState('');
     const [allocations, setAllocations] = useState<ResourceAllocation[]>([]);
     const [absences, setAbsences] = useState<Absence[]>([]);
-    const [loading, setLoading] = useState(false);
+    const [loading, setLoading] = useState(true);
+    const [assignFor, setAssignFor] = useState<string | null>(null); // '' = Person noch offen
+    const [deleteId, setDeleteId] = useState<string | null>(null);
+    const [copying, setCopying] = useState(false);
 
-    // Custom Modal State
-    const [deleteConfirm, setDeleteConfirm] = useState<{ id: string | null; open: boolean }>({ id: null, open: false });
+    const { year, week } = isoWeek(monday);
+    const previous = isoWeek(addDays(monday, -7));
+    const days = useMemo(() => DAYS.map((_, i) => addDays(monday, i)), [monday]);
+    const fromIso = isoLocal(monday);
+    const toIso = isoLocal(addDays(monday, 6));
+    const weekKey = useRef(fromIso);
+    weekKey.current = fromIso;
 
-    // Helper: AppContext might have fuller employee data
-    const employees = propsEmployees || [];
-
-    // Get ISO Week
-    const getWeekNumber = (d: Date) => {
-        const date = new Date(Date.UTC(d.getFullYear(), d.getMonth(), d.getDate()));
-        date.setUTCDate(date.getUTCDate() + 4 - (date.getUTCDay() || 7));
-        const yearStart = new Date(Date.UTC(date.getUTCFullYear(), 0, 1));
-        const weekNo = Math.ceil((((date.getTime() - yearStart.getTime()) / 86400000) + 1) / 7);
-        return weekNo;
-    };
-
-    // Derived state
-    const currentYear = currentDate.getFullYear();
-    const currentWeek = getWeekNumber(currentDate);
-
-    // Helpers to switch weeks
-    const changeWeek = (delta: number) => {
-        const newDate = new Date(currentDate);
-        newDate.setDate(newDate.getDate() + (delta * 7));
-        setCurrentDate(newDate);
-    };
-
-    // Filter departments based on agency settings
-    const departments = useMemo(() => {
-        if (!contextDepartments) return [];
-        if (agencySettings?.resource_planner_departments && agencySettings.resource_planner_departments.length > 0) {
-            return contextDepartments.filter(d => agencySettings.resource_planner_departments?.includes(d.id));
-        }
-        return contextDepartments;
-    }, [contextDepartments, agencySettings]);
-
-    // Ensure selectedDeptId is set
-    useEffect(() => {
-        if (departments.length > 0) {
-            const currentIsValid = departments.some(d => d.id === selectedDeptId);
-            if (!selectedDeptId || !currentIsValid) {
-                const preferred = departments.find(d => d.id === currentUser?.department_id);
-                setSelectedDeptId(preferred ? preferred.id : departments[0].id);
-            }
-        }
-    }, [currentUser, departments, selectedDeptId]);
-
-    const fetchAllocations = async () => {
-        setLoading(true);
-        const { data: rawData, error } = await supabase
-            .from('resource_allocations')
-            .select(`*`)
-            .eq('year', currentYear)
-            .eq('week_number', currentWeek);
-
-        if (error) {
-            console.error('Error fetching allocations:', error);
-        }
-
-        if (rawData) {
-            setAllocations(rawData);
-        }
+    const load = useCallback(async () => {
+        if (!activeOrganizationId) return;
+        const [plan, off] = await Promise.all([
+            supabase.from('resource_allocations').select('*')
+                .eq('organization_id', activeOrganizationId).eq('year', year).eq('week_number', week).order('id'),
+            supabase.from('absences').select('*')
+                .eq('organization_id', activeOrganizationId).eq('status', 'approved').lte('start_date', toIso).gte('end_date', fromIso),
+        ]);
+        if (weekKey.current !== fromIso) return; // inzwischen weitergeblättert
+        if (plan.error || off.error) toast.error(t('resources.loadError'));
+        if (plan.data) setAllocations(plan.data as ResourceAllocation[]);
+        if (off.data) setAbsences(off.data as Absence[]);
         setLoading(false);
-    };
-
-    // Wochen-Bereich für Absences (Montag → Sonntag)
-    const weekRange = useMemo(() => {
-        const monday = new Date(currentDate);
-        monday.setDate(monday.getDate() - ((monday.getDay() + 6) % 7));
-        monday.setHours(0, 0, 0, 0);
-        const sunday = new Date(monday);
-        sunday.setDate(monday.getDate() + 6);
-        const iso = (d: Date) => d.toISOString().slice(0, 10);
-        return { from: iso(monday), to: iso(sunday) };
-    }, [currentDate]);
-
-    const fetchAbsences = async () => {
-        const { data } = await supabase
-            .from('absences')
-            .select('*')
-            .eq('status', 'approved')
-            .lte('start_date', weekRange.to)
-            .gte('end_date',   weekRange.from);
-        if (data) setAbsences(data as Absence[]);
-    };
-
-    // Quick-Toggle für Homeoffice direkt im Ressourcenplan.
-    // Ohne bestehenden Eintrag → request_absence (sofort approved da home_office).
-    // Mit bestehendem → cancel_absence.
-    const handleToggleHomeoffice = async (employeeId: string, isoDate: string, existing: Absence | null) => {
-        if (existing) {
-            const { error } = await supabase.rpc('cancel_absence', { p_absence_id: existing.id });
-            if (error) toast.error('Fehler: ' + error.message);
-            else toast.success('Homeoffice entfernt.');
-        } else {
-            const { error } = await supabase.rpc('request_absence', {
-                p_employee_id: employeeId,
-                p_type:        'home_office',
-                p_start_date:  isoDate,
-                p_end_date:    isoDate,
-                p_half_day:    'none',
-                p_reason:      null,
-            });
-            if (error) toast.error('Fehler: ' + error.message);
-            else toast.success('Homeoffice eingetragen.');
-        }
-    };
+    }, [activeOrganizationId, year, week, fromIso, toIso, t]);
 
     useEffect(() => {
-        fetchAllocations();
-        fetchAbsences();
-        const channel = supabase
-            .channel('resource-allocations-realtime')
-            .on('postgres_changes', { event: '*', schema: 'public', table: 'resource_allocations' }, () => {
-                fetchAllocations();
-            })
-            .on('postgres_changes', { event: '*', schema: 'public', table: 'absences' }, () => {
-                fetchAbsences();
-            })
+        setAllocations([]); setAbsences([]); setLoading(true);
+        load();
+        const channel = supabase.channel(`resources:${fromIso}`)
+            .on('postgres_changes' as any, { event: '*', schema: 'public', table: 'resource_allocations' }, load)
+            .on('postgres_changes' as any, { event: '*', schema: 'public', table: 'absences' }, load)
             .subscribe();
-
         return () => { supabase.removeChannel(channel); };
-    }, [currentWeek, currentYear, weekRange.from, weekRange.to]);
+    }, [load, fromIso]);
 
-    // REACTIVE JOINING
-    const joinedAllocations = useMemo(() => {
-        return allocations.map(alloc => {
-            const project = projects.find(p => p.id === alloc.project_id);
-            return {
-                ...alloc,
-                projects: project || undefined
-            } as ResourceAllocation;
-        });
+    const joined = useMemo(() => {
+        const byId = new Map(projects.map(p => [p.id, p]));
+        return allocations.map(a => ({ ...a, projects: byId.get(a.project_id) }));
     }, [allocations, projects]);
 
-    const gridData = useMemo(() => {
-        const rows: AllocationRow[] = [];
-        const q = searchQuery.trim().toLowerCase();
-        const deptEmployees = employees
-            .filter(e => e.department_id === selectedDeptId)
-            .filter(e => !q || e.name.toLowerCase().includes(q));
+    // Admins können in den Einstellungen festlegen, welche Abteilungen geplant werden.
+    const planned = useMemo(() => {
+        const allowed = agencySettings?.resource_planner_departments;
+        return allowed?.length
+            ? { departments: departments.filter(d => allowed.includes(d.id)), people: employees.filter(e => e.department_id && allowed.includes(e.department_id)) }
+            : { departments, people: employees };
+    }, [agencySettings, departments, employees]);
+    const people: Employee[] = departmentId ? planned.people.filter(e => e.department_id === departmentId) : planned.people;
 
-        deptEmployees.forEach(emp => {
-            const empAllocations = joinedAllocations.filter(a => a.employee_id === emp.id);
-            rows.push({
-                employee: emp,
-                allocations: empAllocations
+    const update = async (id: string, patch: Partial<ResourceAllocation>) => {
+        setAllocations(list => list.map(a => (a.id === id ? { ...a, ...patch } : a)));
+        const { error } = await supabase.from('resource_allocations').update(patch).eq('id', id);
+        if (error) { toast.error(t('resources.saveError')); load(); }
+    };
+
+    const addMembers = (rows: { project_id: string; employee_id: string }[]) =>
+        supabase.from('project_members').upsert(
+            rows.map(r => ({ project_id: r.project_id, employee_id: r.employee_id, organization_id: activeOrganizationId, role: 'member' })),
+            { onConflict: 'project_id, employee_id', ignoreDuplicates: true },
+        );
+
+    const assign = async (employeeId: string, projectId: string): Promise<boolean> => {
+        if (allocations.some(a => a.employee_id === employeeId && a.project_id === projectId)) {
+            toast.info(t('resources.alreadyAssigned'));
+            return false;
+        }
+        const row = {
+            organization_id: activeOrganizationId, employee_id: employeeId, project_id: projectId,
+            year, week_number: week, monday: 0, tuesday: 0, wednesday: 0, thursday: 0, friday: 0,
+            assigned_by: currentUser?.id,
+        };
+        const { error } = await insertAllocations([row]);
+        if (error) { toast.error(t('resources.saveError')); return false; }
+        await Promise.all([addMembers([row]), load()]);
+        return true;
+    };
+
+    const copyPreviousWeek = async () => {
+        setCopying(true);
+        const { data, error } = await supabase.from('resource_allocations').select('*')
+            .eq('organization_id', activeOrganizationId).eq('year', previous.year).eq('week_number', previous.week);
+        if (error) { setCopying(false); toast.error(t('resources.loadError')); return; }
+
+        const visible = new Set(people.map(p => p.id));
+        const existing = new Set(allocations.map(a => `${a.employee_id}:${a.project_id}`));
+        const rows = (data as ResourceAllocation[])
+            .filter(a => visible.has(a.employee_id) && a.allocation_status !== 'Erledigt' && !existing.has(`${a.employee_id}:${a.project_id}`))
+            .map(a => ({
+                organization_id: activeOrganizationId, employee_id: a.employee_id, project_id: a.project_id, position_id: a.position_id ?? null,
+                year, week_number: week,
+                monday: a.monday, tuesday: a.tuesday, wednesday: a.wednesday, thursday: a.thursday, friday: a.friday,
+                task_description: a.task_description ?? null, allocation_status: a.allocation_status ?? 'Geplant',
+                scope_open: a.scope_open ?? false, assigned_by: currentUser?.id,
+            }));
+        if (rows.length) {
+            const res = await insertAllocations(rows);
+            if (res.error) toast.error(t('resources.saveError'));
+            else { toast.success(t('resources.copied', { count: rows.length })); await load(); }
+        } else toast.info(t('resources.copyNone', { week: previous.week }));
+        setCopying(false);
+    };
+
+    const remove = async () => {
+        const id = deleteId;
+        setDeleteId(null);
+        if (!id) return;
+        setAllocations(list => list.filter(a => a.id !== id));
+        const { error } = await supabase.from('resource_allocations').delete().eq('id', id);
+        if (error) { toast.error(t('resources.saveError')); load(); }
+    };
+
+    const toggleHomeoffice = async (employeeId: string, date: Date, existing: Absence | null) => {
+        const { error } = existing
+            ? await supabase.rpc('cancel_absence', { p_absence_id: existing.id })
+            : await supabase.rpc('request_absence', {
+                p_employee_id: employeeId, p_type: 'home_office',
+                p_start_date: isoLocal(date), p_end_date: isoLocal(date), p_half_day: 'none', p_reason: null,
             });
-        });
-
-        return rows;
-    }, [employees, selectedDeptId, searchQuery, joinedAllocations]);
-
-    const handleUpdateAllocation = async (id: string, field: string, value: any) => {
-        // Optimistic update
-        setAllocations(prev => prev.map(a => a.id === id ? { ...a, [field]: value } : a));
-        await supabase.from('resource_allocations').update({ [field]: value }).eq('id', id);
-        fetchData();
+        if (error) toast.error(t('resources.saveError'));
+        load();
     };
 
-    const handleCreateAllocation = async (employeeId: string, data: any) => {
-        let projectId = '';
-        if (data.type === 'existing') {
-            projectId = data.projectId;
-        } else {
-            const { clientName, projectTitle } = data;
-
-            // Auto-generate job number: YY-NNN (e.g. 26-007)
-            const year2d = new Date().getFullYear().toString().slice(2);
-            const { data: existingJobNrs } = await supabase
-                .from('projects')
-                .select('job_number')
-                .eq('organization_id', currentUser?.organization_id)
-                .like('job_number', `${year2d}-%`);
-
-            let nextNum = 1;
-            if (existingJobNrs && existingJobNrs.length > 0) {
-                const nums = existingJobNrs
-                    .map((p: any) => {
-                        const parts = (p.job_number || '').split('-');
-                        return parseInt(parts[parts.length - 1] || '0', 10);
-                    })
-                    .filter((n: number) => !isNaN(n) && n > 0);
-                if (nums.length > 0) nextNum = Math.max(...nums) + 1;
-            }
-            const autoJobNr = `${year2d}-${String(nextNum).padStart(3, '0')}`;
-
-            let clientId = null;
-            if (clientName) {
-                const { data: existingClient } = await supabase.from('clients').select('id').ilike('name', clientName).single();
-                if (existingClient) {
-                    clientId = existingClient.id;
-                } else {
-                    const { data: newClient } = await supabase.from('clients').insert([{
-                        name: clientName,
-                        organization_id: currentUser?.organization_id
-                    }]).select().single();
-                    if (newClient) clientId = newClient.id;
-                }
-            }
-
-            const { data: newProj, error: projError } = await supabase.from('projects').insert([{
-                title: projectTitle || 'Neues Projekt',
-                job_number: autoJobNr,
-                client_id: clientId,
-                organization_id: currentUser?.organization_id,
-                status: 'Bearbeitung'
-            }]).select().single();
-
-            if (projError || !newProj) {
-                console.error('Error creating project:', projError);
-                return;
-            }
-            projectId = newProj.id;
-        }
-
-        if (!projectId) return;
-
-        const { data: newAlloc, error } = await supabase.from('resource_allocations').insert([{
-            employee_id: employeeId,
-            project_id: projectId,
-            year: currentYear,
-            week_number: currentWeek,
-            organization_id: currentUser?.organization_id,
-            monday: 0, tuesday: 0, wednesday: 0, thursday: 0, friday: 0
-        }]).select();
-
-        if (newAlloc) {
-            // AUTO-SUBSCRIPTION LOGIC
-            await supabase.from('project_members').upsert({
-                project_id: projectId,
-                employee_id: employeeId,
-                organization_id: currentUser?.organization_id,
-                role: 'member'
-            }, { onConflict: 'project_id, employee_id' });
-
-            await fetchAllocations();
-            fetchData();
-        }
-    };
-
-    const handleDeleteAllocation = async () => {
-        if (!deleteConfirm.id) return;
-        const id = deleteConfirm.id;
-        setDeleteConfirm({ id: null, open: false });
-        setAllocations(prev => prev.filter(a => a.id !== id));
-        await supabase.from('resource_allocations').delete().eq('id', id);
-        fetchData();
-    };
-
-    const handleUpdateProject = async (projectId: string, field: string, value: any) => {
-        await supabase.from('projects').update({ [field]: value }).eq('id', projectId);
-        fetchAllocations();
-    };
+    const range = `${monday.toLocaleDateString(i18n.language, { day: 'numeric', month: 'long' })} – ${days[4].toLocaleDateString(i18n.language, { day: 'numeric', month: 'long' })}`;
+    const shared = { employees, allocations: joined, absences, days, todayIso: isoLocal(new Date()), isoOf: isoLocal };
 
     return (
-        <div className="flex flex-col h-full overflow-hidden">
-            <header className="flex flex-wrap justify-between items-center mb-6 gap-3 px-4">
+        <div className="page">
+            <header className="page-head">
                 <div>
-                    <h1 className="text-2xl font-bold tracking-tight mb-0.5 flex items-center gap-2 text-text-primary"><CalendarRange size={24} /> Wochenplan</h1>
-                    <p className="text-text-secondary text-sm">Stunden pro Mitarbeiter & Projekt planen</p>
-                </div>
-
-                <div className="flex items-center gap-3 flex-wrap">
-                    {/* Mitarbeiter-Suche — Substring-Match über den vollen Namen */}
-                    <div className="relative">
-                        <Search size={14} className="absolute left-3.5 top-1/2 -translate-y-1/2 text-text-muted pointer-events-none" />
-                        <input
-                            type="text"
-                            value={searchQuery}
-                            onChange={e => setSearchQuery(e.target.value)}
-                            placeholder="Mitarbeiter suchen"
-                            className="bg-surface border border-default text-text-primary text-sm rounded-full pl-9 pr-4 py-2.5 w-56 focus:ring-2 focus:ring-accent outline-none shadow-sm placeholder:text-text-placeholder"
+                    <div className="flex flex-wrap items-center gap-4">
+                        <h1 className="ds-display">{t('resources.title')}</h1>
+                        <ViewSwitcher<View>
+                            value={view} onChange={setPickedView}
+                            options={[{ value: 'team', label: t('resources.team') }, { value: 'mine', label: t('resources.myWeek') }]}
                         />
                     </div>
-
-                    {/* Week navigation */}
+                    <p className="text-[13px] mt-1.5 text-text-muted">{range}</p>
+                </div>
+                <div className="flex flex-wrap items-center gap-2">
+                    {view === 'team' && canPlan && (
+                        <button onClick={copyPreviousWeek} disabled={copying || loading} className="btn-secondary h-10 py-0 bg-surface">
+                            {t('resources.copyWeek', { week: previous.week })}
+                        </button>
+                    )}
                     <PeriodNavigator
-                        onPrev={() => changeWeek(-1)}
-                        onNext={() => changeWeek(1)}
-                        centerLabel={`KW ${currentWeek} · ${currentYear}`}
-                        hoverLabel="Aktuelle Woche"
-                        onCenterClick={() => setCurrentDate(new Date())}
-                        centerMinWidth={128}
-                        centerTitle="Zur aktuellen Woche springen"
+                        onPrev={() => setMonday(m => addDays(m, -7))} onNext={() => setMonday(m => addDays(m, 7))}
+                        centerLabel={`KW ${week}`} hoverLabel={t('resources.today')}
+                        onCenterClick={() => setMonday(mondayOf(new Date()))} centerMinWidth={112}
                     />
-
-                    {/* Department filter */}
-                    <div className="relative group">
-                        <select
-                            className="appearance-none bg-surface border border-default text-text-primary text-sm font-bold rounded-full pl-4 pr-8 py-2.5 min-w-[140px] focus:ring-2 focus:ring-accent outline-none shadow-sm cursor-pointer"
-                            value={selectedDeptId}
-                            onChange={(e) => setSelectedDeptId(e.target.value)}
-                        >
-                            {departments.map(d => <option key={d.id} value={d.id}>{d.name}</option>)}
-                        </select>
-                        <div className="absolute right-2.5 top-1/2 -translate-y-1/2 pointer-events-none text-text-muted">
-                            <ChevronRight size={13} className="rotate-90" />
-                        </div>
-                    </div>
+                    {view === 'team' && canPlan && (
+                        <button onClick={() => setAssignFor('')} className="btn-create"><Plus size={15} /> {t('resources.assign')}</button>
+                    )}
                 </div>
             </header>
 
-            <div className="flex-1 overflow-auto">
-                {loading && allocations.length === 0 ? (
-                    <div className="flex h-64 items-center justify-center text-text-muted text-sm">Lade Plan...</div>
-                ) : (
-                    <ResourceList
-                        rows={gridData}
-                        projects={projects}
-                        allClients={clients}
-                        absences={absences}
-                        weekStart={weekRange.from}
-                        emptyMessage={searchQuery.trim() ? `Kein Mitarbeiter gefunden für „${searchQuery.trim()}".` : undefined}
-                        onToggleHomeoffice={handleToggleHomeoffice}
-                        onUpdateAllocation={handleUpdateAllocation}
-                        onCreateAllocation={handleCreateAllocation}
-                        onDeleteAllocation={(id) => setDeleteConfirm({ id, open: true })}
-                    />
-                )}
-            </div>
-
-            {deleteConfirm.open && (
-                <div className="fixed inset-0 z-[100] flex items-center justify-center bg-black/40 backdrop-blur-sm animate-in fade-in duration-200">
-                    <div className="bg-surface rounded-2xl shadow-2xl border border-default p-8 w-full max-w-sm m-4 transform animate-in zoom-in-95 duration-200">
-                        <div className="w-14 h-14 bg-danger-subtle rounded-full flex items-center justify-center mb-6 mx-auto">
-                            <Trash2 size={28} className="text-danger" />
+            {view === 'team' ? (
+                <>
+                    <div className="flex flex-wrap items-center justify-between gap-4 mb-5">
+                        <div className="flex flex-wrap gap-2">
+                            {planned.departments.length > 0 && [{ id: '', name: t('resources.all') }, ...planned.departments].map(d => (
+                                <button key={d.id} onClick={() => setDepartmentId(d.id)} aria-pressed={departmentId === d.id} className={`filter-pill ${departmentId === d.id ? 'active' : ''}`}>
+                                    {d.name} {d.id ? planned.people.filter(e => e.department_id === d.id).length : planned.people.length}
+                                </button>
+                            ))}
                         </div>
-                        <h3 className="text-xl font-bold text-center text-text-primary mb-2">Eintrag löschen?</h3>
-                        <p className="text-text-secondary text-center text-sm mb-8 leading-relaxed">Dieser Vorgang kann nicht rückgängig gemacht werden. Möchtest du diesen Ressourceneintrag wirklich entfernen?</p>
-                        <div className="grid grid-cols-2 gap-3">
-                            <button
-                                onClick={() => setDeleteConfirm({ id: null, open: false })}
-                                className="px-5 py-3 text-sm font-bold text-text-secondary hover:bg-hover rounded-xl transition-colors"
-                            >
-                                Abbrechen
-                            </button>
-                            <button
-                                onClick={handleDeleteAllocation}
-                                className="px-5 py-3 text-sm font-bold text-surface bg-danger hover:opacity-90 rounded-xl transition-all shadow-lg shadow-danger/20"
-                            >
-                                Ja, löschen
-                            </button>
-                        </div>
+                        <ul className="flex flex-wrap gap-x-4 gap-y-1.5 text-[12px] text-text-muted">
+                            {ALLOCATION_STATUS.filter(s => s.color !== 'transparent').map(s => (
+                                <li key={s.value} className="flex items-center gap-1.5"><span className="w-2 h-2 rounded-full" style={{ background: s.color }} />{t(s.i18n)}</li>
+                            ))}
+                        </ul>
                     </div>
-                </div>
+                    {loading
+                        ? <div className="card h-64 animate-pulse" aria-busy="true" />
+                        : <TeamWeek
+                            {...shared} people={people} canPlan={canPlan} currentUserId={currentUser?.id}
+                            onUpdate={update} onAssign={setAssignFor} onDelete={setDeleteId} onToggleHomeoffice={toggleHomeoffice}
+                        />}
+                </>
+            ) : currentUser && !loading
+                ? <MyWeek {...shared} me={currentUser} />
+                : <div className="card h-64 animate-pulse" aria-busy="true" />}
+
+            {assignFor !== null && (
+                <AssignModal people={planned.people} projects={projects} employeeId={assignFor} onAssign={assign} onClose={() => setAssignFor(null)} />
             )}
+            <ConfirmModal
+                isOpen={!!deleteId} title={t('resources.removeTitle')} message={t('resources.removeText')}
+                confirmText={t('resources.remove')} cancelText={t('common.cancel')}
+                onConfirm={remove} onCancel={() => setDeleteId(null)}
+            />
         </div>
     );
 }

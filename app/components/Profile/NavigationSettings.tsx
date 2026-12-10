@@ -1,7 +1,7 @@
 'use client';
 import React, { useState, useEffect } from 'react';
 import { ChevronUp, ChevronDown, Eye, EyeOff, Check } from 'lucide-react';
-import { Employee, SidebarItemId, ALL_SIDEBAR_ITEMS, DEFAULT_SIDEBAR_ITEMS } from '../../types';
+import { Employee, SidebarItemId, ALL_SIDEBAR_ITEMS, DEFAULT_SIDEBAR_ITEMS, visibleSidebarItems } from '../../types';
 import { supabase } from '../../supabaseClient';
 import { toast } from 'sonner';
 
@@ -12,13 +12,13 @@ interface Props {
 
 export default function NavigationSettings({ currentUser, onUpdate }: Props) {
     // Aktuelle Sidebar-Items + nicht-aktive (für reorder-toggle)
-    const initial = currentUser.dashboard_config?.sidebar_items ?? DEFAULT_SIDEBAR_ITEMS;
+    const initial = visibleSidebarItems(currentUser.dashboard_config);
     const [items, setItems] = useState<SidebarItemId[]>(initial);
     const [saving, setSaving] = useState(false);
     const [savedFlash, setSavedFlash] = useState(false);
 
     useEffect(() => {
-        setItems(currentUser.dashboard_config?.sidebar_items ?? DEFAULT_SIDEBAR_ITEMS);
+        setItems(visibleSidebarItems(currentUser.dashboard_config));
     }, [currentUser.id]);
 
     const hiddenItems = ALL_SIDEBAR_ITEMS.filter(i => !items.includes(i.id));
@@ -50,6 +50,7 @@ export default function NavigationSettings({ currentUser, onUpdate }: Props) {
         const newConfig = {
             ...(currentUser.dashboard_config || { widgets: [] }),
             sidebar_items: items,
+            sidebar_v3: true,
         };
         const { error } = await supabase.from('employees')
             .update({ dashboard_config: newConfig })
@@ -147,7 +148,7 @@ export default function NavigationSettings({ currentUser, onUpdate }: Props) {
                 <button onClick={handleSave} disabled={saving}
                     className="px-4 py-2 rounded-xl text-sm font-bold disabled:opacity-50 flex items-center gap-1.5"
                     style={{
-                        background: savedFlash ? '#22c55e' : 'var(--accent)',
+                        background: savedFlash ? 'var(--color-success)' : 'var(--accent)',
                         color: 'var(--accent-text)',
                     }}
                 >

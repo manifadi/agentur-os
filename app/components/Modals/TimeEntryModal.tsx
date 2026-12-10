@@ -3,6 +3,7 @@ import { X, Calendar, Search, Check, AlertCircle, AlertTriangle } from 'lucide-r
 import { supabase } from '../../supabaseClient';
 import { Project, Employee, TimeEntry } from '../../types';
 import ConfirmModal from './ConfirmModal';
+import { isoLocal } from '../../utils/date';
 import { toast } from 'sonner';
 import { celebrateTimeLogged } from '../../lib/celebrateTimeLogged';
 
@@ -15,16 +16,20 @@ interface TimeEntryModalProps {
     entryToEdit?: TimeEntry | null; // NEW
     defaultDate?: Date; // NEW
     onEntryCreated: () => void;
+    /** Vorgeschlagene Stunden, z.B. aus dem Projekt-Timer. */
+    prefillHours?: number;
+    /** Zusätzliche Aktion im Fuß, z.B. Timer verwerfen. */
+    secondaryAction?: { label: string; onClick: () => void };
 }
 
-export default function TimeEntryModal({ isOpen, onClose, currentUser, projects, preselectedProject, onEntryCreated, entryToEdit, defaultDate }: TimeEntryModalProps) {
+export default function TimeEntryModal({ isOpen, onClose, currentUser, projects, preselectedProject, onEntryCreated, entryToEdit, defaultDate, prefillHours, secondaryAction }: TimeEntryModalProps) {
     const [projectId, setProjectId] = useState('');
     const [agencyPositionId, setAgencyPositionId] = useState<string | null>(null); // NEW: Agency Position ID
     const [agencyPositionTitle, setAgencyPositionTitle] = useState<string>(''); // For debug display
     const [description, setDescription] = useState('');
     const [descError, setDescError] = useState(false);
     const [hours, setHours] = useState('');
-    const [date, setDate] = useState(new Date().toISOString().split('T')[0]);
+    const [date, setDate] = useState(isoLocal(new Date()));
     const [isSubmitting, setIsSubmitting] = useState(false);
 
     const [confirmConfig, setConfirmConfig] = useState<{
@@ -92,8 +97,8 @@ export default function TimeEntryModal({ isOpen, onClose, currentUser, projects,
         setAgencyPositionId(null);
         setAgencyPositionTitle('');
         setDescription('');
-        setHours('');
-        setDate(defaultDate ? defaultDate.toISOString().split('T')[0] : new Date().toISOString().split('T')[0]);
+        setHours(prefillHours ? String(prefillHours) : '');
+        setDate(defaultDate ? isoLocal(defaultDate) : isoLocal(new Date()));
     };
 
     // Helper to find the agency position ID based on user title
@@ -320,6 +325,11 @@ export default function TimeEntryModal({ isOpen, onClose, currentUser, projects,
                             : <Check size={16} />}
                         {isSubmitting ? 'Speichert...' : 'Eintrag speichern'}
                     </button>
+                    {secondaryAction && (
+                        <button onClick={secondaryAction.onClick} disabled={isSubmitting} className="btn-ghost w-full">
+                            {secondaryAction.label}
+                        </button>
+                    )}
                 </div>
             </div>
 

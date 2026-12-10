@@ -3,6 +3,7 @@ import { X, Calendar, Check, Clock, AlertCircle } from 'lucide-react';
 import { supabase } from '../../supabaseClient';
 import { AttendanceEntry } from '../../types';
 import { validateAttendanceEntry } from '../../utils/attendanceValidation';
+import { isoLocal } from '../../utils/date';
 import { toast } from 'sonner';
 
 interface AttendanceEntryModalProps {
@@ -16,7 +17,7 @@ interface AttendanceEntryModalProps {
 
 // Lokales Datum/Uhrzeit aus einem ISO-Timestamp ziehen
 function localDate(iso?: string | null): string {
-    if (!iso) return new Date().toISOString().split('T')[0];
+    if (!iso) return isoLocal(new Date());
     const d = new Date(iso);
     const y = d.getFullYear();
     const m = String(d.getMonth() + 1).padStart(2, '0');
@@ -69,7 +70,7 @@ export default function AttendanceEntryModal({
             setEndTime(localTime(entryToEdit.clock_out));
             setNote(entryToEdit.note || '');
         } else {
-            setDate(new Date().toISOString().split('T')[0]);
+            setDate(isoLocal(new Date()));
             setStartTime('');
             setEndTime('');
             setNote('');

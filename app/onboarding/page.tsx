@@ -32,7 +32,7 @@ function Shell({ children }: { children: React.ReactNode }) {
 
 export default function OnboardingPage() {
     const router = useRouter();
-    const { session, employees } = useApp();
+    const { session, currentUser, fetchData } = useApp();
 
     const [status, setStatus] = useState<Status>('checking');
 
@@ -42,8 +42,7 @@ export default function OnboardingPage() {
         setStatus('checking');
 
         // Schon im Kontext bekannt? → Dashboard
-        const alreadyInContext = employees.find(e => e.email === session.user.email);
-        if (alreadyInContext) { router.replace('/dashboard'); return; }
+        if (currentUser) { router.replace('/dashboard'); return; }
 
         // Account zuverlässig mit dem Mitarbeiter-Eintrag verknüpfen — serverseitig
         // über den Service-Role-Key. Unabhängig von der link_invited_employee-RPC
@@ -57,19 +56,25 @@ export default function OnboardingPage() {
                 headers: { Authorization: `Bearer ${session.access_token ?? ''}` },
             });
             const data = await res.json().catch(() => ({}));
-            if (res.ok && data.linked) { router.replace('/dashboard'); return; }
+            if (res.ok && data.linked) {
+                // Erst laden, sonst schickt die App-Shell sofort wieder hierher zurück.
+                await fetchData();
+                router.replace('/dashboard');
+                return;
+            }
         } catch {
             // Netzwerkfehler → unten via RLS-Query gegenprüfen
         }
 
         // Fallback: bereits verknüpft? Dann ist der Eintrag via RLS sichtbar.
         const { data: empRow } = await supabase
-            .from('employees').select('id').eq('email', session.user.email).maybeSingle();
-        if (empRow) { router.replace('/dashboard'); return; }
+            .from('employees').select('id').eq('user_id', session.user.id).limit(1).maybeSingle();
+        if (empRow) { await fetchData(); router.replace('/dashboard'); return; }
 
         // Kein Mitarbeiter-Eintrag → kein Zugang (Einladung-only).
         setStatus('noaccess');
-    }, [session, employees, router]);
+        // eslint-disable-next-line react-hooks/exhaustive-deps
+    }, [session?.user?.id, currentUser?.id, fetchData, router]);
 
     useEffect(() => { detect(); }, [detect]);
 

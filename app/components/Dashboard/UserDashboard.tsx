@@ -16,6 +16,8 @@ import { useRouter } from 'next/navigation';
 import Link from 'next/link';
 import ConfirmModal from '../Modals/ConfirmModal';
 import { DashboardSkeleton } from '../UI/Skeleton';
+import { isoLocal } from '../../utils/date';
+import { useNow } from '../../hooks/useNow';
 import { attendanceHours, buildAttendanceSegments } from '../../utils/reporting';
 import AttendanceEntryModal from '../Modals/AttendanceEntryModal';
 
@@ -127,47 +129,12 @@ function migrateConfig(savedWidgets: any[]): DashboardWidgetConfig[] {
     });
 }
 
-// ─── Stempeluhr: Schicht-Tracking (Start…Stopp, mit Pausen dazwischen) ─────
-// Läuft rein lokal (localStorage) — keine neue DB-Spalte nötig. Ein "Schicht"-
-// Fenster merkt sich nur, WANN die aktuelle Schicht begonnen hat und ob sie
-// bereits per "Stopp" beendet wurde. Die eigentlichen Zeiten kommen weiterhin
-// aus attendance_entries (clock_in/clock_out) — die Schicht ist nur die Klammer,
-// die bestimmt, ob der große Timer live zählt/eingefroren ist oder auf 0 steht.
-interface ShiftState {
-    date: string;           // YYYY-MM-DD (lokal) — Schicht gilt nur für "heute"
-    startedAt: string | null;
-    ended: boolean;
-}
-const EMPTY_SHIFT: ShiftState = { date: '', startedAt: null, ended: false };
-
-function localDateStr(d: Date | string): string {
-    const date = typeof d === 'string' ? new Date(d) : d;
-    return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}-${String(date.getDate()).padStart(2, '0')}`;
-}
-
-function shiftKey(employeeId: string): string {
-    return `vela:shift:${employeeId}`;
-}
-
-function readShift(employeeId: string): ShiftState {
-    try {
-        const raw = window.localStorage.getItem(shiftKey(employeeId));
-        if (!raw) return EMPTY_SHIFT;
-        const parsed = JSON.parse(raw) as ShiftState;
-        return parsed.date === localDateStr(new Date()) ? parsed : EMPTY_SHIFT;
-    } catch {
-        return EMPTY_SHIFT;
-    }
-}
-
-function writeShift(employeeId: string, shift: ShiftState) {
-    try { window.localStorage.setItem(shiftKey(employeeId), JSON.stringify(shift)); } catch { /* ignore */ }
-}
+const isoLocalOf = (d: Date | string) => isoLocal(new Date(d));
 
 // ─── Component ────────────────────────────────────────────────────
 export default function UserDashboard({ onSelectProject, onToggleTodo, onQuickAction }: UserDashboardProps) {
     const router = useRouter();
-    const { currentUser, employees, projects, allocations, members, timeEntries, fetchData, loading, attendanceToday, openAttendance, clockIn, clockOut, isFeatureEnabled, clients } = useApp();
+    const { currentUser, employees, projects, allocations, members, timeEntries, fetchData, loading, attendanceToday, openAttendance, shiftStatus, startShift, pauseShift, resumeShift, stopShift, isFeatureEnabled, clients } = useApp();
     const [showAddTimeModal, setShowAddTimeModal] = useState(false);
     const [isEditMode, setIsEditMode] = useState(false);
     // Sammel-Dokument: Kundenauswahl-Modal (per Dashboard-Aktion gestartet)
@@ -272,7 +239,7 @@ export default function UserDashboard({ onSelectProject, onToggleTodo, onQuickAc
     }, [currentUser, projects, assignedSort]);
 
     const todayEntries = useMemo(() => {
-        const todayStr = new Date().toISOString().split('T')[0];
+        const todayStr = isoLocal(new Date());
         return (timeEntries || []).filter((t: any) => t.date === todayStr);
     }, [timeEntries]);
 
@@ -281,12 +248,7 @@ export default function UserDashboard({ onSelectProject, onToggleTodo, onQuickAc
     }, [todayEntries]);
 
     // Stempeluhr: live tickender Timer, nur während einer offenen Session
-    const [nowTick, setNowTick] = useState(() => Date.now());
-    useEffect(() => {
-        if (!openAttendance) return;
-        const id = setInterval(() => setNowTick(Date.now()), 1000);
-        return () => clearInterval(id);
-    }, [openAttendance]);
+    const nowTick = useNow(!!openAttendance);
 
     // Heute eingestempelte Gesamtzeit (alle Sessions, offene bis jetzt) — für
     // die "Heute gesamt"-Kennzahl, unabhängig von Schicht-Start/Stopp unten.
@@ -295,57 +257,17 @@ export default function UserDashboard({ onSelectProject, onToggleTodo, onQuickAc
         return (attendanceToday || []).reduce((acc, e) => acc + attendanceHours(e, now), 0);
     }, [attendanceToday, nowTick]);
 
-    // Aktuelle Schicht (Start…Stopp, mit Pausen dazwischen) — für den großen
-    // Timer im Widget. Wird aus localStorage geladen/geschrieben (kein DB-Feld
-    // nötig) und bei einer offenen Session ohne bekannte Schicht selbstheilend
-    // aus deren clock_in übernommen (z.B. nach Login auf einem anderen Gerät).
-    const [shift, setShift] = useState<ShiftState>(EMPTY_SHIFT);
-
-    // Ein einziger Effekt, der synchron aus localStorage liest und nur dann
-    // heilt, wenn dort wirklich nichts hinterlegt ist — zwei getrennte Effekte
-    // (lesen + heilen) liefen sonst bei einem Remount während einer laufenden,
-    // bereits fortgesetzten Session (nach Pause→Weiter) in einen Race: der
-    // Heil-Effekt sah noch den alten (leeren) `shift`-State aus demselben
-    // Render und überschrieb den gerade gelesenen, korrekten Schicht-Start mit
-    // dem Start der aktuellen Session — der große Timer zeigte dann nur noch
-    // die Zeit seit der Pause statt der gesamten Schicht.
-    useEffect(() => {
-        if (!currentUser?.id) return;
-        const persisted = readShift(currentUser.id);
-        if (persisted.startedAt) {
-            setShift(persisted);
-            return;
-        }
-        if (openAttendance) {
-            const healed: ShiftState = { date: localDateStr(new Date()), startedAt: openAttendance.clock_in, ended: false };
-            setShift(healed);
-            writeShift(currentUser.id, healed);
-        } else {
-            setShift(EMPTY_SHIFT);
-        }
-    }, [currentUser?.id, openAttendance]);
-
-    const persistShift = useCallback((next: ShiftState) => {
-        if (!currentUser?.id) return;
-        setShift(next);
-        writeShift(currentUser.id, next);
-    }, [currentUser?.id]);
-
-    const isRunning = !!openAttendance;
-    const isPaused = !isRunning && !!shift.startedAt && !shift.ended;
-    const isIdle = !isRunning && !isPaused;
+    const isRunning = shiftStatus === 'running';
+    const isPaused = shiftStatus === 'paused';
+    const isIdle = shiftStatus === 'idle';
 
     // Heutige Sessions — Quelle der Wahrheit für den großen Timer.
     //
-    // Bewusst NICHT mehr über shift.startedAt gefiltert: dieser Wert lebt nur im
-    // localStorage und ist unzuverlässig (Reload mit leerem Storage, anderes
-    // Gerät, anderer Browser). In diesen Fällen heilt er sich aus der GERADE
-    // laufenden Session — also aus der Zeit nach der Pause — und der Vormittag
-    // fiel aus der Summe. Die Schicht-Klammer steuert deshalb nur noch den
-    // Zustand (läuft / pausiert / gestoppt), die Zahl kommt aus der Datenbank.
+    // Der Schicht-Zustand (useShift) steuert nur läuft / pausiert / aus, die Zahl
+    // kommt immer aus der Datenbank.
     const todaySessions = useMemo(() => {
-        const todayStr = localDateStr(new Date());
-        return (attendanceToday || []).filter(e => localDateStr(e.clock_in) === todayStr);
+        const todayStr = isoLocalOf(new Date());
+        return (attendanceToday || []).filter(e => isoLocalOf(e.clock_in) === todayStr);
     }, [attendanceToday]);
 
     // Gesamte heute gearbeitete Zeit: Vormittag + Zeit nach der Pause. Die
@@ -356,16 +278,15 @@ export default function UserDashboard({ onSelectProject, onToggleTodo, onQuickAc
         return todaySessions.reduce((acc, e) => acc + attendanceHours(e, now), 0);
     }, [todaySessions, isIdle, nowTick]);
 
-    // „seit HH:MM" = tatsächlicher Arbeitsbeginn heute (erste Session), nicht der
-    // im localStorage vermerkte Schicht-Start.
-    const firstClockInToday = todaySessions[0]?.clock_in ?? shift.startedAt;
+    // „seit HH:MM" = tatsächlicher Arbeitsbeginn heute (erste Session).
+    const firstClockInToday = todaySessions[0]?.clock_in;
 
     // Tages-Timeline: Arbeits-Segmente aus den heutigen Sessions, mit einer
     // eingeschobenen Pause für jede Lücke zwischen zwei Sessions.
     const todayAttendanceSegments = useMemo(() => {
-        const todayStr = localDateStr(new Date());
+        const todayStr = isoLocalOf(new Date());
         const sessions = (attendanceToday || [])
-            .filter(e => localDateStr(e.clock_in) === todayStr)
+            .filter(e => isoLocalOf(e.clock_in) === todayStr)
             .slice()
             .sort((a, b) => new Date(a.clock_in).getTime() - new Date(b.clock_in).getTime());
         return buildAttendanceSegments(sessions);
@@ -374,29 +295,6 @@ export default function UserDashboard({ onSelectProject, onToggleTodo, onQuickAc
     // Klick auf ein Arbeits-Segment im Widget → direkt bearbeiten
     const [attendanceEntryToEdit, setAttendanceEntryToEdit] = useState<AttendanceEntry | null>(null);
     const [showAttendanceModal, setShowAttendanceModal] = useState(false);
-
-    const handleShiftStart = useCallback(() => {
-        // Zeitstempel VOR clockIn() nehmen: clockIn setzt clock_in auf "jetzt",
-        // und der Schicht-Start muss garantiert <= diesem clock_in liegen —
-        // sonst fällt die erste Session aus dem Schicht-Filter unten heraus.
-        const startedAt = new Date().toISOString();
-        clockIn();
-        persistShift({ date: localDateStr(new Date()), startedAt, ended: false });
-    }, [clockIn, persistShift]);
-
-    const handleShiftPause = useCallback(() => { clockOut(); }, [clockOut]);
-
-    // Weiterarbeiten startet nur eine neue Session — die Schicht-Klammer bleibt,
-    // damit der große Timer die Vormittags-Zeit weiter mitzählt.
-    const handleShiftResume = useCallback(() => {
-        clockIn();
-        if (shift.startedAt) persistShift({ ...shift, ended: false });
-    }, [clockIn, persistShift, shift]);
-
-    const handleShiftStop = useCallback(() => {
-        if (isRunning) clockOut();
-        persistShift({ ...shift, ended: true });
-    }, [isRunning, clockOut, persistShift, shift]);
 
     const deadlines = projects
         .filter(p => {
@@ -661,7 +559,7 @@ export default function UserDashboard({ onSelectProject, onToggleTodo, onQuickAc
                             {/* Start/Stopp + Pause/Weiter */}
                             <div className={`flex items-center gap-2 ${isShort ? 'mt-3' : 'mt-5'}`}>
                                 <button
-                                    onClick={isIdle ? handleShiftStart : handleShiftStop}
+                                    onClick={isIdle ? startShift : stopShift}
                                     className={`flex items-center gap-2 rounded-2xl font-bold transition-all shadow-lg ${isNarrow ? 'px-3 py-2 text-xs' : 'px-5 py-3 text-sm'} ${
                                         isIdle
                                             ? 'bg-success text-white hover:brightness-110 shadow-success/20'
@@ -672,7 +570,7 @@ export default function UserDashboard({ onSelectProject, onToggleTodo, onQuickAc
                                     {isIdle ? 'Start' : 'Stopp'}
                                 </button>
                                 <button
-                                    onClick={isRunning ? handleShiftPause : isPaused ? handleShiftResume : undefined}
+                                    onClick={isRunning ? pauseShift : isPaused ? resumeShift : undefined}
                                     disabled={isIdle}
                                     title={isIdle ? 'Erst starten, um zu pausieren' : isPaused ? 'Weiterarbeiten' : 'Pausieren'}
                                     className={`flex items-center gap-2 rounded-2xl font-bold transition-all ${isNarrow ? 'px-3 py-2 text-xs' : 'px-5 py-3 text-sm'} ${

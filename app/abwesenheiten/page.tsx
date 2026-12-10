@@ -1,6 +1,8 @@
 'use client';
 
 import React, { useEffect, useMemo, useState } from 'react';
+import { isoLocal } from '../utils/date';
+import { findOwnEmployee } from '../utils/employee';
 import { useApp } from '../context/AppContext';
 import { supabase } from '../supabaseClient';
 import { toast } from 'sonner';
@@ -37,7 +39,7 @@ const STATUS_BADGE: Record<AbsenceStatus, { label: string; cls: string }> = {
 export default function AbwesenheitenPage() {
     usePageTitle('Abwesenheiten');
     const { session, employees, agencySettings } = useApp();
-    const currentUser = employees.find(e => e.email === session?.user?.email);
+    const currentUser = findOwnEmployee(employees, session);
 
     const [tab, setTab] = useState<Tab>('me');
     const [year, setYear] = useState<number>(new Date().getFullYear());
@@ -256,7 +258,7 @@ function MyTab({ balance, absences, year, schedule, country, state, onCancel, lo
         && (statusFilter === 'all' || a.status === statusFilter),
     ), [yearAbsences, typeFilter, statusFilter]);
 
-    const todayIso = new Date().toISOString().slice(0, 10);
+    const todayIso = isoLocal(new Date());
     const upcoming = filtered.filter(a => a.end_date >= todayIso && a.status !== 'cancelled');
     const rest     = filtered.filter(a => !(a.end_date >= todayIso && a.status !== 'cancelled'));
 
@@ -441,7 +443,7 @@ function TeamTab({ absences, scheduleFor, country, state, loading }: {
     state: string | null;
     loading: boolean;
 }) {
-    const todayIso = new Date().toISOString().slice(0, 10);
+    const todayIso = isoLocal(new Date());
     const todayAbsent = absences.filter(a => a.start_date <= todayIso && a.end_date >= todayIso);
     const upcoming = absences.filter(a => a.start_date > todayIso).slice(0, 30);
 

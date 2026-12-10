@@ -139,7 +139,7 @@ export default function DashboardView({
                     >
                         <Search size={18} />
                     </button>
-                    <button onClick={onOpenCreateModal} className="btn-primary whitespace-nowrap">
+                    <button onClick={onOpenCreateModal} className="btn-create whitespace-nowrap">
                         <Plus size={16} strokeWidth={2.5} /> Projekt hinzufügen
                     </button>
                 </div>
