@@ -31,7 +31,7 @@ export default function EventDetailModal({ item, employees, canEdit, actions, on
 
     return (
         <div className="fixed inset-0 z-[150] flex items-center justify-center p-4 bg-black/40 animate-in fade-in duration-200" onMouseDown={e => { if (e.target === e.currentTarget) onClose(); }}>
-            <div role="dialog" aria-modal="true" aria-label={item.title} className="w-full max-w-md max-h-[85vh] overflow-y-auto rounded-2xl bg-surface border border-default shadow-2xl p-7">
+            <div role="dialog" aria-modal="true" aria-label={item.title} className="w-full max-w-md max-h-[85vh] overflow-y-auto rounded-2xl bg-surface border border-default shadow-lg p-7">
                 <div className="flex items-start gap-3">
                     <span className="w-2.5 h-2.5 mt-[7px] shrink-0 rounded-full" style={{ background: item.color }} />
                     <div className="flex-1 min-w-0">
@@ -41,7 +41,7 @@ export default function EventDetailModal({ item, employees, canEdit, actions, on
                     </div>
                     <button type="button" onClick={onClose} aria-label={t('common.close')} className="side-icon-btn -mr-2 -mt-1.5"><X size={17} /></button>
                 </div>
-                {url && <a href={url} target="_blank" rel="noopener noreferrer" className="btn-dark h-10 w-full mt-6"><Video size={15} /> {t('calendar.join')}</a>}
+                {url && <a href={url} target="_blank" rel="noopener noreferrer" className="btn-dark h-9 w-full mt-6"><Video size={15} /> {t('calendar.join')}</a>}
                 {event.location && <p className="flex items-start gap-2.5 mt-6 text-[13px] text-text-secondary break-words min-w-0"><MapPin size={15} className="shrink-0 mt-0.5 text-text-muted" /><span className="min-w-0 break-words">{event.location}</span></p>}
                 {event.description && <p className="mt-6 text-[13px] leading-relaxed text-text-secondary whitespace-pre-wrap break-words">{withLinks(event.description.replace(/<[^>]+>/g, ''))}</p>}
                 {attendees.length > 0 && (
@@ -56,7 +56,7 @@ export default function EventDetailModal({ item, employees, canEdit, actions, on
                     <div className="flex flex-wrap justify-end gap-2 mt-8">
                         {external && <button type="button" onClick={() => { actions.onHide(item); onClose(); }} className="btn-ghost mr-auto -ml-3"><EyeOff size={15} /> {t('calendar.hide')}</button>}
                         {isBookable(item) && <button type="button" onClick={() => { onClose(); actions.onBook(item); }} className="btn-secondary"><Timer size={15} /> {t('calendar.book')}</button>}
-                        {canEdit && <button type="button" onClick={onEdit} className="btn-dark h-10">{t('common.edit')}</button>}
+                        {canEdit && <button type="button" onClick={onEdit} className="btn-dark h-9">{t('common.edit')}</button>}
                     </div>
                 )}
             </div>

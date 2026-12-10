@@ -3,7 +3,7 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { toast } from 'sonner';
-import { Pause, Play, Plus, Square } from 'lucide-react';
+import { Pause, Play, Square } from 'lucide-react';
 import { useApp } from '../context/AppContext';
 import { supabase } from '../supabaseClient';
 import { TimeEntry } from '../types';
@@ -42,7 +42,7 @@ export default function ZeiterfassungPage() {
     const load = useCallback(async () => {
         if (!userId) return;
         const { data, error } = await supabase.from('time_entries')
-            .select('*, projects ( title, job_number, clients ( name ) ), positions:agency_positions ( title )')
+            .select('*, projects ( title, job_number, clients(name, logo_url) ), positions:agency_positions ( title )')
             .eq('employee_id', userId).gte('date', from).lte('date', to)
             .order('created_at', { ascending: false });
         if (weekRef.current !== from) return; // inzwischen weitergeblättert
@@ -99,7 +99,7 @@ export default function ZeiterfassungPage() {
                         centerLabel={`KW ${isoWeek(date).week}`} hoverLabel={t('resources.today')}
                         onCenterClick={() => setDate(new Date())} centerMinWidth={112}
                     />
-                    <button onClick={() => { setEditing(null); setModalOpen(true); }} className="btn-create"><Plus size={15} /> {t('time.log')}</button>
+                    <button onClick={() => { setEditing(null); setModalOpen(true); }} className="btn-dark">{t('time.log')}</button>
                 </div>
             </header>
 
@@ -112,9 +112,9 @@ export default function ZeiterfassungPage() {
                     return (
                         <button
                             key={iso} onClick={() => setDate(d)} aria-pressed={iso === selected}
-                            className={`flex-1 min-w-[92px] text-left px-4 py-3 rounded-xl transition-colors hover:bg-hover ${iso === selected ? 'bg-subtle' : ''}`}
+                            className={`flex-1 min-w-[92px] text-left px-4 py-3 rounded-sm transition-colors hover:bg-hover ${iso === selected ? 'bg-subtle' : ''}`}
                         >
-                            <span className={`block text-[12px] ${iso === todayIso ? 'font-bold text-text-primary' : 'text-text-muted'}`}>
+                            <span className={`block text-[12px] ${iso === todayIso ? 'font-semibold text-text-primary' : 'text-text-muted'}`}>
                                 {d.toLocaleDateString(i18n.language, { weekday: 'short' }).replace('.', '')} {d.getDate()}
                             </span>
                             <span className={`block text-[16px] font-semibold tabular-nums mt-0.5 ${sum ? 'text-text-primary' : 'text-text-placeholder'}`}>{sum ? `${fmtHours(sum)} h` : '–'}</span>
@@ -142,13 +142,13 @@ export default function ZeiterfassungPage() {
                         )}
                     </div>
                     {shiftStatus === 'idle' ? (
-                        <button onClick={startShift} className="btn-dark h-10"><Play size={12} fill="currentColor" /> {t('clock.in')}</button>
+                        <button onClick={startShift} className="btn-secondary h-9"><Play size={12} fill="currentColor" /> {t('clock.in')}</button>
                     ) : (
                         <div className="flex gap-2">
-                            <button onClick={shiftStatus === 'running' ? pauseShift : resumeShift} className="btn-secondary h-10 py-0">
+                            <button onClick={shiftStatus === 'running' ? pauseShift : resumeShift} className="btn-secondary h-9 py-0">
                                 {shiftStatus === 'running' ? <><Pause size={12} fill="currentColor" /> {t('clock.pause')}</> : <><Play size={12} fill="currentColor" /> {t('clock.resume')}</>}
                             </button>
-                            <button onClick={stopShift} className="btn-secondary h-10 py-0"><Square size={11} fill="currentColor" /> {t('clock.out')}</button>
+                            <button onClick={stopShift} className="btn-secondary h-9 py-0"><Square size={11} fill="currentColor" /> {t('clock.out')}</button>
                         </div>
                     )}
                 </div>
@@ -169,7 +169,7 @@ export default function ZeiterfassungPage() {
                 />
             )}
             <ConfirmModal
-                isOpen={!!deleteId} title="Eintrag löschen?" message="Möchtest du diesen Zeit-Eintrag wirklich löschen?"
+                isOpen={!!deleteId} title={t('time.deleteAsk')} message={t('time.deleteAskText')}
                 onConfirm={confirmDelete} onCancel={() => setDeleteId(null)} type="danger"
                 confirmText={t('common.delete')} cancelText={t('common.cancel')}
             />

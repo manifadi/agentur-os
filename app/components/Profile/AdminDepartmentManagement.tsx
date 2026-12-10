@@ -1,9 +1,11 @@
 import React, { useState, useEffect } from 'react';
 import { Department } from '../../types';
 import { supabase } from '../../supabaseClient';
-import { Building2, Plus, Trash2, Check, Loader2 } from 'lucide-react';
+import { useTranslation } from 'react-i18next';
+import { Trash2 } from 'lucide-react';
 import { toast } from 'sonner';
 import ConfirmModal from '../Modals/ConfirmModal';
+import { SettingsSection } from './settingsUi';
 
 interface Props {
     departments: Department[];
@@ -17,6 +19,7 @@ function DeptRow({ dept, onRename, onDelete }: {
     onRename: (id: string, name: string) => Promise<void>;
     onDelete: (dept: Department) => void;
 }) {
+    const { t } = useTranslation();
     const [name, setName] = useState(dept.name);
     const [saving, setSaving] = useState(false);
 
@@ -31,28 +34,23 @@ function DeptRow({ dept, onRename, onDelete }: {
     };
 
     return (
-        <div className="flex items-center gap-2 px-4 py-2.5" style={{ borderBottom: '1px solid var(--border-default)' }}>
-            <Building2 size={15} className="text-text-muted shrink-0" />
+        <div className="group flex items-center gap-2 min-h-[52px] border-t border-subtle first:border-0">
             <input
-                className="input-field flex-1"
+                className="input-field flex-1 -ml-3 !border-transparent hover:!border-strong focus:!border-strong"
+                aria-label={t('settings.department')}
                 value={name}
+                disabled={saving}
                 onChange={e => setName(e.target.value)}
                 onBlur={commit}
                 onKeyDown={e => { if (e.key === 'Enter') (e.target as HTMLInputElement).blur(); }}
             />
-            {saving && <Loader2 size={14} className="animate-spin text-text-muted shrink-0" />}
-            <button
-                onClick={() => onDelete(dept)}
-                className="btn-ghost p-2 shrink-0"
-                title="Abteilung löschen"
-            >
-                <Trash2 size={15} />
-            </button>
+            <button type="button" onClick={() => onDelete(dept)} className="side-icon-btn !w-8 !h-8 opacity-0 group-hover:opacity-100 focus-visible:opacity-100" title={t('common.delete')} aria-label={`${dept.name}: ${t('common.delete')}`}><Trash2 size={15} /></button>
         </div>
     );
 }
 
 export default function AdminDepartmentManagement({ departments, organizationId, onUpdate }: Props) {
+    const { t } = useTranslation();
     const [newName, setNewName] = useState('');
     const [adding, setAdding] = useState(false);
     const [toDelete, setToDelete] = useState<Department | null>(null);
@@ -63,21 +61,20 @@ export default function AdminDepartmentManagement({ departments, organizationId,
         const name = newName.trim();
         if (!name) return;
         if (sorted.some(d => d.name.toLowerCase() === name.toLowerCase())) {
-            toast.warning('Diese Abteilung existiert bereits.');
+            toast.warning(t('settings.dept.exists'));
             return;
         }
         setAdding(true);
         const { error } = await supabase.from('departments').insert([{ name, organization_id: organizationId }]);
         setAdding(false);
-        if (error) { toast.error('Fehler: ' + error.message); return; }
+        if (error) { toast.error(t('settings.saveError')); return; }
         setNewName('');
-        toast.success(`Abteilung „${name}" angelegt.`);
         onUpdate();
     };
 
     const handleRename = async (id: string, name: string) => {
         const { error } = await supabase.from('departments').update({ name }).eq('id', id);
-        if (error) { toast.error('Fehler: ' + error.message); return; }
+        if (error) { toast.error(t('settings.saveError')); return; }
         onUpdate();
     };
 
@@ -88,56 +85,30 @@ export default function AdminDepartmentManagement({ departments, organizationId,
         // Zuweisungen lösen, damit kein FK-Konflikt entsteht.
         await supabase.from('employees').update({ department_id: null }).eq('department_id', dept.id);
         const { error } = await supabase.from('departments').delete().eq('id', dept.id);
-        if (error) { toast.error('Fehler: ' + error.message); return; }
-        toast.success(`Abteilung „${dept.name}" gelöscht.`);
+        if (error) { toast.error(t('settings.saveError')); return; }
+        toast.success(t('settings.dept.deleted', { name: dept.name }));
         onUpdate();
     };
 
     return (
-        <div>
-            <div className="bg-surface rounded-2xl shadow-sm border border-default overflow-hidden">
-                {sorted.length === 0 ? (
-                    <div className="px-4 py-8 text-center text-sm text-text-muted">
-                        Noch keine Abteilungen. Lege unten die erste an.
-                    </div>
-                ) : (
-                    sorted.map(d => (
-                        <DeptRow key={d.id} dept={d} onRename={handleRename} onDelete={setToDelete} />
-                    ))
-                )}
-
-                {/* Neue Abteilung anlegen */}
-                <div className="flex items-center gap-2 px-4 py-3" style={{ background: 'var(--bg-subtle)' }}>
-                    <Plus size={15} className="text-text-muted shrink-0" />
-                    <input
-                        className="input-field flex-1"
-                        value={newName}
-                        onChange={e => setNewName(e.target.value)}
-                        onKeyDown={e => { if (e.key === 'Enter') handleAdd(); }}
-                        placeholder="Neue Abteilung, z.B. Design"
-                    />
-                    <button
-                        onClick={handleAdd}
-                        disabled={!newName.trim() || adding}
-                        className="btn-primary shrink-0"
-                    >
-                        {adding ? <Loader2 size={14} className="animate-spin" /> : <Check size={14} />}
-                        Hinzufügen
-                    </button>
-                </div>
-            </div>
+        <SettingsSection title={t('settings.departments')}>
+            {sorted.map(d => <DeptRow key={d.id} dept={d} onRename={handleRename} onDelete={setToDelete} />)}
+            <form onSubmit={e => { e.preventDefault(); handleAdd(); }} className="flex gap-2 mt-5">
+                <input className="input-field flex-1" value={newName} onChange={e => setNewName(e.target.value)} placeholder={t('settings.dept.new')} aria-label={t('settings.dept.new')} />
+                <button type="submit" disabled={!newName.trim() || adding} className="btn-dark shrink-0">{t('common.add')}</button>
+            </form>
 
             {toDelete && (
                 <ConfirmModal
                     isOpen={true}
-                    title="Abteilung löschen?"
-                    message={`„${toDelete.name}" wird gelöscht. Zugeordnete Mitarbeiter behalten ihren Eintrag, verlieren aber diese Abteilung.`}
+                    title={t('settings.dept.deleteTitle', { name: toDelete.name })}
+                    message={t('settings.dept.deleteText')}
                     onConfirm={handleDelete}
                     onCancel={() => setToDelete(null)}
                     type="danger"
-                    confirmText="Löschen"
+                    confirmText={t('common.delete')}
                 />
             )}
-        </div>
+        </SettingsSection>
     );
 }

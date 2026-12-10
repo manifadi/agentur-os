@@ -2,12 +2,15 @@
 
 import { useEffect, useState } from 'react';
 import { useRouter, useSearchParams } from 'next/navigation';
+import { useTranslation } from 'react-i18next';
+import { AuthCard } from '../../components/AuthCard';
 import { supabase } from '../../supabaseClient';
 
 export default function AuthCallbackPage() {
+    const { t } = useTranslation();
     const router = useRouter();
     const searchParams = useSearchParams();
-    const [error, setError] = useState('');
+    const [error, setError] = useState(false);
 
     useEffect(() => {
         let handled = false;
@@ -37,7 +40,7 @@ export default function AuthCallbackPage() {
         if (code) {
             supabase.auth.exchangeCodeForSession(code).then(({ data, error }) => {
                 if (error) {
-                    setError('Der Link ist abgelaufen oder ungültig. Bitte einen neuen Link anfordern.');
+                    setError(true);
                     return;
                 }
                 routeBySession(data.session);
@@ -54,7 +57,7 @@ export default function AuthCallbackPage() {
         supabase.auth.getSession().then(({ data: { session } }) => routeBySession(session));
 
         const timeout = setTimeout(() => {
-            if (!handled) setError('Der Link konnte nicht verarbeitet werden. Bitte fordere einen neuen an.');
+            if (!handled) setError(true);
         }, 8000);
 
         return () => { subscription.unsubscribe(); clearTimeout(timeout); };
@@ -62,30 +65,11 @@ export default function AuthCallbackPage() {
 
     if (error) {
         return (
-            <div className="min-h-screen flex items-center justify-center bg-subtle p-4">
-                <div className="bg-surface max-w-md w-full p-8 rounded-2xl shadow-xl text-center border border-default">
-                    <div className="w-14 h-14 bg-red-500/10 text-red-500 rounded-full flex items-center justify-center mx-auto mb-5">
-                        <svg className="w-7 h-7" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                            <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M12 9v2m0 4h.01M12 3a9 9 0 110 18A9 9 0 0112 3z" />
-                        </svg>
-                    </div>
-                    <h1 className="text-xl font-bold text-text-primary mb-2">Link ungültig</h1>
-                    <p className="text-sm text-text-muted mb-6">{error}</p>
-                    <button
-                        onClick={() => router.push('/')}
-                        className="px-5 py-2.5 bg-accent text-surface rounded-xl text-sm font-bold hover:opacity-90 transition"
-                    >
-                        Zum Login
-                    </button>
-                </div>
-            </div>
+            <AuthCard title={t('auth.linkInvalid')} subtitle={t('auth.linkInvalidText')}>
+                <button type="button" onClick={() => router.push('/')} className="btn-dark w-full">{t('auth.toLogin')}</button>
+            </AuthCard>
         );
     }
 
-    return (
-        <div className="min-h-screen flex flex-col items-center justify-center bg-subtle gap-3">
-            <div className="w-8 h-8 border-2 border-accent/30 border-t-accent rounded-full animate-spin" />
-            <p className="text-sm text-text-muted">Einladung wird bestätigt…</p>
-        </div>
-    );
+    return <div className="min-h-screen flex items-center justify-center text-[13px] text-text-muted" style={{ background: 'var(--bg-app)' }}>{t('auth.linking')}</div>;
 }

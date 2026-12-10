@@ -1,15 +1,16 @@
 import React, { useState, useEffect, useRef } from 'react';
-import { Project, AgencySettings, OrganizationTemplate, ClientContact, Client } from '../../types';
+import { Project, AgencySettings, OrganizationTemplate, ClientContact } from '../../types';
 import { supabase } from '../../supabaseClient';
-import { fillPlaceholders, buildGreeting, applyGreeting, PLACEHOLDER_HINT } from '../../utils/placeholders';
-import { FileText, Eye, X, Plus, User, History, Edit3, Trash2, Send, Download } from 'lucide-react';
-import { SelectRow } from './documentTabShared';
+import { fillPlaceholders, buildGreeting, applyGreeting } from '../../utils/placeholders';
+import { useTranslation } from 'react-i18next';
+import { Pencil, Eye, Trash2 } from 'lucide-react';
+import { totalNet } from '../../utils/projectFinance';
+import { ContactField, DocText, PdfPreview, SummaryCard, eur } from './documentTabShared';
 import { PDFDownloadLink, PDFViewer } from '@react-pdf/renderer';
 import ContractPDF from '../Contracts/ContractPDF';
 import ContactModal from '../Modals/ContactModal';
 import ConfirmModal from '../Modals/ConfirmModal';
 import PDFValidationModal from '../Modals/PDFValidationModal';
-import TemplateSelect from '../UI/TemplateSelect';
 import { validateOfferPdf, PdfFieldIssue } from '../../lib/pdfValidation';
 import { toast } from 'sonner';
 
@@ -43,6 +44,7 @@ function readDraft(projectId: string): OfferDraft | null {
 }
 
 export default function ProjectContractTab({ project, agencySettings, templates, onUpdateProject }: ProjectContractTabProps) {
+    const { t, i18n } = useTranslation();
     const [contractIntro, setContractIntro] = useState(() => readDraft(project.id)?.intro ?? (project.contract_intro || ''));
     const [contractOutro, setContractOutro] = useState(() => readDraft(project.id)?.outro ?? (project.contract_outro || ''));
     const [showPDFPreview, setShowPDFPreview] = useState(false);
@@ -67,9 +69,7 @@ export default function ProjectContractTab({ project, agencySettings, templates,
     const [contacts, setContacts] = useState<ClientContact[]>([]);
     const [selectedContactId, setSelectedContactId] = useState<string>(() => readDraft(project.id)?.contactId ?? (project.invoice_contact_id || ''));
     const [isAddingContact, setIsAddingContact] = useState(false);
-    const [loadingContacts, setLoadingContacts] = useState(false);
     const [offerHistory, setOfferHistory] = useState<any[]>([]);
-    const [loadingHistory, setLoadingHistory] = useState(false);
     const [isSaving, setIsSaving] = useState(false);
 
     useEffect(() => {
@@ -97,26 +97,23 @@ export default function ProjectContractTab({ project, agencySettings, templates,
     }, [project.id]);
 
     const fetchContacts = async () => {
-        setLoadingContacts(true);
         const { data } = await supabase.from('client_contacts').select('*').eq('client_id', project.client_id);
         if (data) setContacts(data);
-        setLoadingContacts(false);
     };
 
     const fetchHistory = async () => {
-        setLoadingHistory(true);
         const { data } = await supabase.from('project_offers').select('*').eq('project_id', project.id).order('created_at', { ascending: false });
         if (data) setOfferHistory(data);
-        setLoadingHistory(false);
     };
 
     const handleSaveContractText = async () => {
         setIsSaving(true);
-        await onUpdateProject(project.id, {
+        const ok = await onUpdateProject(project.id, {
             contract_intro: contractIntro,
             contract_outro: contractOutro,
             invoice_contact_id: selectedContactId || null
         });
+        if (ok === false) { setIsSaving(false); return; } // Fehlermeldung kommt vom Aufrufer
         const nextVersion = (offerHistory[0]?.version || 0) + 1;
         const { error } = await supabase.from('project_offers').insert([{
             project_id: project.id,
@@ -127,7 +124,8 @@ export default function ProjectContractTab({ project, agencySettings, templates,
             invoice_contact_id: selectedContactId || null,
             version: nextVersion
         }]);
-        if (!error) fetchHistory();
+        if (error) toast.error(`${t('offer.saveError')} ${error.message}`);
+        else { toast.success(t('offer.saved', { version: nextVersion })); fetchHistory(); }
         setIsSaving(false);
     };
 
@@ -162,10 +160,6 @@ export default function ProjectContractTab({ project, agencySettings, templates,
         // eslint-disable-next-line react-hooks/exhaustive-deps
     }, [selectedContactId, contacts]);
 
-    const handleContactChange = async (contactId: string) => {
-        setSelectedContactId(contactId);
-    };
-
     const handleSaveNewContact = async (contactData: Partial<ClientContact>) => {
         if (!project.clients) return;
         const { data, error } = await supabase.from('client_contacts').insert([{
@@ -174,7 +168,7 @@ export default function ProjectContractTab({ project, agencySettings, templates,
             organization_id: project.organization_id
         }]).select().single();
         if (error) {
-            toast.error('Fehler beim Erstellen des Kontakts: ' + error.message);
+            toast.error(`${t('clients.contactError')} ${error.message}`);
         } else if (data) {
             setContacts([...contacts, data]);
             setSelectedContactId(data.id);
@@ -185,15 +179,11 @@ export default function ProjectContractTab({ project, agencySettings, templates,
 
     const [deleteOfferId, setDeleteOfferId] = useState<string | null>(null);
 
-    const handleDeleteOffer = (id: string) => {
-        setDeleteOfferId(id);
-    };
-
     const performDeleteOffer = async () => {
         if (!deleteOfferId) return;
         const { error } = await supabase.from('project_offers').delete().eq('id', deleteOfferId);
-        if (error) toast.error('Fehler beim Löschen: ' + error.message);
-        else { toast.success('Angebot-Entwurf gelöscht.'); fetchHistory(); }
+        if (error) toast.error(`${t('offer.deleteError')} ${error.message}`);
+        else { fetchHistory(); }
         setDeleteOfferId(null);
     };
 
@@ -228,270 +218,86 @@ export default function ProjectContractTab({ project, agencySettings, templates,
         setContractIntro(project.contract_intro || '');
         setContractOutro(project.contract_outro || '');
         setSelectedContactId(project.invoice_contact_id || '');
-        toast.success('Änderungen verworfen.');
     };
 
+    const load = (h: any) => {
+        setContractIntro(h.intro_text || '');
+        setContractOutro(h.outro_text || '');
+        setSelectedContactId(h.invoice_contact_id || '');
+    };
+
+    const net = totalNet(project.sections?.flatMap(x => x.positions || []) || project.positions || []);
+    const taxPct = agencySettings?.default_tax_rate ?? 20;
+    const document = <ContractPDF project={pdfProject} agency={agencySettings} client={project.clients || null} intro={contractIntro} outro={contractOutro} />;
+
     return (
-        <div className="animate-in fade-in slide-in-from-bottom-2 duration-300 space-y-5 pb-16">
+        <div className="grid grid-cols-1 xl:grid-cols-[minmax(0,1fr)_340px] gap-6 items-start">
+            <div className="space-y-6 min-w-0">
+                <section className="card p-7 space-y-6 !overflow-visible">
+                    <div className="max-w-sm">
+                        <ContactField label={t('offer.contact')} contacts={contacts} value={selectedContactId} onChange={setSelectedContactId} onAdd={() => setIsAddingContact(true)} />
+                    </div>
+                    <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
+                        <DocText type="intro" label={t('docs.intro')} value={contractIntro} onChange={setContractIntro} templates={templates} onTemplate={c => applyTemplate('intro', c)} />
+                        <DocText type="outro" label={t('docs.outro')} value={contractOutro} onChange={setContractOutro} templates={templates} onTemplate={c => applyTemplate('outro', c)} />
+                    </div>
+                </section>
 
-            {/* ─ Angebot bearbeiten ──────────────────────────────── */}
-            <div className="card">
-                <div className="card-header">
-                    <div className="card-header-title">
-                        <span className="card-header-icon"><FileText size={15} /></span>
-                        <h3 className="text-[14px] font-semibold text-text-primary">Angebot</h3>
-                        {hasChanges && <span className="badge badge-warning">Ungespeichert</span>}
-                    </div>
-                    <div className="flex items-center gap-2 min-w-0">
-                        <div className="w-56 max-w-[50vw]">
-                            <SelectRow
-                                icon={User}
-                                label="Ansprechpartner"
-                                value={selectedContactId}
-                                onChange={handleContactChange}
-                                placeholder="Standard (Kundendaten)"
-                                options={contacts.map(c => ({ value: c.id, label: c.name }))}
-                            />
-                        </div>
-                        <button
-                            onClick={() => setIsAddingContact(true)}
-                            title="Neuen Empfänger anlegen"
-                            className="w-9 h-9 rounded-xl border border-dashed border-default bg-subtle text-text-muted hover:text-accent hover:border-accent hover:bg-accent-subtle/40 transition-all flex items-center justify-center shrink-0"
-                        >
-                            <Plus size={16} />
-                        </button>
-                    </div>
-                </div>
-
-                <div className="card-body grid grid-cols-1 lg:grid-cols-2 gap-5">
-                    {/* Intro */}
-                    <div>
-                        <div className="flex items-center justify-between mb-1.5">
-                            <label className="text-[10px] font-bold text-text-muted uppercase tracking-wider">Einleitungstext</label>
-                            <TemplateSelect
-                                templates={templates.filter(t => t.type === 'intro')}
-                                onSelect={(content) => applyTemplate('intro', content)}
-                                emptyHint="Noch keine Einleitungs-Vorlagen"
-                            />
-                        </div>
-                        <textarea
-                            value={contractIntro}
-                            onChange={(e) => setContractIntro(e.target.value)}
-                            placeholder="Z.B. Sehr geehrter Herr Muster, anbei sende ich Ihnen unser Angebot…"
-                            className="input-field h-44 resize-none leading-relaxed"
-                        />
-                        <div className="flex items-center justify-between gap-3 mt-1.5">
-                            <span className="text-[11px] text-text-muted truncate" title={`Platzhalter werden mit den Empfänger-Daten gefüllt: ${PLACEHOLDER_HINT}`}>
-                                Platzhalter: <span className="font-mono">{PLACEHOLDER_HINT}</span>
-                            </span>
-                            <span className="text-[11px] text-text-muted shrink-0">{contractIntro.length}</span>
-                        </div>
-                    </div>
-                    {/* Outro */}
-                    <div>
-                        <div className="flex items-center justify-between mb-1.5">
-                            <label className="text-[10px] font-bold text-text-muted uppercase tracking-wider">Schlusstext / AGB</label>
-                            <TemplateSelect
-                                templates={templates.filter(t => t.type === 'outro')}
-                                onSelect={(content) => applyTemplate('outro', content)}
-                                emptyHint="Noch keine Schlusstexte / Abbinder"
-                            />
-                        </div>
-                        <textarea
-                            value={contractOutro}
-                            onChange={(e) => setContractOutro(e.target.value)}
-                            placeholder="Z.B. Wir freuen uns auf eine gute Zusammenarbeit…"
-                            className="input-field h-44 resize-none leading-relaxed"
-                        />
-                        <div className="flex items-center justify-between gap-3 mt-1.5">
-                            <span className="text-[11px] text-text-muted truncate">
-                                Vorlagen pflegen: <span className="font-semibold text-text-secondary">Einstellungen → Vorlagen</span>
-                            </span>
-                            <span className="text-[11px] text-text-muted shrink-0">{contractOutro.length}</span>
-                        </div>
-                    </div>
-                </div>
-
-                <div className="card-footer">
-                    {hasChanges && (
-                        <button
-                            onClick={discardChanges}
-                            className="btn-ghost px-3 py-2 rounded-xl text-[13px] mr-auto"
-                        >
-                            Änderungen verwerfen
-                        </button>
-                    )}
-                    <button
-                        onClick={openOfferPreview}
-                        className="btn-secondary inline-flex items-center gap-2 px-4 py-2 rounded-xl text-[13px]"
-                    >
-                        <Eye size={14} /> Vorschau
-                    </button>
-                    <button
-                        onClick={handleSaveContractText}
-                        disabled={isSaving}
-                        className="btn-primary inline-flex items-center gap-2 px-4 py-2 rounded-xl text-[13px] disabled:opacity-60"
-                    >
-                        <Send size={13} />
-                        {isSaving ? 'Speichert…' : 'Angebot speichern'}
-                    </button>
-                </div>
-            </div>
-
-            {/* ─ Angebots-Historie ─────────────────────────────────── */}
-            <div className="card">
-                <div className="card-header">
-                    <div className="card-header-title">
-                        <History size={15} className="text-text-muted" />
-                        <h3 className="text-[14px] font-semibold text-text-primary">Versionen</h3>
-                    </div>
-                    {offerHistory.length > 0 && (
-                        <span className="badge badge-default">{offerHistory.length}</span>
-                    )}
-                </div>
-
-                {offerHistory.length === 0 ? (
-                    <div className="empty-state">
-                        <div className="empty-state-icon"><FileText size={20} /></div>
-                        <p className="empty-state-title">Noch keine Versionen</p>
-                        <p className="empty-state-subtitle">Wenn du ein Angebot speicherst, erscheint es hier mit Versionsverlauf.</p>
-                    </div>
-                ) : (
-                    <div className="divide-y divide-default">
-                        {offerHistory.map((h, idx) => {
-                            const contact = contacts.find(c => c.id === h.invoice_contact_id);
-                            const isLatest = idx === 0;
-                            return (
-                                <div key={h.id} className="flex items-center justify-between px-5 py-3.5 hover:bg-hover transition-colors group">
-                                    <div className="flex items-center gap-3 min-w-0">
-                                        <div className={`w-9 h-9 rounded-xl flex items-center justify-center shrink-0 ${isLatest ? 'bg-accent-subtle text-accent' : 'bg-subtle text-text-muted'}`}>
-                                            <FileText size={16} />
-                                        </div>
-                                        <div className="min-w-0">
-                                            <div className="flex items-center gap-2 mb-0.5">
-                                                <span className="list-item-title">{h.offer_number}</span>
-                                                {isLatest && <span className="badge badge-accent">Aktuell</span>}
-                                            </div>
-                                            <div className="list-item-subtitle">
-                                                {new Date(h.created_at).toLocaleDateString('de-DE', { day: '2-digit', month: 'short', year: 'numeric' })}
-                                                {' · '}Version {h.version}
-                                                {contact && <> · {contact.name}</>}
-                                            </div>
-                                        </div>
-                                    </div>
-                                    <div className="flex items-center gap-1 opacity-0 group-hover:opacity-100 transition-opacity">
-                                        <button
-                                            onClick={() => {
-                                                setContractIntro(h.intro_text || '');
-                                                setContractOutro(h.outro_text || '');
-                                                setSelectedContactId(h.invoice_contact_id || '');
-                                            }}
-                                            className="p-2 text-accent hover:bg-accent/10 rounded-lg transition-colors"
-                                            title="Laden & bearbeiten"
-                                        >
-                                            <Edit3 size={15} />
-                                        </button>
-                                        <button
-                                            onClick={() => {
-                                                setContractIntro(h.intro_text || '');
-                                                setContractOutro(h.outro_text || '');
-                                                setSelectedContactId(h.invoice_contact_id || '');
-                                                setShowPDFPreview(true);
-                                            }}
-                                            className="p-2 text-text-muted hover:text-text-primary hover:bg-hover rounded-lg transition-colors"
-                                            title="Vorschau"
-                                        >
-                                            <Eye size={15} />
-                                        </button>
-                                        <button
-                                            onClick={() => handleDeleteOffer(h.id)}
-                                            className="p-2 text-text-muted hover:text-danger hover:bg-danger-subtle rounded-lg transition-colors"
-                                            title="Löschen"
-                                        >
-                                            <Trash2 size={15} />
-                                        </button>
-                                    </div>
-                                </div>
-                            );
-                        })}
-                    </div>
+                {offerHistory.length > 0 && (
+                    <section className="card">
+                        <h2 className="ds-title px-7 pt-6 pb-3">{t('offer.versions')}</h2>
+                        <table className="w-full text-left text-[13px]">
+                            <tbody>
+                                {offerHistory.map((h, idx) => (
+                                    <tr key={h.id} className="group h-14 border-t border-subtle">
+                                        <td className="pl-7 pr-3">
+                                            <span className="flex items-center gap-2.5 text-[14px] font-semibold text-text-primary whitespace-nowrap">{h.offer_number}{idx === 0 && <span className="badge badge-default">{t('offer.current')}</span>}</span>
+                                        </td>
+                                        <td className="px-3 text-text-muted">{contacts.find(c => c.id === h.invoice_contact_id)?.name}</td>
+                                        <td className="px-3 text-text-muted tabular-nums whitespace-nowrap">{new Date(h.created_at).toLocaleDateString(i18n.language, { day: '2-digit', month: '2-digit', year: 'numeric' })}</td>
+                                        <td className="pr-5">
+                                            <span className="flex justify-end opacity-0 group-hover:opacity-100 focus-within:opacity-100 transition-opacity">
+                                                <button type="button" onClick={() => load(h)} className="side-icon-btn !w-8 !h-8" title={t('offer.load')} aria-label={`${h.offer_number}: ${t('offer.load')}`}><Pencil size={14} /></button>
+                                                <button type="button" onClick={() => { load(h); setShowPDFPreview(true); }} className="side-icon-btn !w-8 !h-8" title={t('docs.preview')} aria-label={`${h.offer_number}: ${t('docs.preview')}`}><Eye size={15} /></button>
+                                                <button type="button" onClick={() => setDeleteOfferId(h.id)} className="side-icon-btn !w-8 !h-8" title={t('common.delete')} aria-label={`${h.offer_number}: ${t('common.delete')}`}><Trash2 size={14} /></button>
+                                            </span>
+                                        </td>
+                                    </tr>
+                                ))}
+                            </tbody>
+                        </table>
+                    </section>
                 )}
             </div>
 
-            {/* PDF Preview Modal */}
+            <SummaryCard
+                title={t('offer.title')}
+                badge={hasChanges && <span className="badge badge-warning">{t('docs.unsaved')}</span>}
+                amount={net * (1 + taxPct / 100)}
+                sub={t('docs.inclTax', { rate: taxPct })}
+                facts={[[t('docs.net'), eur(net)], [t('docs.tax'), eur(net * taxPct / 100)]]}
+            >
+                <button type="button" onClick={openOfferPreview} className="btn-secondary w-full">{t('docs.preview')}</button>
+                <button type="button" onClick={handleSaveContractText} disabled={isSaving} className="btn-dark w-full">{t('offer.save')}</button>
+                {hasChanges && <button type="button" onClick={discardChanges} className="btn-ghost w-full min-h-[36px]">{t('docs.discard')}</button>}
+            </SummaryCard>
+
             {showPDFPreview && (
-                <div className="fixed inset-0 bg-black/60 backdrop-blur-sm z-[100] flex items-center justify-center p-0 lg:p-4 animate-in fade-in duration-200 !mt-0">
-                    <div className="bg-surface lg:rounded-2xl w-full max-w-6xl h-full lg:h-[94vh] flex flex-col shadow-2xl overflow-hidden border border-default">
-                        <div className="p-4 border-b border-default flex justify-between items-center bg-surface">
-                            <div className="flex items-center gap-2">
-                                <FileText size={18} className="text-accent" />
-                                <h2 className="font-bold text-text-primary">Vorschau – Vertrag & Angebot</h2>
-                            </div>
-                            <button onClick={() => setShowPDFPreview(false)} className="p-2 hover:bg-hover rounded-xl transition">
-                                <X size={18} className="text-text-muted" />
-                            </button>
-                        </div>
-                        <div className="flex-1 bg-gray-500 overflow-hidden">
-                            <PDFViewer width="100%" height="100%" className="border-none">
-                                <ContractPDF
-                                    project={pdfProject}
-                                    agency={agencySettings}
-                                    client={project.clients || null}
-                                    intro={contractIntro}
-                                    outro={contractOutro}
-                                />
-                            </PDFViewer>
-                        </div>
-                        <div className="p-4 border-t border-default flex justify-end gap-3 bg-surface">
-                            <button onClick={() => setShowPDFPreview(false)} className="px-5 py-2 border border-default rounded-xl text-sm font-bold text-text-primary hover:bg-hover transition">
-                                Schließen
-                            </button>
-                            <PDFDownloadLink
-                                document={
-                                    <ContractPDF
-                                        project={pdfProject}
-                                        agency={agencySettings}
-                                        client={project.clients || null}
-                                        intro={contractIntro}
-                                        outro={contractOutro}
-                                    />
-                                }
-                                fileName={`Angebot_${project.job_number || 'Entwurf'}.pdf`}
-                                className="px-5 py-2 bg-accent text-surface rounded-xl text-sm font-bold hover:brightness-110 shadow-lg shadow-accent/20 flex items-center gap-2"
-                            >
-                                {({ loading }) => (
-                                    <>
-                                        <Download size={14} />
-                                        {loading ? 'Generiert...' : 'PDF Herunterladen'}
-                                    </>
-                                )}
-                            </PDFDownloadLink>
-                        </div>
-                    </div>
-                </div>
+                <PdfPreview
+                    title={t('offer.title')} onClose={() => setShowPDFPreview(false)}
+                    footer={
+                        <PDFDownloadLink document={document} fileName={`Angebot_${project.job_number || 'Entwurf'}.pdf`} className="btn-dark">
+                            {({ loading }) => <>{t(loading ? 'common.loading' : 'docs.download')}</>}
+                        </PDFDownloadLink>
+                    }
+                >
+                    <PDFViewer width="100%" height="100%" className="border-none">{document}</PDFViewer>
+                </PdfPreview>
             )}
-
-            {/* Add Contact Modal */}
-            <ContactModal
-                isOpen={isAddingContact}
-                onClose={() => setIsAddingContact(false)}
-                onSave={handleSaveNewContact}
-            />
-
-            <ConfirmModal
-                isOpen={!!deleteOfferId}
-                title="Angebot-Entwurf löschen?"
-                message="Der Entwurf wird unwiderruflich entfernt. Bereits versendete Angebote bleiben davon unberührt."
-                onConfirm={performDeleteOffer}
-                onCancel={() => setDeleteOfferId(null)}
-                type="danger"
-                confirmText="Löschen"
-            />
-
+            <ContactModal isOpen={isAddingContact} onClose={() => setIsAddingContact(false)} onSave={handleSaveNewContact} />
+            <ConfirmModal isOpen={!!deleteOfferId} title={t('offer.deleteTitle')} message={t('offer.deleteText')} onConfirm={performDeleteOffer} onCancel={() => setDeleteOfferId(null)} confirmText={t('common.delete')} />
             <PDFValidationModal
-                isOpen={showValidationModal}
-                docType="Angebot"
-                issues={validationIssues}
+                isOpen={showValidationModal} docType="Angebot" issues={validationIssues}
                 onIgnore={() => { setShowValidationModal(false); setShowPDFPreview(true); }}
                 onCancel={() => setShowValidationModal(false)}
             />

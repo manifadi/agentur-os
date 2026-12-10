@@ -89,7 +89,7 @@ const TaskCreate = React.forwardRef<HTMLInputElement, { className?: string }>(fu
                         <li key={o.id} role="option" aria-selected={i === index}>
                             <button
                                 type="button" onMouseDown={e => e.preventDefault()} onClick={() => choose(o)} onMouseEnter={() => setIndex(i)}
-                                className={`w-full flex items-center gap-2.5 px-3 py-2 rounded-xl text-left text-[13px] text-text-primary ${i === index ? 'bg-hover' : ''}`}
+                                className={`w-full flex items-center gap-2.5 px-3 py-2 rounded-sm text-left text-[13px] text-text-primary ${i === index ? 'bg-hover' : ''}`}
                             >
                                 {o.leading}
                                 <span className="min-w-0">

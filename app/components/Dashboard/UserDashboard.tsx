@@ -15,7 +15,6 @@ import { Absence, DashboardWidgetConfig, ResourceAllocation, Todo, WidgetId } fr
 import { addDays, isoLocal, isoWeek, mondayOf } from '../../utils/date';
 import { DEFAULT_WIDGETS, eventsOnDay, freeSpot, savedWidgets } from '../../utils/dashboard';
 import { collectTasks } from '../../utils/tasks';
-import { allocTotal } from '../ResourcePlanner/shared';
 import TaskPanel from '../Tasks/TaskPanel';
 import PopMenu, { PopMenuItem } from '../UI/PopMenu';
 import { DashboardSkeleton } from '../UI/Skeleton';
@@ -87,8 +86,6 @@ export default function UserDashboard({ onCreateProject, onCreateClient }: { onC
     if (!currentUser) return null;
 
     const tasks = collectTasks(projects, personalTodos, x => x.assigned_to === currentUser.id && actions.isListed(x));
-    const openCount = tasks.filter(x => !actions.isDone(x)).length;
-    const jobs = new Set(week.filter(a => allocTotal(a) > 0 || a.scope_open).map(a => a.project_id)).size;
 
     const allowed = (id: WidgetId) => !FEATURE[id] || isFeatureEnabled(FEATURE[id]!);
     const visible = widgets.filter(w => WIDGETS.includes(w.id) && allowed(w.id));
@@ -117,7 +114,7 @@ export default function UserDashboard({ onCreateProject, onCreateClient }: { onC
         switch (id) {
             case 'today_plan': return { aside: <CardLink href="/ressourcen">{t('dashboard.myWeek')}</CardLink>, body: <TodayPlan week={week} absences={absences} /> };
             case 'calendar': return { body: <TodayEvents events={events} /> };
-            case 'assigned_todos': return { aside: <CardLink href="/aufgaben">{t('dashboard.openCount', { count: openCount })}</CardLink>, body: <TaskList tasks={tasks.slice(0, 20)} actions={actions} onOpen={setSelected} /> };
+            case 'assigned_todos': return { aside: <CardLink href="/aufgaben">{t('tasks.source.all')}</CardLink>, body: <TaskList tasks={tasks.slice(0, 20)} actions={actions} onOpen={setSelected} /> };
             case 'private_todos': return { body: <TaskList tasks={tasks.filter(x => !x.project)} actions={actions} onOpen={setSelected} /> };
             case 'team_today': return { body: <TeamToday absences={absences} /> };
             case 'resource_planning': return { aside: <CardLink href="/ressourcen">{t('nav.resources')}</CardLink>, body: <MyWeekCard week={week} /> };
@@ -140,17 +137,17 @@ export default function UserDashboard({ onCreateProject, onCreateClient }: { onC
                 <div>
                     <h1 className="ds-display">{t(`dashboard.${hour < 11 ? 'morning' : hour < 18 ? 'day' : 'evening'}`, { name: currentUser.name.split(' ')[0] })}</h1>
                     <p className="mt-1.5 text-[13px] text-text-muted">
-                        {[new Date().toLocaleDateString(i18n.language, { weekday: 'long', day: 'numeric', month: 'long' }), t('dashboard.events', { count: events.length }), allowed('today_plan') && t('dashboard.jobs', { count: jobs })].filter(Boolean).join(' · ')}
+                        {new Date().toLocaleDateString(i18n.language, { weekday: 'long', day: 'numeric', month: 'long' })}
                     </p>
                 </div>
                 <div className="flex items-center gap-2">
-                    <PopMenu button={<><Plus size={15} /> {t('dashboard.new')}</>} buttonClass="btn-secondary bg-surface h-10" title={t('dashboard.new')} align="right">
+                    <PopMenu button={<><Plus size={15} /> {t('dashboard.new')}</>} buttonClass="btn-secondary h-9" title={t('dashboard.new')} align="right">
                         <PopMenuItem onClick={onCreateProject}><FolderPlus size={15} className="text-text-muted" /> {t('dashboard.newProject')}</PopMenuItem>
                         <PopMenuItem onClick={onCreateClient}><UserPlus size={15} className="text-text-muted" /> {t('dashboard.newClient')}</PopMenuItem>
                         <PopMenuItem onClick={() => setCollective('invoice')}><Receipt size={15} className="text-text-muted" /> {t('dashboard.collectiveInvoice')}</PopMenuItem>
                         <PopMenuItem onClick={() => setCollective('offer')}><FileText size={15} className="text-text-muted" /> {t('dashboard.collectiveOffer')}</PopMenuItem>
                     </PopMenu>
-                    <button onClick={() => setEditing(v => !v)} aria-pressed={editing} className={editing ? 'btn-dark h-10 px-4' : 'btn-secondary bg-surface h-10'}>
+                    <button onClick={() => setEditing(v => !v)} aria-pressed={editing} className={editing ? 'btn-dark h-9 px-4' : 'btn-secondary h-9'}>
                         {editing ? <><Check size={15} /> {t('dashboard.finish')}</> : <>{t('dashboard.customize')} <SlidersHorizontal size={15} /></>}
                     </button>
                 </div>

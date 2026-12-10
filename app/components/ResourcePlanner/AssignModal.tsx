@@ -71,7 +71,7 @@ export default function AssignModal({ people, projects, employeeId, onAssign, on
                 </div>
                 <div className="flex justify-end gap-2 mt-8">
                     <button type="button" onClick={onClose} className="btn-ghost px-4">{t('common.cancel')}</button>
-                    <button type="submit" disabled={busy || !person || !project} className="btn-dark h-10">{t('resources.assign')}</button>
+                    <button type="submit" disabled={busy || !person || !project} className="btn-dark h-9">{t('resources.assign')}</button>
                 </div>
             </form>
         </div>

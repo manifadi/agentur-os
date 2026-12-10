@@ -5,6 +5,7 @@ import { CLOSED_STATUS, getDeadlineColorClass, getStatusStyle } from '../../util
 import { fmtEur } from '../../utils/projectFinance';
 import { ProjectFigures } from '../../hooks/useProjectFigures';
 import { spaLinkClick } from '../../lib/navlink';
+import ClientLogo from '../UI/ClientLogo';
 import UserAvatar from '../UI/UserAvatar';
 
 export const PROJECT_COLUMNS = ['job', 'status', 'pm', 'budget', 'deadline', 'toBill'] as const;
@@ -12,13 +13,13 @@ export type ProjectColumn = typeof PROJECT_COLUMNS[number];
 export type Density = 'airy' | 'normal' | 'compact';
 export const DENSITIES: Density[] = ['airy', 'normal', 'compact'];
 
-const ROW_HEIGHT: Record<Density, string> = { airy: 'h-16', normal: 'h-[52px]', compact: 'h-11' };
+const ROW_HEIGHT: Record<Density, string> = { airy: 'h-14', normal: 'h-12', compact: 'h-10' };
 const WITHOUT_FIGURES: ProjectColumn[] = ['job', 'status', 'pm', 'deadline'];
 
 export function StatusPill({ status }: { status: string }) {
     const { t } = useTranslation();
     return (
-        <span className={`inline-flex items-center h-6 px-3 rounded-full text-[12px] font-semibold whitespace-nowrap ${getStatusStyle(status)}`}>
+        <span className={`inline-flex items-center h-[22px] px-2.5 rounded-full text-[12px] font-medium whitespace-nowrap ${getStatusStyle(status)}`}>
             {t(`projects.status.${status}`, status)}
         </span>
     );
@@ -51,9 +52,11 @@ interface ProjectListProps {
     columns?: ProjectColumn[];
     density?: Density;
     figures?: Map<string, ProjectFigures> | null;
+    /** Schnellaktionen am rechten Zeilenrand, sichtbar beim Darüberfahren. */
+    renderActions?: (project: Project) => React.ReactNode;
 }
 
-export default function ProjectList({ projects, onSelectProject, columns = WITHOUT_FIGURES, density = 'airy', figures }: ProjectListProps) {
+export default function ProjectList({ projects, onSelectProject, columns = WITHOUT_FIGURES, density = 'airy', figures, renderActions }: ProjectListProps) {
     const { t } = useTranslation();
     const show = (c: ProjectColumn) => columns.includes(c);
     const head = 'h-[52px] px-3 text-[11px] font-semibold uppercase text-text-muted whitespace-nowrap';
@@ -72,15 +75,18 @@ export default function ProjectList({ projects, onSelectProject, columns = WITHO
                         {show('budget') && <th className={head}>{t('projects.budget')}</th>}
                         {show('deadline') && <th className={head}>{t('projects.deadline')}</th>}
                         {show('toBill') && <th className={`${head} text-right`}>{t('projects.toBill')}</th>}
-                        <th className="w-4" />
+                        <th className={renderActions ? 'w-[156px]' : 'w-4'} />
                     </tr>
                 </thead>
                 <tbody>
                     {projects.map(project => {
                         const f = figures?.get(project.id);
                         return (
-                            <tr key={project.id} onClick={() => onSelectProject(project)} className={`ds-table-row ${ROW_HEIGHT[density]}`}>
+                            <tr key={project.id} onClick={() => onSelectProject(project)} className={`ds-table-row group ${ROW_HEIGHT[density]}`}>
                                 <td className="pl-7 pr-3 max-w-[380px]">
+                                    <div className="flex items-center gap-3">
+                                    <ClientLogo cover src={project.clients?.logo_url} name={project.clients?.name} size={density === 'airy' ? 32 : density === 'normal' ? 28 : 24} rounded={density === 'compact' ? 'rounded-[6px]' : 'rounded-sm'} />
+                                    <div className="min-w-0">
                                     <a
                                         href={`/projekte/${project.id}`}
                                         onClick={e => spaLinkClick(e, () => onSelectProject(project), { stopPropagation: true })}
@@ -91,6 +97,8 @@ export default function ProjectList({ projects, onSelectProject, columns = WITHO
                                         {density === 'compact' && <span className="font-normal text-text-muted"> · {project.clients?.name}</span>}
                                     </a>
                                     {density !== 'compact' && <span className="block truncate text-[12px] text-text-muted">{project.clients?.name ?? '–'}</span>}
+                                    </div>
+                                    </div>
                                 </td>
                                 {show('job') && <td className="px-3 text-text-muted tabular-nums whitespace-nowrap">{project.job_number}</td>}
                                 {show('status') && <td className="px-3"><StatusPill status={project.status} /></td>}
@@ -121,7 +129,14 @@ export default function ProjectList({ projects, onSelectProject, columns = WITHO
                                             : <span className="text-text-placeholder">{figures ? '–' : '…'}</span>}
                                     </td>
                                 )}
-                                <td />
+                                {renderActions ? (
+                                    // Auch Klicks aus Menüs landen hier und dürfen das Projekt nicht öffnen.
+                                    <td onClick={e => e.stopPropagation()} className="sticky right-0 pr-4 cursor-default">
+                                        <div className="flex justify-end rounded-sm opacity-0 group-hover:opacity-100 focus-within:opacity-100 [&:has([aria-expanded=true])]:opacity-100 [@media(hover:none)]:opacity-100 transition-opacity" style={{ background: 'var(--bg-hover)' }}>
+                                            {renderActions(project)}
+                                        </div>
+                                    </td>
+                                ) : <td />}
                             </tr>
                         );
                     })}

@@ -4,7 +4,7 @@ import React, { useEffect, useMemo, useState } from 'react';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { useTranslation } from 'react-i18next';
 import { toast } from 'sonner';
-import { ChevronDown, Plus, Search, SlidersHorizontal, X } from 'lucide-react';
+import { Calculator, CheckSquare, ChevronDown, Clock, Copy, Link as LinkIcon, MoreHorizontal, Pencil, Play, Search, SlidersHorizontal, Star, X } from 'lucide-react';
 import { useApp } from '../context/AppContext';
 import { supabase } from '../supabaseClient';
 import { Project } from '../types';
@@ -15,11 +15,16 @@ import { useProjectFigures } from '../hooks/useProjectFigures';
 import MultiSelectDropdown from '../components/Dashboard/MultiSelectDropdown';
 import ConfirmModal from '../components/Modals/ConfirmModal';
 import CreateProjectModal from '../components/Modals/CreateProjectModal';
+import DuplicateProjectModal from '../components/Modals/DuplicateProjectModal';
+import TimeEntryModal from '../components/Modals/TimeEntryModal';
 import ProjectBoard from '../components/Projects/ProjectBoard';
 import ProjectList from '../components/Projects/ProjectList';
+import ProjectEditModal from '../components/Projects/ProjectEditModal';
+import { copyProjectLink, duplicateProject, isFavorite, toggleFavorite } from '../components/Projects/projectActions';
 import ProjectViewPanel, { DEFAULT_VIEW, ProjectViewPrefs, SortOrder } from '../components/Projects/ProjectViewPanel';
 import ClientLogo from '../components/UI/ClientLogo';
 import UserAvatar from '../components/UI/UserAvatar';
+import PopMenu, { PopMenuItem } from '../components/UI/PopMenu';
 import ViewSwitcher from '../components/UI/ViewSwitcher';
 
 const PAGE_SIZE = 50;
@@ -48,7 +53,7 @@ const compareBy: Record<SortOrder, (a: Project, b: Project) => number> = {
 export default function ProjektePage() {
     const { t } = useTranslation();
     usePageTitle(t('projects.title'));
-    const { currentUser, projects, setProjects, clients, employees, members, allocations, fetchData, activeOrganizationId } = useApp();
+    const { currentUser, projects, setProjects, clients, employees, members, allocations, fetchData, activeOrganizationId, projectTimer, startProjectTimer, openTimerBooking } = useApp();
     const searchParams = useSearchParams();
     const router = useRouter();
 
@@ -67,6 +72,9 @@ export default function ProjektePage() {
     const [showView, setShowView] = useState(false);
     const [createOpen, setCreateOpen] = useState(false);
     const [joinTarget, setJoinTarget] = useState<Project | null>(null);
+    const [bookTarget, setBookTarget] = useState<Project | null>(null);
+    const [editTarget, setEditTarget] = useState<Project | null>(null);
+    const [copyTarget, setCopyTarget] = useState<Project | null>(null);
     const [limit, setLimit] = useState(PAGE_SIZE);
 
     useEffect(() => { setLimit(PAGE_SIZE); }, [query, clientIds, statuses, pmIds, sort, phase]);
@@ -74,7 +82,7 @@ export default function ProjektePage() {
     // ?action=create öffnet das Modal, alte ?project_id-Links führen zum Projekt.
     useEffect(() => {
         const params = new URLSearchParams(searchParams.toString());
-        const projectId = params.get('project_id') || params.get('projectId');
+        const projectId = params.get('project_id') || params.get('projectId') || params.get('projekt');
         if (params.get('action') === 'create') {
             setCreateOpen(true);
             params.delete('action');
@@ -82,6 +90,7 @@ export default function ProjektePage() {
         } else if (projectId) {
             params.delete('project_id');
             params.delete('projectId');
+            params.delete('projekt');
             router.replace(`/projekte/${projectId}${params.toString() ? `?${params}` : ''}`);
         }
     }, [searchParams, router]);
@@ -113,7 +122,7 @@ export default function ProjektePage() {
         .filter(p => (statuses.length ? statuses.includes(p.status) : inPhase(p, phase, board)))
         .sort((a, b) => getStatusSortRank(a.status) - getStatusSortRank(b.status) || compareBy[sort](a, b)),
     [filtered, statuses, phase, board, sort]);
-    const visible = matches.slice(0, limit);
+    const visible = useMemo(() => matches.slice(0, limit), [matches, limit]);
 
     const needsFigures = layout === 'list' && (prefs.columns.includes('budget') || prefs.columns.includes('toBill'));
     const figures = useProjectFigures(scoped, activeOrganizationId, needsFigures);
@@ -125,7 +134,7 @@ export default function ProjektePage() {
         return employees.filter(e => ids.has(e.id));
     }, [scoped, employees]);
 
-    const open = (p: Project) => (isMember(p) ? router.push(`/projekte/${p.id}`) : setJoinTarget(p));
+    const open = (p: Project, tab?: string) => (isMember(p) ? router.push(`/projekte/${p.id}${tab ? `?tab=${tab}` : ''}`) : setJoinTarget(p));
 
     const join = async (projectId: string): Promise<boolean> => {
         if (!currentUser) return false;
@@ -143,6 +152,43 @@ export default function ProjektePage() {
         apply(status);
         const { error } = await supabase.from('projects').update({ status }).eq('id', project.id);
         if (error) { apply(project.status); toast.error(t('projects.saveError')); }
+    };
+
+    const save = async (project: Project, updates: Partial<Project>): Promise<boolean> => {
+        const { error } = await supabase.from('projects').update(updates).eq('id', project.id);
+        if (error) { toast.error(t('projects.saveError')); return false; }
+        await fetchData();
+        toast.success(t('common.saved'));
+        return true;
+    };
+
+    const rowActions = (p: Project) => {
+        const iconButton = 'side-icon-btn !w-8 !h-8 hover:!bg-surface';
+        const favorite = isFavorite(currentUser, p.id);
+        const action = (label: string, icon: React.ReactNode, onClick: () => void) => (
+            <button type="button" onClick={onClick} title={label} aria-label={`${label}: ${p.title}`} className={iconButton}>{icon}</button>
+        );
+        return (
+            <>
+                {projectTimer?.project_id === p.id
+                    ? action(t('project.bookTimer'), <Clock size={15} />, openTimerBooking)
+                    : (
+                        <>
+                            {action(t('project.startTimer'), <Play size={14} />, () => startProjectTimer(p.id))}
+                            {action(t('project.bookTime'), <Clock size={15} />, () => setBookTarget(p))}
+                        </>
+                    )}
+                {action(t('project.copyLink'), <LinkIcon size={15} />, () => copyProjectLink(p.id))}
+                <PopMenu floating align="right" title={t('project.options')} buttonClass={iconButton} button={<MoreHorizontal size={16} />}>
+                    <PopMenuItem onClick={() => open(p, 'aufgaben')}><CheckSquare size={14} /> {t('project.tab.aufgaben')}</PopMenuItem>
+                    <PopMenuItem onClick={() => open(p, 'leistungen')}><Calculator size={14} /> {t('project.tab.leistungen')}</PopMenuItem>
+                    <div className="my-1.5 border-t border-default" />
+                    <PopMenuItem onClick={() => (isMember(p) ? setEditTarget(p) : setJoinTarget(p))}><Pencil size={14} /> {t('project.editTitle')}</PopMenuItem>
+                    <PopMenuItem onClick={() => currentUser && toggleFavorite(currentUser, p.id)}><Star size={14} /> {t(favorite ? 'project.unfavorite' : 'project.favorite')}</PopMenuItem>
+                    <PopMenuItem onClick={() => setCopyTarget(p)}><Copy size={14} /> {t('project.duplicate')}</PopMenuItem>
+                </PopMenu>
+            </>
+        );
     };
 
     const create = async (d: { title: string; jobNr: string; clientId: string; pmId: string; deadline?: string }) => {
@@ -164,16 +210,16 @@ export default function ProjektePage() {
     return (
         <div className="page">
             <header className="page-head">
-                <h1 className="ds-display">{t('projects.title')} <span className="ml-2 text-text-placeholder">{matches.length}</span></h1>
+                <h1 className="ds-display">{t('projects.title')}</h1>
                 <div className="flex flex-wrap items-center gap-2">
                     <ViewSwitcher<Layout>
                         value={layout} onChange={setLayout}
                         options={[{ value: 'list', label: t('projects.list') }, { value: 'board', label: t('projects.board') }]}
                     />
-                    <button onClick={() => setShowView(true)} className="btn-secondary bg-surface h-10 w-10 p-0" title={t('projects.viewTitle')} aria-label={t('projects.viewTitle')}>
+                    <button onClick={() => setShowView(true)} className="btn-secondary h-9 w-9 p-0" title={t('projects.viewTitle')} aria-label={t('projects.viewTitle')}>
                         <SlidersHorizontal size={15} />
                     </button>
-                    <button onClick={() => setCreateOpen(true)} className="btn-create"><Plus size={15} /> {t('projects.project')}</button>
+                    <button onClick={() => setCreateOpen(true)} className="btn-dark">{t('projects.create')}</button>
                 </div>
             </header>
 
@@ -221,7 +267,10 @@ export default function ProjektePage() {
                 ? <ProjectBoard projects={matches} onSelectProject={open} onStatusChange={changeStatus} />
                 : (
                     <>
-                        <ProjectList projects={visible} onSelectProject={open} columns={prefs.columns} density={prefs.density} figures={figures} />
+                        <ProjectList
+                            projects={visible} onSelectProject={p => open(p)} renderActions={rowActions}
+                            columns={prefs.columns} density={prefs.density} figures={figures}
+                        />
                         {matches.length > limit && (
                             <button onClick={() => setLimit(l => l + PAGE_SIZE)} className="btn-ghost mx-auto mt-5">
                                 <ChevronDown size={14} /> {t('projects.more', { count: matches.length - limit })}
@@ -231,6 +280,21 @@ export default function ProjektePage() {
                 )}
 
             {showView && <ProjectViewPanel prefs={prefs} onChange={setPrefs} sort={sort} onSort={setSort} onClose={() => setShowView(false)} />}
+            {editTarget && (
+                <ProjectEditModal project={editTarget} clients={clients} employees={employees} onSave={u => save(editTarget, u)} onClose={() => setEditTarget(null)} />
+            )}
+            {bookTarget && currentUser && (
+                <TimeEntryModal isOpen currentUser={currentUser} projects={[bookTarget]} preselectedProject={bookTarget} onClose={() => setBookTarget(null)} onEntryCreated={() => setBookTarget(null)} />
+            )}
+            {copyTarget && (
+                <DuplicateProjectModal
+                    isOpen clients={clients} currentClientId={copyTarget.client_id} onClose={() => setCopyTarget(null)}
+                    onConfirm={async clientId => {
+                        const id = await duplicateProject(copyTarget, clientId);
+                        if (id) { setCopyTarget(null); router.push(`/projekte/${id}`); }
+                    }}
+                />
+            )}
             <CreateProjectModal
                 isOpen={createOpen} clients={clients} employees={employees} projects={projects}
                 joinedProjectIds={Array.from(memberOf)} currentUserId={currentUser?.id || ''}

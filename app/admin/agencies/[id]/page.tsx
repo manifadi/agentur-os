@@ -6,16 +6,15 @@ import Link from 'next/link';
 import { supabase } from '../../../supabaseClient';
 import { Organization, Employee, OrganizationFeature, FEATURE_CATALOG, OrganizationPlan, OrganizationStatus } from '../../../types';
 import { toast } from 'sonner';
-import {
-    ArrowLeft, Building2, Users, Sparkles, BarChart3, ShieldAlert,
-    Save, UserPlus, Trash, Loader2, Eye, Pause, Play, Power,
-    Download, Mail, CalendarPlus, RefreshCw,
-} from 'lucide-react';
+import { Mail, Trash2 } from 'lucide-react';
+import UserAvatar from '../../../components/UI/UserAvatar';
+import ViewSwitcher from '../../../components/UI/ViewSwitcher';
+import { Row, Switch } from '../../../components/Profile/settingsUi';
 import InviteEmployeeModal from '../../../components/SuperAdmin/InviteEmployeeModal';
 import ConfirmModal from '../../../components/Modals/ConfirmModal';
 import DeleteAgencyDialog from '../../../components/SuperAdmin/DeleteAgencyDialog';
 import {
-    Card, Field, INPUT_CLS, PrimaryButton, SecondaryButton, DangerButton, StatusBadge, PlanBadge,
+    Card, DangerButton, Facts, Field, HEAD, Loading, PrimaryButton, SecondaryButton, StatusBadge,
 } from '../../../components/SuperAdmin/AdminUI';
 
 type Tab = 'overview' | 'employees' | 'features' | 'usage' | 'danger';
@@ -64,75 +63,28 @@ export default function AgencyDetailPage() {
 
     useEffect(() => { if (id) reload(); }, [id]);
 
-    if (loading || !org) {
-        return <div className="text-sm text-text-muted italic py-12 text-center">Lade Agentur…</div>;
-    }
+    if (loading) return <Loading />;
+    if (!org) return <p className="py-16 text-center text-[13px] text-text-muted">Agentur nicht gefunden</p>;
 
-    const tabs: { id: Tab; label: string; icon: any }[] = [
-        { id: 'overview',  label: 'Übersicht',    icon: Building2 },
-        { id: 'employees', label: 'Mitarbeiter',  icon: Users },
-        { id: 'features',  label: 'Features',     icon: Sparkles },
-        { id: 'usage',     label: 'Nutzung',      icon: BarChart3 },
-        { id: 'danger',    label: 'Gefahrenzone', icon: ShieldAlert },
-    ];
+    const tabs: [Tab, string][] = [['overview', 'Stammdaten'], ['employees', 'Personen'], ['features', 'Funktionen'], ['usage', 'Nutzung'], ['danger', 'Verwaltung']];
 
     return (
-        <div className="space-y-5">
-            <Link
-                href="/admin/agencies"
-                className="inline-flex items-center gap-2 text-sm text-text-muted hover:text-text-primary transition font-medium"
-            >
-                <ArrowLeft size={14} /> Alle Agenturen
-            </Link>
-
-            {/* Header */}
-            <div className="flex items-start justify-between flex-wrap gap-4">
-                <div className="flex items-center gap-4">
-                    <div className="w-12 h-12 rounded-xl flex items-center justify-center font-bold text-base shrink-0"
-                        style={{ background: 'var(--bg-subtle)', color: 'var(--text-secondary)', border: '1px solid var(--border-default)' }}>
-                        {org.name.slice(0, 2).toUpperCase()}
-                    </div>
-                    <div>
-                        <h1 className="text-xl font-bold text-text-primary">{org.name}</h1>
-                        <div className="text-xs text-text-muted flex items-center gap-2 mt-1">
-                            <PlanBadge plan={org.plan} />
-                            <span>·</span>
-                            <code className="font-mono text-[10px]" style={{ background: 'var(--bg-subtle)', padding: '2px 6px', borderRadius: '4px' }}>{org.id.slice(0, 8)}…</code>
-                        </div>
-                    </div>
-                </div>
-
+        <>
+            <Link href="/admin/agencies" className="text-[13px] text-text-muted hover:text-text-primary">Agenturen</Link>
+            <div className="flex items-center gap-3 mt-1 mb-4">
+                <h1 className="ds-display">{org.name}</h1>
                 <StatusBadge status={org.status} />
             </div>
-
-            {/* Tabs */}
-            <div className="flex gap-1 overflow-x-auto" style={{ borderBottom: '1px solid var(--border-default)' }}>
-                {tabs.map(t => {
-                    const Icon = t.icon;
-                    const active = tab === t.id;
-                    return (
-                        <button
-                            key={t.id}
-                            onClick={() => setTab(t.id)}
-                            className="flex items-center gap-2 px-4 py-2.5 text-[13px] font-semibold whitespace-nowrap transition -mb-px"
-                            style={{
-                                color: active ? 'var(--accent)' : 'var(--text-muted)',
-                                borderBottom: active ? '2px solid var(--accent)' : '2px solid transparent',
-                            }}
-                        >
-                            <Icon size={14} /> {t.label}
-                        </button>
-                    );
-                })}
+            <div role="tablist" className="flex gap-7 overflow-x-auto overflow-y-hidden border-b border-default mb-6">
+                {tabs.map(([key, label]) => <button key={key} type="button" role="tab" aria-selected={tab === key} onClick={() => setTab(key)} className={`tab-line ${tab === key ? 'active' : ''}`}>{label}</button>)}
             </div>
 
-            {/* Tab Content */}
             {tab === 'overview'  && <OverviewTab org={org} onSaved={reload} />}
             {tab === 'employees' && <EmployeesTab org={org} employees={employees} onChange={reload} />}
             {tab === 'features'  && <FeaturesTab orgId={org.id} features={features} onChange={reload} />}
             {tab === 'usage'     && <UsageTab employees={employees.length} usage={usage} />}
             {tab === 'danger'    && <DangerTab org={org} onChanged={reload} onDeleted={() => router.push('/admin/agencies')} />}
-        </div>
+        </>
     );
 }
 
@@ -181,57 +133,30 @@ function OverviewTab({ org, onSaved }: { org: Organization; onSaved: () => void 
     };
 
     return (
-        <Card>
-            <div className="space-y-5">
-                <div className="grid grid-cols-2 gap-4">
-                    <Field label="Name">
-                        <input type="text" value={name} onChange={e => setName(e.target.value)} className={INPUT_CLS} />
-                    </Field>
-                    <Field label="Slug">
-                        <input type="text" value={slug} onChange={e => setSlug(e.target.value)} className={INPUT_CLS + ' font-mono'} />
-                    </Field>
-                </div>
-
-                <div className="grid grid-cols-2 gap-4">
-                    <Field label="Branche">
-                        <input type="text" value={industry} onChange={e => setIndustry(e.target.value)} className={INPUT_CLS} />
-                    </Field>
-                    <Field label="Plan">
-                        <select value={plan} onChange={e => setPlan(e.target.value as OrganizationPlan)} className={INPUT_CLS}>
-                            <option value="trial">Trial</option>
-                            <option value="pro">Pro</option>
-                            <option value="agency">Agency</option>
-                            <option value="internal">Intern</option>
-                        </select>
-                    </Field>
-                </div>
-
-                <div className="grid grid-cols-3 gap-4">
-                    <Field label="Max. Mitarbeiter" hint="leer = ∞">
-                        <input type="number" min={1} value={maxEmp} onChange={e => setMaxEmp(e.target.value)} className={INPUT_CLS} />
-                    </Field>
-                    <Field label="Max. Projekte" hint="leer = ∞">
-                        <input type="number" min={1} value={maxProj} onChange={e => setMaxProj(e.target.value)} className={INPUT_CLS} />
-                    </Field>
-                    <Field label="Trial endet" hint={plan === 'trial' ? 'wird nach Ablauf read-only' : 'nur bei Trial relevant'}>
-                        <input type="date" value={trialEnds} onChange={e => setTrialEnds(e.target.value)} className={INPUT_CLS} />
-                    </Field>
-                </div>
-
-                <Field label="Interne Notiz">
-                    <textarea value={notes} onChange={e => setNotes(e.target.value)} rows={3} className={INPUT_CLS} />
+        <Card className="max-w-[860px] space-y-5">
+            <div className="grid grid-cols-2 gap-5">
+                <Field label="Name"><input className="input-field" value={name} onChange={e => setName(e.target.value)} /></Field>
+                <Field label="Kürzel"><input className="input-field" value={slug} onChange={e => setSlug(e.target.value)} /></Field>
+                <Field label="Branche"><input className="input-field" value={industry} onChange={e => setIndustry(e.target.value)} /></Field>
+                <Field label="Plan">
+                    <select className="input-field" value={plan} onChange={e => setPlan(e.target.value as OrganizationPlan)}>
+                        <option value="trial">Trial</option>
+                        <option value="pro">Pro</option>
+                        <option value="agency">Agency</option>
+                        <option value="internal">Intern</option>
+                    </select>
                 </Field>
+                <Field label="Max. Personen"><input type="number" min={1} placeholder="unbegrenzt" className="input-field" value={maxEmp} onChange={e => setMaxEmp(e.target.value)} /></Field>
+                <Field label="Max. Projekte"><input type="number" min={1} placeholder="unbegrenzt" className="input-field" value={maxProj} onChange={e => setMaxProj(e.target.value)} /></Field>
+                {plan === 'trial' && <Field label="Trial endet" hint="Danach ist nur noch Lesen möglich."><input type="date" className="input-field" value={trialEnds} onChange={e => setTrialEnds(e.target.value)} /></Field>}
             </div>
-
-            <div className="flex items-center justify-between pt-5 mt-5" style={{ borderTop: '1px solid var(--border-default)' }}>
-                <div className="text-[11px] text-text-muted">
-                    Erstellt: {org.created_at ? new Date(org.created_at).toLocaleDateString('de-DE') : '–'}
-                    {org.last_active_at && <> · Zuletzt aktiv: {new Date(org.last_active_at).toLocaleDateString('de-DE')}</>}
-                </div>
-                <PrimaryButton onClick={save} disabled={!dirty || saving}>
-                    {saving ? <Loader2 size={14} className="animate-spin" /> : <Save size={14} />}
-                    Speichern
-                </PrimaryButton>
+            <Field label="Interne Notiz"><textarea rows={3} className="input-field resize-y" value={notes} onChange={e => setNotes(e.target.value)} /></Field>
+            <div className="flex items-center justify-between gap-4 pt-5 border-t border-default">
+                <span className="text-[12px] text-text-muted">
+                    Angelegt am {org.created_at ? new Date(org.created_at).toLocaleDateString('de-DE') : '–'}
+                    {org.last_active_at && `, zuletzt aktiv am ${new Date(org.last_active_at).toLocaleDateString('de-DE')}`}
+                </span>
+                <PrimaryButton onClick={save} disabled={!dirty || saving || !name.trim()}>Speichern</PrimaryButton>
             </div>
         </Card>
     );
@@ -285,83 +210,43 @@ function EmployeesTab({ org, employees, onChange }: { org: Organization; employe
     return (
         <>
             <Card padded={false}>
-                <div className="card-header">
-                    <div>
-                        <div className="text-sm font-bold text-text-primary">
-                            Mitarbeiter ({employees.length}{org.max_employees != null && ` / ${org.max_employees}`})
-                        </div>
-                        <div className="text-xs text-text-muted mt-0.5">Direkter Invite ohne Approval-Flow</div>
-                    </div>
-                    <PrimaryButton onClick={() => setShowInvite(true)}>
-                        <UserPlus size={14} /> Einladen
-                    </PrimaryButton>
+                <div className="flex items-center justify-between gap-4 px-7 py-5">
+                    <h2 className="ds-title">{employees.length}{org.max_employees != null && ` von ${org.max_employees}`} Personen</h2>
+                    <PrimaryButton onClick={() => setShowInvite(true)}>Person einladen</PrimaryButton>
                 </div>
-
-                {employees.length === 0 ? (
-                    <div className="text-sm text-text-muted italic text-center py-10">
-                        Noch keine Mitarbeiter in dieser Agentur.
-                    </div>
-                ) : (
-                    <table className="w-full">
-                        <thead>
-                            <tr style={{ borderBottom: '1px solid var(--border-default)' }}>
-                                <th className="text-left px-5 py-3"><span className="ds-caption">Name</span></th>
-                                <th className="text-left px-5 py-3"><span className="ds-caption">E-Mail</span></th>
-                                <th className="text-left px-5 py-3"><span className="ds-caption">Rolle</span></th>
-                                <th className="text-right px-5 py-3"></th>
-                            </tr>
-                        </thead>
-                        <tbody>
-                            {employees.map(emp => (
-                                <tr key={emp.id} style={{ borderBottom: '1px solid var(--border-subtle)' }} className="hover:bg-hover transition">
-                                    <td className="px-5 py-3">
-                                        <div className="flex items-center gap-3">
-                                            <div className="w-8 h-8 rounded-full flex items-center justify-center text-xs font-bold shrink-0"
-                                                style={{ background: 'var(--bg-subtle)', color: 'var(--text-secondary)', border: '1px solid var(--border-default)' }}>
-                                                {emp.initials}
-                                            </div>
-                                            <span className="text-sm font-semibold text-text-primary">{emp.name}</span>
-                                        </div>
-                                    </td>
-                                    <td className="px-5 py-3 text-xs text-text-secondary">{emp.email}</td>
-                                    <td className="px-5 py-3">
-                                        <select
-                                            value={emp.role || 'user'}
-                                            onChange={e => handleRoleChange(emp, e.target.value)}
-                                            className="px-2.5 py-1 rounded-lg text-xs font-semibold cursor-pointer outline-none"
-                                            style={{ background: 'var(--bg-subtle)', border: '1px solid var(--border-default)', color: 'var(--text-secondary)' }}
-                                        >
-                                            <option value="user">Mitarbeiter</option>
-                                            <option value="admin">Admin</option>
-                                        </select>
-                                    </td>
-                                    <td className="px-5 py-3 text-right">
-                                        <div className="flex items-center justify-end gap-1">
-                                            <button
-                                                onClick={() => handleResend(emp)}
-                                                disabled={resendingId === emp.id}
-                                                className="btn-ghost p-1.5 disabled:opacity-50"
-                                                style={{ color: 'var(--text-muted)' }}
-                                                title="Link erneut senden"
-                                            >
-                                                {resendingId === emp.id
-                                                    ? <Loader2 size={14} className="animate-spin" />
-                                                    : <RefreshCw size={14} />}
-                                            </button>
-                                            <button
-                                                onClick={() => setConfirmRemove(emp)}
-                                                className="btn-ghost p-1.5"
-                                                style={{ color: 'var(--text-muted)' }}
-                                                title="Entfernen"
-                                            >
-                                                <Trash size={14} />
-                                            </button>
-                                        </div>
-                                    </td>
+                {!!employees.length && (
+                    <div className="overflow-x-auto">
+                        <table className="w-full min-w-[640px] text-[13px]">
+                            <thead>
+                                <tr className="border-y border-default">
+                                    <th className={`${HEAD} !pl-7`}>Name</th>
+                                    <th className={HEAD}>E-Mail</th>
+                                    <th className={HEAD}>Rolle</th>
+                                    <th className="w-[100px]" />
                                 </tr>
-                            ))}
-                        </tbody>
-                    </table>
+                            </thead>
+                            <tbody>
+                                {employees.map(emp => (
+                                    <tr key={emp.id} className="group h-14 border-b border-subtle last:border-0 hover:bg-hover">
+                                        <td className="pl-7 pr-3"><span className="flex items-center gap-3 text-[14px] font-medium text-text-primary"><UserAvatar src={emp.avatar_url} name={emp.name} initials={emp.initials} size="sm" /> {emp.name}</span></td>
+                                        <td className="px-3 text-text-secondary">{emp.email}</td>
+                                        <td className="px-3">
+                                            <select aria-label={`Rolle von ${emp.name}`} value={emp.role || 'user'} onChange={e => handleRoleChange(emp, e.target.value)} className="input-field !w-auto">
+                                                <option value="user">Mitarbeiter</option>
+                                                <option value="admin">Admin</option>
+                                            </select>
+                                        </td>
+                                        <td className="pr-5">
+                                            <div className="flex justify-end opacity-0 group-hover:opacity-100 focus-within:opacity-100 transition-opacity">
+                                                {emp.email && <button type="button" onClick={() => handleResend(emp)} disabled={resendingId === emp.id} className="side-icon-btn !w-8 !h-8 disabled:opacity-40" title="Login-Link senden" aria-label="Login-Link senden"><Mail size={15} /></button>}
+                                                <button type="button" onClick={() => setConfirmRemove(emp)} className="side-icon-btn !w-8 !h-8" title="Entfernen" aria-label="Entfernen"><Trash2 size={15} /></button>
+                                            </div>
+                                        </td>
+                                    </tr>
+                                ))}
+                            </tbody>
+                        </table>
+                    </div>
                 )}
             </Card>
 
@@ -379,8 +264,8 @@ function EmployeesTab({ org, employees, onChange }: { org: Organization; employe
             {confirmRemove && (
                 <ConfirmModal
                     isOpen={true}
-                    title="Mitarbeiter entfernen?"
-                    message={`${confirmRemove.name} (${confirmRemove.email}) wird endgültig aus der Agentur entfernt. Diese Aktion kann nicht rückgängig gemacht werden.`}
+                    title="Person entfernen?"
+                    message={`${confirmRemove.name} (${confirmRemove.email}) wird endgültig aus der Agentur entfernt.`}
                     onConfirm={handleRemove}
                     onCancel={() => setConfirmRemove(null)}
                     type="danger"
@@ -415,46 +300,12 @@ function FeaturesTab({ orgId, features, onChange }: { orgId: string; features: O
     };
 
     return (
-        <Card>
-            <div className="mb-5">
-                <h3 className="text-sm font-bold text-text-primary mb-1">Feature-Flags</h3>
-                <p className="text-xs text-text-muted">
-                    Drossle einzelne Module pro Agentur. Änderungen greifen sofort, ohne dass sich Nutzer neu anmelden müssen.
-                </p>
-            </div>
-
-            <div className="space-y-2">
-                {FEATURE_CATALOG.map(f => {
-                    const enabled = isEnabled(f.key);
-                    const loading = busy === f.key;
-                    return (
-                        <div key={f.key}
-                            className="flex items-center justify-between gap-4 p-3.5 rounded-xl"
-                            style={{ background: 'var(--bg-subtle)', border: '1px solid var(--border-default)' }}>
-                            <div className="flex-1 min-w-0">
-                                <div className="flex items-center gap-2">
-                                    <span className="font-semibold text-sm text-text-primary">{f.label}</span>
-                                    {f.requiredPlan && (
-                                        <span className="badge badge-default">{f.requiredPlan}</span>
-                                    )}
-                                </div>
-                                <p className="text-xs text-text-muted mt-0.5">{f.description}</p>
-                            </div>
-                            <button
-                                onClick={() => toggle(f.key, !enabled)}
-                                disabled={loading}
-                                className="relative inline-flex h-6 w-11 items-center rounded-full transition shrink-0"
-                                style={{ background: enabled ? 'var(--accent)' : 'var(--border-strong)' }}
-                            >
-                                <span
-                                    className="inline-block h-5 w-5 transform rounded-full bg-white shadow transition-transform"
-                                    style={{ transform: `translateX(${enabled ? '22px' : '2px'})` }}
-                                />
-                            </button>
-                        </div>
-                    );
-                })}
-            </div>
+        <Card className="max-w-[860px]">
+            {FEATURE_CATALOG.map(f => (
+                <Row key={f.key} title={<>{f.label}{f.requiredPlan && <span className="badge badge-default ml-2">{f.requiredPlan}</span>}</>} sub={f.description}>
+                    <Switch checked={isEnabled(f.key)} onChange={() => toggle(f.key, !isEnabled(f.key))} disabled={busy === f.key} label={f.label} />
+                </Row>
+            ))}
         </Card>
     );
 }
@@ -465,24 +316,10 @@ function FeaturesTab({ orgId, features, onChange }: { orgId: string; features: O
 
 function UsageTab({ employees, usage }: { employees: number; usage: { projects: number; clients: number; allocations: number; time_entries_week: number } | null }) {
     if (!usage) return null;
-    const tiles = [
-        { label: 'Mitarbeiter',     value: employees,                  hint: 'aktive Accounts' },
-        { label: 'Projekte',        value: usage.projects,             hint: 'angelegt' },
-        { label: 'Kunden',          value: usage.clients,              hint: 'angelegt' },
-        { label: 'Allokationen',    value: usage.allocations,          hint: 'Ressourcen-Einträge' },
-        { label: 'Stunden 7 Tage',  value: usage.time_entries_week,    hint: 'Time-Entries letzte Woche' },
-    ];
-
     return (
-        <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
-            {tiles.map(t => (
-                <Card key={t.label}>
-                    <div className="ds-caption mb-2">{t.label}</div>
-                    <div className="text-3xl font-bold text-text-primary mb-1">{t.value}</div>
-                    <div className="text-[11px] text-text-muted">{t.hint}</div>
-                </Card>
-            ))}
-        </div>
+        <Card className="max-w-[860px]">
+            <Facts items={[['Personen', employees], ['Projekte', usage.projects], ['Kunden', usage.clients], ['Einplanungen', usage.allocations], ['Zeitbuchungen in 7 Tagen', usage.time_entries_week]]} />
+        </Card>
     );
 }
 
@@ -502,7 +339,7 @@ function DangerTab({ org, onChanged, onDeleted }: { org: Organization; onChanged
         });
         setWorking(null);
         if (error) toast.error('Fehler: ' + error.message);
-        else { toast.success(`Status: ${status}`); onChanged(); }
+        else { toast.success('Status geändert.'); onChanged(); }
         setConfirmStatus(null);
     };
 
@@ -510,7 +347,7 @@ function DangerTab({ org, onChanged, onDeleted }: { org: Organization; onChanged
         setWorking('impersonate');
         const { error } = await supabase.rpc('start_impersonation', { p_target_org_id: org.id });
         if (error) { setWorking(null); toast.error('Fehler: ' + error.message); return; }
-        toast.success(`Impersonation gestartet — du siehst "${org.name}" als Support.`);
+        toast.success(`Du siehst jetzt „${org.name}“.`);
         window.location.href = '/dashboard';
     };
 
@@ -544,7 +381,7 @@ function DangerTab({ org, onChanged, onDeleted }: { org: Organization; onChanged
         document.body.removeChild(a);
         URL.revokeObjectURL(url);
 
-        toast.success(`Backup gespeichert im System + heruntergeladen.`);
+        toast.success(`Backup gespeichert und heruntergeladen.`);
     };
 
     const extendTrial = async () => {
@@ -563,7 +400,7 @@ function DangerTab({ org, onChanged, onDeleted }: { org: Organization; onChanged
         const { data, error } = await supabase.rpc('get_org_owner_super_admin', { p_org_id: org.id });
         if (error || !data || data.length === 0) {
             setWorking(null);
-            toast.error('Kein Owner gefunden.');
+            toast.error('Keine verantwortliche Person gefunden.');
             return;
         }
         const ownerEmail = data[0].email as string;
@@ -590,109 +427,31 @@ function DangerTab({ org, onChanged, onDeleted }: { org: Organization; onChanged
 
     return (
         <>
-            <div className="space-y-4">
-                {/* Impersonation */}
-                <Card>
-                    <DangerRow
-                        icon={Eye}
-                        tone="info"
-                        title="Als diese Agentur einloggen"
-                        subtitle="Für Support — du siehst die App, wie der Owner sie sieht. 2h-Limit, jederzeit beendbar."
-                        action={
-                            <PrimaryButton onClick={startImpersonation} disabled={working === 'impersonate'}>
-                                {working === 'impersonate' ? 'Starte…' : 'Impersonation starten'}
-                            </PrimaryButton>
-                        }
+            <Card className="max-w-[860px]">
+                <Row title="Status" sub="„Nur lesen“ sperrt Änderungen, „Gesperrt“ auch die Anmeldung.">
+                    <ViewSwitcher<OrganizationStatus>
+                        value={org.status} onChange={next => { if (working || next === org.status) return; if (next === 'active') changeStatus(next); else setConfirmStatus(next); }}
+                        options={[{ value: 'active', label: 'Aktiv' }, { value: 'read_only', label: 'Nur lesen' }, { value: 'suspended', label: 'Gesperrt' }]}
                     />
-                </Card>
-
-                {/* Backup-Export */}
-                <Card>
-                    <DangerRow
-                        icon={Download}
-                        tone="info"
-                        title="Daten als JSON exportieren"
-                        subtitle="Lädt ein vollständiges Backup aller Daten dieser Agentur herunter — Mitarbeiter, Projekte, Kunden, Zeitbuchungen, Allokationen."
-                        action={
-                            <SecondaryButton onClick={exportBackup} disabled={working === 'export'}>
-                                {working === 'export'
-                                    ? <><Loader2 size={14} className="animate-spin" /> Exportiere…</>
-                                    : <><Download size={14} /> Backup exportieren</>}
-                            </SecondaryButton>
-                        }
-                    />
-                </Card>
-
-                {/* Trial verlängern (nur bei Trial-Plan) */}
+                </Row>
+                <Row title="Als Support anmelden" sub="Du siehst die App wie diese Agentur, höchstens zwei Stunden lang.">
+                    <SecondaryButton onClick={startImpersonation} disabled={!!working}>Anmelden</SecondaryButton>
+                </Row>
+                <Row title="Daten exportieren" sub="Speichert ein Backup und lädt es als JSON-Datei herunter.">
+                    <SecondaryButton onClick={exportBackup} disabled={!!working}>Exportieren</SecondaryButton>
+                </Row>
                 {org.plan === 'trial' && (
-                    <Card>
-                        <DangerRow
-                            icon={CalendarPlus}
-                            tone="success"
-                            title="Trial um 30 Tage verlängern"
-                            subtitle={org.trial_ends_at
-                                ? `Aktuelles Ende: ${new Date(org.trial_ends_at).toLocaleDateString('de-DE')}`
-                                : 'Aktuell ist kein Trial-Endtermin gesetzt.'}
-                            action={
-                                <SecondaryButton onClick={extendTrial} disabled={working === 'extend'}>
-                                    {working === 'extend'
-                                        ? <><Loader2 size={14} className="animate-spin" /> Verlängere…</>
-                                        : <><CalendarPlus size={14} /> +30 Tage</>}
-                                </SecondaryButton>
-                            }
-                        />
-                    </Card>
+                    <Row title="Trial verlängern" sub={org.trial_ends_at ? `Endet am ${new Date(org.trial_ends_at).toLocaleDateString('de-DE')}` : 'Kein Ende gesetzt'}>
+                        <SecondaryButton onClick={extendTrial} disabled={!!working}>Um 30 Tage verlängern</SecondaryButton>
+                    </Row>
                 )}
-
-                {/* Owner Magic-Link erneut senden */}
-                <Card>
-                    <DangerRow
-                        icon={Mail}
-                        tone="info"
-                        title="Magic-Link an Owner erneut senden"
-                        subtitle="Falls die ursprüngliche Einladung verloren ging oder der Link abgelaufen ist."
-                        action={
-                            <SecondaryButton onClick={resendOwnerMagicLink} disabled={working === 'resend'}>
-                                {working === 'resend'
-                                    ? <><Loader2 size={14} className="animate-spin" /> Sende…</>
-                                    : <><Mail size={14} /> Mail senden</>}
-                            </SecondaryButton>
-                        }
-                    />
-                </Card>
-
-                {/* Status */}
-                <Card>
-                    <div className="font-semibold text-sm text-text-primary mb-1">Agentur-Status</div>
-                    <p className="text-xs text-text-muted mb-4">
-                        Wechsel zwischen aktiv / read-only / gesperrt. Read-Only erlaubt Login, aber blockiert
-                        alle Schreib-Aktionen. Gesperrt blockiert auch den Login.
-                    </p>
-                    <div className="flex gap-2 flex-wrap">
-                        <StatusButton active={org.status === 'active'}    label="Aktiv"     icon={Play}  color="success" onClick={() => changeStatus('active')}             busy={working === 'active'} />
-                        <StatusButton active={org.status === 'read_only'} label="Read-Only" icon={Pause} color="warning" onClick={() => setConfirmStatus('read_only')}      busy={working === 'read_only'} />
-                        <StatusButton active={org.status === 'suspended'} label="Gesperrt"  icon={Power} color="danger"  onClick={() => setConfirmStatus('suspended')}      busy={working === 'suspended'} />
-                    </div>
-                </Card>
-
-                {/* Delete — auffälliger Container */}
-                <div className="rounded-2xl p-6" style={{
-                    background: 'var(--color-danger-subtle)',
-                    border: '1px solid var(--color-danger-border)',
-                }}>
-                    <DangerRow
-                        icon={Trash}
-                        tone="danger"
-                        title="Agentur unwiderruflich löschen"
-                        subtitle="Löscht alle Daten dieser Agentur. Vorher wird automatisch ein JSON-Backup heruntergeladen, und du musst den Namen zur Bestätigung eintippen."
-                        action={
-                            <DangerButton onClick={() => setShowDelete(true)}>
-                                <Trash size={14} /> Agentur löschen
-                            </DangerButton>
-                        }
-                    />
-                </div>
-            </div>
+                <Row title="Login-Link senden" sub="Geht an die verantwortliche Person der Agentur.">
+                    <SecondaryButton onClick={resendOwnerMagicLink} disabled={!!working}>Link senden</SecondaryButton>
+                </Row>
+                <Row title="Agentur löschen" sub="Löscht alle Daten. Vorher entsteht automatisch ein Backup.">
+                    <DangerButton onClick={() => setShowDelete(true)} disabled={!!working}>Löschen</DangerButton>
+                </Row>
+            </Card>
 
             {showDelete && (
                 <DeleteAgencyDialog
@@ -705,72 +464,16 @@ function DangerTab({ org, onChanged, onDeleted }: { org: Organization; onChanged
             {confirmStatus && (
                 <ConfirmModal
                     isOpen={true}
-                    title={confirmStatus === 'suspended' ? 'Agentur sperren?' : 'Read-Only aktivieren?'}
+                    title={confirmStatus === 'suspended' ? 'Agentur sperren?' : 'Auf „Nur lesen“ stellen?'}
                     message={confirmStatus === 'suspended'
-                        ? 'Niemand aus dieser Agentur kann sich mehr einloggen, bis du den Status wieder zurücksetzt.'
-                        : 'Mitarbeiter können sich noch einloggen, aber nicht mehr schreibend arbeiten (keine Zeitbuchungen, keine Projekt-Änderungen).'}
+                        ? 'Niemand aus dieser Agentur kann sich anmelden, bis du den Status zurücksetzt.'
+                        : 'Alle können sich anmelden, aber nichts mehr ändern oder buchen.'}
                     onConfirm={() => changeStatus(confirmStatus)}
                     onCancel={() => setConfirmStatus(null)}
                     type="warning"
-                    confirmText="Ja, ändern"
+                    confirmText="Status ändern"
                 />
             )}
         </>
-    );
-}
-
-function DangerRow({ icon: Icon, tone, title, subtitle, action }: {
-    icon: any;
-    tone: 'info' | 'success' | 'warning' | 'danger';
-    title: string;
-    subtitle: string;
-    action: React.ReactNode;
-}) {
-    const palette = {
-        info:    { bg: 'var(--color-info-subtle)',    fg: 'var(--color-info-text)' },
-        success: { bg: 'var(--color-success-subtle)', fg: 'var(--color-success-text)' },
-        warning: { bg: 'var(--color-warning-subtle)', fg: 'var(--color-warning-text)' },
-        danger:  { bg: 'var(--color-danger-subtle)',  fg: 'var(--color-danger-text)' },
-    }[tone];
-
-    return (
-        <div className="flex items-center justify-between gap-4 flex-wrap">
-            <div className="flex items-center gap-3 min-w-0">
-                <div className="w-10 h-10 rounded-xl flex items-center justify-center shrink-0"
-                    style={{ background: palette.bg, color: palette.fg }}>
-                    <Icon size={16} />
-                </div>
-                <div className="min-w-0">
-                    <div className="font-semibold text-sm text-text-primary">{title}</div>
-                    <div className="text-xs text-text-muted">{subtitle}</div>
-                </div>
-            </div>
-            <div className="shrink-0">{action}</div>
-        </div>
-    );
-}
-
-function StatusButton({ active, label, icon: Icon, color, onClick, busy }: {
-    active: boolean; label: string; icon: any;
-    color: 'success' | 'warning' | 'danger';
-    onClick: () => void; busy: boolean;
-}) {
-    return (
-        <button
-            onClick={onClick}
-            disabled={busy || active}
-            className="inline-flex items-center gap-2 px-3 py-2 rounded-xl text-[12px] font-semibold transition disabled:cursor-default"
-            style={active ? {
-                background: `var(--color-${color}-subtle)`,
-                color: `var(--color-${color}-text)`,
-                border: `1px solid var(--color-${color}-border)`,
-            } : {
-                background: 'var(--bg-subtle)',
-                color: 'var(--text-secondary)',
-                border: '1px solid var(--border-default)',
-            }}
-        >
-            <Icon size={12} /> {label}{active && ' (aktiv)'}
-        </button>
     );
 }

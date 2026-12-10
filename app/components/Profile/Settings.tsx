@@ -3,11 +3,8 @@
 import { findOwnEmployee } from '../../utils/employee';
 import React, { useState, useEffect } from 'react';
 import { useRouter, useSearchParams } from 'next/navigation';
-import {
-    User, Palette, Building2, Users, Banknote, Image as ImageIcon,
-    FileText, Lock, Camera, CalendarDays, SidebarOpen, Network, Languages
-} from 'lucide-react';
 import { useTranslation } from 'react-i18next';
+import { toast } from 'sonner';
 import { Employee, Department } from '../../types';
 import { supabase } from '../../supabaseClient';
 import { setStoredLocale } from '../../i18n/I18nProvider';
@@ -20,34 +17,35 @@ import AppearanceSettings from './AppearanceSettings';
 import CalendarConnectionsSettings from './CalendarConnectionsSettings';
 import NavigationSettings from './NavigationSettings';
 import UserAvatar from '../UI/UserAvatar';
+import ViewSwitcher from '../UI/ViewSwitcher';
+import { Field } from '../UI/Dialog';
+import { Group, Row, SaveButton, SettingsSection } from './settingsUi';
 import { uploadFileToSupabase } from '../../utils/supabaseUtils';
 
 type Section = 'profil' | 'design' | 'kalender' | 'navigation' | 'unternehmen' | 'team' | 'abteilungen' | 'stundensaetze' | 'branding' | 'vorlagen';
 
-const INPUT = 'input-field';
-
 // labelKey → i18n-Schlüssel (settings.*); via t(...) gerendert.
-const NAV: { groupKey: string; adminOnly: boolean; items: { id: Section; labelKey: string; icon: React.ElementType }[] }[] = [
+const NAV: { groupKey: string; adminOnly: boolean; items: { id: Section; labelKey: string }[] }[] = [
     {
         groupKey: 'settings.groupMe',
         adminOnly: false,
         items: [
-            { id: 'profil', labelKey: 'settings.profile', icon: User },
-            { id: 'design', labelKey: 'settings.appearance', icon: Palette },
-            { id: 'navigation', labelKey: 'settings.navigation', icon: SidebarOpen },
-            { id: 'kalender', labelKey: 'settings.calendar', icon: CalendarDays },
+            { id: 'profil', labelKey: 'settings.profile' },
+            { id: 'design', labelKey: 'settings.appearance' },
+            { id: 'navigation', labelKey: 'settings.navigation' },
+            { id: 'kalender', labelKey: 'settings.calendar' },
         ],
     },
     {
         groupKey: 'settings.groupAgency',
         adminOnly: true,
         items: [
-            { id: 'unternehmen', labelKey: 'settings.company', icon: Building2 },
-            { id: 'team', labelKey: 'settings.team', icon: Users },
-            { id: 'abteilungen', labelKey: 'settings.departments', icon: Network },
-            { id: 'stundensaetze', labelKey: 'settings.rates', icon: Banknote },
-            { id: 'branding', labelKey: 'settings.branding', icon: ImageIcon },
-            { id: 'vorlagen', labelKey: 'settings.templates', icon: FileText },
+            { id: 'unternehmen', labelKey: 'settings.company' },
+            { id: 'team', labelKey: 'settings.team' },
+            { id: 'abteilungen', labelKey: 'settings.departments' },
+            { id: 'stundensaetze', labelKey: 'settings.rates' },
+            { id: 'branding', labelKey: 'settings.branding' },
+            { id: 'vorlagen', labelKey: 'settings.templates' },
         ],
     },
 ];
@@ -111,14 +109,15 @@ export default function Settings({ session, employees, departments, onUpdate }: 
     const handleSaveProfile = async () => {
         if (!currentUser) return;
         setLoading(true);
-        await supabase.from('employees').update({
+        const { error } = await supabase.from('employees').update({
             name,
             initials: initials.toUpperCase(),
             phone: phone || null,
             department_id: deptId || null,
         }).eq('id', currentUser.id);
-        onUpdate();
         setLoading(false);
+        if (error) { toast.error(t('settings.saveError')); return; }
+        onUpdate();
         setSaved(true);
         setTimeout(() => setSaved(false), 2000);
     };
@@ -143,361 +142,88 @@ export default function Settings({ session, employees, departments, onUpdate }: 
             onUpdate();
         } catch (err) {
             console.error(err);
+            toast.error(t('settings.uploadError'));
         }
         setLoading(false);
     };
 
+    const groups = NAV.filter(g => !g.adminOnly || isAdmin);
+    const mismatch = !!currentUser && currentUser.email?.toLowerCase() !== session?.user?.email?.toLowerCase();
+
     return (
-        <div className="flex flex-col lg:flex-row" style={{ minHeight: '100%' }}>
+        <div className="page">
+            <div className="page-head"><h1 className="ds-display">{t('nav.settings')}</h1></div>
 
-            {/* ── Navigation: horizontale Tab-Leiste bis lg, vertikale Sidebar ab lg ── */}
-            <nav
-                className="lg:hidden shrink-0 overflow-x-auto scrollbar-none px-4 py-3"
-                style={{ borderBottom: '1px solid var(--border-default)' }}
-            >
-                <div className="flex items-center gap-1.5 w-max">
-                    {NAV.flatMap(({ adminOnly, items }) => (adminOnly && !isAdmin) ? [] : items).map(({ id, labelKey, icon: Icon }) => {
-                        const active = section === id;
-                        return (
-                            <button
-                                key={id}
-                                onClick={() => setSection(id)}
-                                className="flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs font-semibold whitespace-nowrap transition-all"
-                                style={{
-                                    background: active ? 'var(--accent)' : 'var(--bg-subtle)',
-                                    color: active ? '#fff' : 'var(--text-secondary)',
-                                    border: active ? 'none' : '1px solid var(--border-default)',
-                                }}
-                            >
-                                <Icon size={13} />
-                                {t(labelKey)}
-                            </button>
-                        );
-                    })}
-                </div>
-            </nav>
-
-            <aside
-                className="hidden lg:block w-52 shrink-0 py-8 px-3 space-y-6"
-                style={{ borderRight: '1px solid var(--border-default)' }}
-            >
-                {NAV.map(({ groupKey, adminOnly, items }) => {
-                    if (adminOnly && !isAdmin) return null;
-                    return (
-                        <div key={groupKey}>
-                            <p
-                                className="text-[10px] font-bold uppercase tracking-widest px-3 mb-2"
-                                style={{ color: 'var(--text-muted)' }}
-                            >
-                                {t(groupKey)}
-                            </p>
-                            <div className="space-y-0.5">
-                                {items.map(({ id, labelKey, icon: Icon }) => {
-                                    const active = section === id;
-                                    return (
-                                        <button
-                                            key={id}
-                                            onClick={() => setSection(id)}
-                                            className={`w-full flex items-center gap-2.5 px-3 py-2 rounded-xl text-sm font-medium transition-all text-left ${!active ? 'hover:bg-hover' : ''}`}
-                                            style={{
-                                                background: active ? 'var(--accent)' : 'transparent',
-                                                color: active ? '#fff' : 'var(--text-secondary)',
-                                            }}
-                                        >
-                                            <Icon size={15} />
-                                            {t(labelKey)}
-                                        </button>
-                                    );
-                                })}
-                            </div>
+            <div className="grid grid-cols-1 lg:grid-cols-[232px_minmax(0,1fr)] gap-6 items-start">
+                <nav className="lg:hidden flex gap-2 overflow-x-auto scrollbar-none -mx-5 px-5 md:-mx-8 md:px-8">
+                    {groups.flatMap(g => g.items).map(({ id, labelKey }) => (
+                        <button key={id} type="button" onClick={() => setSection(id)} aria-current={section === id} className={`filter-pill shrink-0 ${section === id ? 'active' : ''}`}>{t(labelKey)}</button>
+                    ))}
+                </nav>
+                <nav className="card hidden lg:block p-3 sticky top-6">
+                    {groups.map(({ groupKey, items }) => (
+                        <div key={groupKey} className="pb-2 last:pb-0">
+                            <div className="side-label">{t(groupKey)}</div>
+                            {items.map(({ id, labelKey }) => (
+                                <button key={id} type="button" onClick={() => setSection(id)} aria-current={section === id} className={`w-full h-9 px-2.5 rounded-sm text-left text-[13px] transition-colors ${section === id ? 'bg-hover font-semibold text-text-primary' : 'text-text-secondary hover:bg-hover'}`}>{t(labelKey)}</button>
+                            ))}
                         </div>
-                    );
-                })}
-            </aside>
+                    ))}
+                </nav>
 
-            {/* ── Content ─────────────────────────────────── */}
-            <main className="flex-1 overflow-y-auto px-4 sm:px-6 lg:px-8 py-6 lg:py-8">
-
-                    {/* ── PROFIL ── */}
+                <section className="card p-6 sm:p-8 min-w-0">
                     {section === 'profil' && (
-                        <div className="space-y-5">
-                            <SectionHeader
-                                title={t('settings.profile')}
-                                subtitle={t('settings.profileSubtitle')}
-                            />
-
-                            {/* Avatar + Sprache — beide kompakt, stehen ab md nebeneinander */}
-                            <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
-                                <Card>
-                                    <div className="flex items-center gap-5">
-                                        <div className="relative group shrink-0">
-                                            <UserAvatar
-                                                src={avatarUrl}
-                                                name={name}
-                                                initials={initials}
-                                                size="xl"
-                                                className="shadow-sm"
-                                            />
-                                            <label className="absolute inset-0 flex items-center justify-center bg-black/40 rounded-full opacity-0 group-hover:opacity-100 transition cursor-pointer">
-                                                <Camera size={20} className="text-white" />
-                                                <input type="file" className="hidden" accept="image/*" onChange={handleAvatarUpload} />
-                                            </label>
-                                        </div>
-                                        <div className="min-w-0">
-                                            <p className="font-bold text-text-primary truncate">{name || '—'}</p>
-                                            <p className="text-sm text-text-muted truncate">{session?.user?.email}</p>
-                                            {currentUser?.job_title && (
-                                                <p className="text-xs text-text-muted mt-0.5 truncate">{currentUser.job_title}</p>
-                                            )}
-                                            <span
-                                                className="inline-block mt-2 text-[10px] font-bold uppercase px-2 py-0.5 rounded-full"
-                                                style={{
-                                                    background: isAdmin ? 'var(--accent-subtle)' : 'var(--bg-subtle)',
-                                                    color: isAdmin ? 'var(--accent)' : 'var(--text-muted)',
-                                                }}
-                                            >
-                                                {isAdmin ? t('settings.admin') : t('settings.employee')}
-                                            </span>
-                                        </div>
+                        <SettingsSection title={t('settings.profile')}>
+                            <Group>
+                                <div className="flex items-center gap-5 mb-7">
+                                    <UserAvatar src={avatarUrl} name={name} initials={initials} size="xl" />
+                                    <div className="min-w-0">
+                                        <div className="ds-title truncate">{name || '–'}</div>
+                                        <div className="text-[13px] text-text-muted truncate">{[currentUser?.job_title, session?.user?.email].filter(Boolean).join(' · ')}</div>
+                                        <label className="inline-block mt-2 text-[13px] font-semibold text-text-primary cursor-pointer hover:underline focus-within:underline">
+                                            {t('settings.changePhoto')}
+                                            <input type="file" className="sr-only" accept="image/*" onChange={handleAvatarUpload} />
+                                        </label>
                                     </div>
-                                </Card>
-
-                                <Card>
-                                    <p className="text-xs font-bold uppercase tracking-wide mb-1 flex items-center gap-1.5 text-text-muted">
-                                        <Languages size={12} /> {t('settings.language')}
-                                    </p>
-                                    <p className="text-xs mb-3 text-text-muted">{t('settings.languageSubtitle')}</p>
-                                    <div className="inline-flex p-1 rounded-xl gap-1" style={{ background: 'var(--bg-subtle)', border: '1px solid var(--border-default)' }}>
-                                        {([['de', t('settings.languageGerman')], ['en', t('settings.languageEnglish')]] as [Locale, string][]).map(([loc, label]) => {
-                                            const active = currentLocale === loc;
-                                            return (
-                                                <button
-                                                    key={loc}
-                                                    onClick={() => handleSetLocale(loc)}
-                                                    className="px-4 py-1.5 rounded-lg text-sm font-semibold transition-all"
-                                                    style={active
-                                                        ? { background: 'var(--accent)', color: 'var(--accent-text)' }
-                                                        : { color: 'var(--text-secondary)' }}
-                                                >
-                                                    {label}
-                                                </button>
-                                            );
-                                        })}
-                                    </div>
-                                </Card>
-                            </div>
-
-                            {/* Form */}
-                            <Card>
-                                <Label>{t('settings.personalData')}</Label>
-                                <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 mt-4">
-                                    <Field label={t('settings.name')}>
-                                        <input className={INPUT} value={name} onChange={e => setName(e.target.value)} />
-                                    </Field>
-                                    <Field label={t('settings.initials')}>
-                                        <input className={INPUT + ' uppercase'} value={initials} onChange={e => setInitials(e.target.value)} maxLength={2} />
-                                    </Field>
-                                    <Field label={t('settings.phone')}>
-                                        <input className={INPUT} value={phone} onChange={e => setPhone(e.target.value)} placeholder="+43 660 ..." />
-                                    </Field>
+                                </div>
+                                {mismatch && <p className="mb-6 px-4 py-3 rounded-sm bg-warning-subtle text-warning-text text-[13px]">{t('settings.emailMismatch', { email: session?.user?.email })}</p>}
+                                <div className="grid grid-cols-1 sm:grid-cols-2 gap-5">
+                                    <Field label={t('settings.name')}><input className="input-field" value={name} onChange={e => setName(e.target.value)} /></Field>
+                                    <Field label={t('settings.initials')}><input className="input-field uppercase" value={initials} onChange={e => setInitials(e.target.value)} maxLength={2} /></Field>
+                                    <Field label={t('settings.phone')}><input className="input-field" type="tel" value={phone} onChange={e => setPhone(e.target.value)} /></Field>
                                     <Field label={t('settings.department')}>
-                                        <select className={INPUT} value={deptId} onChange={e => setDeptId(e.target.value)}>
+                                        <select className="input-field" value={deptId} onChange={e => setDeptId(e.target.value)}>
                                             <option value="">{t('settings.noDepartment')}</option>
                                             {departments.map(d => <option key={d.id} value={d.id}>{d.name}</option>)}
                                         </select>
                                     </Field>
                                 </div>
-                                <div className="flex justify-end pt-5">
-                                    <SaveButton onClick={handleSaveProfile} loading={loading} saved={saved} />
-                                </div>
-                            </Card>
-
-                            {/* Account Status */}
-                            <Card>
-                                <p className="text-xs font-bold uppercase tracking-wide mb-3 flex items-center gap-1.5 text-text-muted">
-                                    <Lock size={12} /> {t('settings.account')}
-                                </p>
-                                <div
-                                    className={`p-3 rounded-xl text-sm font-medium ${currentUser?.email?.toLowerCase() === session?.user?.email?.toLowerCase()
-                                        ? 'bg-green-500/10 text-green-600'
-                                        : 'bg-orange-500/10 text-orange-600'
-                                        }`}
-                                >
-                                    {currentUser?.email?.toLowerCase() === session?.user?.email?.toLowerCase()
-                                        ? `Eingeloggt als ${currentUser?.name} · ${session?.user?.email}`
-                                        : `Login (${session?.user?.email}) stimmt nicht mit Profil-E-Mail überein.`}
-                                </div>
-                            </Card>
-                        </div>
+                                <div className="flex justify-end mt-6"><SaveButton onClick={handleSaveProfile} loading={loading} saved={saved} /></div>
+                            </Group>
+                            <Group>
+                                <Row title={t('settings.language')} sub={t('settings.languageSubtitle')}>
+                                    <ViewSwitcher<Locale>
+                                        options={[{ value: 'de', label: t('settings.languageGerman') }, { value: 'en', label: t('settings.languageEnglish') }]}
+                                        value={currentLocale}
+                                        onChange={handleSetLocale}
+                                    />
+                                </Row>
+                            </Group>
+                        </SettingsSection>
                     )}
-
-                    {/* ── KALENDER — volle Breite, Liste kann lang werden ── */}
-                    {section === 'kalender' && currentUser && (
-                        <div className="space-y-5">
-                            <SectionHeader
-                                title="Kalender-Verbindungen"
-                                subtitle="Verbinde Google Kalender, Outlook, Troi oder Apple iCloud — jeder Nutzer verwaltet seine eigenen Verbindungen."
-                            />
-                            <Card>
-                                <CalendarConnectionsSettings
-                                    currentUser={currentUser}
-                                    organizationId={(currentUser as any).organization_id}
-                                />
-                            </Card>
-                        </div>
-                    )}
-
-                    {/* ── NAVIGATION ── */}
-                    {section === 'navigation' && currentUser && (
-                        <div className="space-y-5">
-                            <SectionHeader
-                                title="Navigation"
-                                subtitle="Welche Einträge in der Sidebar erscheinen und in welcher Reihenfolge."
-                            />
-                            <Card>
-                                <NavigationSettings currentUser={currentUser} onUpdate={onUpdate} />
-                            </Card>
-                        </div>
-                    )}
-
-                    {/* ── DESIGN ── */}
-                    {section === 'design' && (
-                        <div className="space-y-5">
-                            <SectionHeader
-                                title="Design & Thema"
-                                subtitle="Dark Mode, Schriftart und Akzentfarben — auf allen Geräten synchronisiert."
-                            />
-                            <AppearanceSettings />
-                        </div>
-                    )}
-
-                    {/* ── UNTERNEHMEN ── */}
-                    {section === 'unternehmen' && isAdmin && (
-                        <div className="space-y-5">
-                            <SectionHeader
-                                title="Unternehmen"
-                                subtitle="Firmendaten für Angebote, Rechnungen und Verträge."
-                            />
-                            <AdminAgencySettings section="company" />
-                        </div>
-                    )}
-
-                    {/* ── TEAM — volle Breite, da Tabelle ── */}
-                    {section === 'team' && isAdmin && currentUser && (
-                        <div className="space-y-5">
-                            <SectionHeader
-                                title="Team"
-                                subtitle="Mitarbeiter verwalten, Rollen und Abteilungen zuweisen."
-                            />
-                            <AdminUserManagement
-                                employees={employees}
-                                departments={departments}
-                                currentEmployee={currentUser}
-                                onUpdate={onUpdate}
-                            />
-                        </div>
-                    )}
-
-                    {/* ── ABTEILUNGEN ── */}
-                    {section === 'abteilungen' && isAdmin && currentUser && (
-                        <div className="space-y-5">
-                            <SectionHeader
-                                title="Abteilungen"
-                                subtitle="Lege Abteilungen an, denen du Mitarbeiter im Team-Bereich zuordnen kannst."
-                            />
-                            <AdminDepartmentManagement
-                                departments={departments}
-                                organizationId={currentUser.organization_id || ''}
-                                onUpdate={onUpdate}
-                            />
-                        </div>
-                    )}
-
-                    {/* ── STUNDENSÄTZE — volle Breite ── */}
-                    {section === 'stundensaetze' && isAdmin && (
-                        <div className="space-y-5">
-                            <SectionHeader
-                                title="Stundensätze"
-                                subtitle="Positionen und Stundensätze, die agenturweit für Kalkulation und Zeiterfassung verwendet werden."
-                            />
-                            <AdminRateManagement />
-                        </div>
-                    )}
-
-                    {/* ── BRANDING ── */}
-                    {section === 'branding' && isAdmin && (
-                        <div className="space-y-5">
-                            <SectionHeader
-                                title="Branding"
-                                subtitle="App-Logo und Dokumenten-Header für PDFs."
-                            />
-                            <AdminAgencySettings section="branding" />
-                        </div>
-                    )}
-
-                    {/* ── VORLAGEN ── */}
-                    {section === 'vorlagen' && isAdmin && (
-                        <div className="space-y-5">
-                            <SectionHeader
-                                title="Vorlagen"
-                                subtitle="Textbausteine für Einleitung und Schluss von Angeboten und Verträgen."
-                            />
-                            <AdminAgencySettings section="templates" />
-                        </div>
-                    )}
-
-            </main>
+                    {section === 'design' && <AppearanceSettings />}
+                    {section === 'navigation' && currentUser && <NavigationSettings currentUser={currentUser} onUpdate={onUpdate} />}
+                    {section === 'kalender' && currentUser && <CalendarConnectionsSettings currentUser={currentUser} organizationId={(currentUser as any).organization_id} />}
+                    {isAdmin && currentUser && <>
+                        {section === 'unternehmen' && <AdminAgencySettings section="company" />}
+                        {section === 'team' && <AdminUserManagement employees={employees} departments={departments} currentEmployee={currentUser} onUpdate={onUpdate} />}
+                        {section === 'abteilungen' && <AdminDepartmentManagement departments={departments} organizationId={currentUser.organization_id || ''} onUpdate={onUpdate} />}
+                        {section === 'stundensaetze' && <AdminRateManagement />}
+                        {section === 'branding' && <AdminAgencySettings section="branding" />}
+                        {section === 'vorlagen' && <AdminAgencySettings section="templates" />}
+                    </>}
+                </section>
+            </div>
         </div>
-    );
-}
-
-// ── Kleine Helper-Komponenten ─────────────────────────────
-
-function SectionHeader({ title, subtitle }: { title: string; subtitle: string }) {
-    return (
-        <div className="pb-2">
-            <h1 className="text-xl font-bold text-text-primary">{title}</h1>
-            <p className="text-sm mt-1 text-text-muted">{subtitle}</p>
-        </div>
-    );
-}
-
-function Card({ children }: { children: React.ReactNode }) {
-    return (
-        <div
-            className="rounded-2xl p-6"
-            style={{ background: 'var(--bg-card)', border: '1px solid var(--border-default)' }}
-        >
-            {children}
-        </div>
-    );
-}
-
-function Label({ children }: { children: React.ReactNode }) {
-    return <p className="text-sm font-bold text-text-primary">{children}</p>;
-}
-
-function Field({ label, children }: { label: string; children: React.ReactNode }) {
-    return (
-        <div>
-            <label className="block text-xs font-bold uppercase tracking-wide mb-1.5 text-text-muted">
-                {label}
-            </label>
-            {children}
-        </div>
-    );
-}
-
-function SaveButton({ onClick, loading, saved }: { onClick: () => void; loading: boolean; saved: boolean }) {
-    const { t } = useTranslation();
-    return (
-        <button
-            onClick={onClick}
-            disabled={loading}
-            className="btn-primary"
-            style={saved ? { background: '#22c55e', color: '#fff', boxShadow: 'none' } : undefined}
-        >
-            {saved ? t('common.saved') : t('common.save')}
-        </button>
     );
 }

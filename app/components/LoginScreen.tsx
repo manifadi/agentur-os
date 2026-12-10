@@ -78,7 +78,7 @@ export default function LoginScreen({ isAddingAccount = false, onCancel }: Login
                             label={t('auth.email')} type="email" name="email" autoComplete="username" required autoFocus
                             value={email} error={error} onChange={e => { setEmail(e.target.value); setError(''); }}
                         />
-                        <button type="submit" disabled={busy} className="btn-dark w-full h-11">{t(busy ? 'auth.sending' : 'auth.sendLink')}</button>
+                        <button type="submit" disabled={busy} className="btn-dark w-full h-9">{t(busy ? 'auth.sending' : 'auth.sendLink')}</button>
                     </form>
                 )}
             </AuthCard>
@@ -88,7 +88,7 @@ export default function LoginScreen({ isAddingAccount = false, onCancel }: Login
     return (
         <AuthCard
             title={t(isAddingAccount ? 'auth.addTitle' : 'auth.title')}
-            subtitle={t(isAddingAccount ? 'auth.addSubtitle' : 'auth.subtitle')}
+            subtitle={isAddingAccount ? t('auth.addSubtitle') : undefined}
             footer={isAddingAccount && onCancel ? back(t('common.back'), onCancel) : t('auth.inviteOnly')}
         >
             <form onSubmit={handleLogin} className="space-y-5">
@@ -100,7 +100,7 @@ export default function LoginScreen({ isAddingAccount = false, onCancel }: Login
                     label={t('auth.password')} type="password" name="password" autoComplete="current-password" required
                     value={password} error={error} onChange={e => { setPassword(e.target.value); setError(''); }}
                 />
-                <button type="submit" disabled={busy} className="btn-dark w-full h-11">{t(busy ? 'auth.loggingIn' : 'auth.login')}</button>
+                <button type="submit" disabled={busy} className="btn-dark w-full h-9">{t(busy ? 'auth.loggingIn' : 'auth.login')}</button>
                 <button type="button" onClick={() => switchMode('forgot')} className="block mx-auto text-[12px] text-text-muted hover:text-text-primary transition-colors">
                     {t('auth.forgot')}
                 </button>

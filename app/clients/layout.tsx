@@ -4,7 +4,7 @@ import React, { useMemo, useState } from 'react';
 import Link from 'next/link';
 import { usePathname, useRouter } from 'next/navigation';
 import { useTranslation } from 'react-i18next';
-import { Plus, Search } from 'lucide-react';
+import { Search } from 'lucide-react';
 import ClientModal from '../components/Modals/ClientModal';
 import ClientLogo from '../components/UI/ClientLogo';
 import ViewSwitcher from '../components/UI/ViewSwitcher';
@@ -48,7 +48,7 @@ export default function ClientsLayout({ children }: { children: React.ReactNode 
                     <h1 className="ds-display">{t('clients.title')}</h1>
                     <ViewSwitcher value={scope} onChange={setScope} options={[{ value: 'all' as const, label: t('clients.all') }, { value: 'active' as const, label: t('clients.active') }]} />
                 </div>
-                <button type="button" onClick={() => setCreating(true)} className="btn-create"><Plus size={15} /> {t('clients.new')}</button>
+                <button type="button" onClick={() => setCreating(true)} className="btn-dark">{t('clients.new')}</button>
             </header>
 
             <div className="grid lg:grid-cols-[300px_minmax(0,1fr)] gap-5 items-start">
@@ -59,11 +59,11 @@ export default function ClientsLayout({ children }: { children: React.ReactNode 
                     </label>
                     <nav className="mt-3 space-y-0.5 overflow-y-auto custom-scrollbar" aria-label={t('clients.title')}>
                         {rows.map(c => (
-                            <Link key={c.id} href={`/clients/${c.id}`} scroll={false} aria-current={selected === c.id ? 'page' : undefined} className={`flex items-center gap-3 px-3 py-2.5 rounded-xl transition-colors ${selected === c.id ? 'bg-hover' : 'hover:bg-hover'}`}>
+                            <Link key={c.id} href={`/clients/${c.id}`} scroll={false} aria-current={selected === c.id ? 'page' : undefined} className={`flex items-center gap-3 px-3 py-2.5 rounded-sm transition-colors ${selected === c.id ? 'bg-hover' : 'hover:bg-hover'}`}>
                                 <ClientLogo src={c.logo_url} name={c.name} size={36} rounded="rounded-[10px]" />
                                 <span className="min-w-0">
                                     <span className="block truncate text-[14px] font-medium text-text-primary">{c.name}</span>
-                                    <span className="block truncate text-[12px] text-text-muted">{[cityOf(c.address), active.has(c.id) ? t('clients.projectCount', { count: active.get(c.id) }) : t('clients.noProjects')].filter(Boolean).join(' · ')}</span>
+                                    <span className="block truncate text-[12px] text-text-muted">{cityOf(c.address) || (active.has(c.id) && t('clients.projectCount', { count: active.get(c.id) }))}</span>
                                 </span>
                             </Link>
                         ))}

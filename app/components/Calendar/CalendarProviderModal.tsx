@@ -1,7 +1,9 @@
 'use client';
+
 import React, { useState } from 'react';
-import { X, Link, Chrome, Monitor, Apple, Building2, Eye, EyeOff, AlertTriangle, Loader, Shield, Info, Check, Lock } from 'lucide-react';
+import { useTranslation } from 'react-i18next';
 import Checkbox from '../UI/Checkbox';
+import Dialog, { Field } from '../UI/Dialog';
 import { Employee, CalendarProviderType } from '../../types';
 import { supabase } from '../../supabaseClient';
 import { authFetch, currentAccessToken } from '../../utils/authFetch';
@@ -13,37 +15,17 @@ interface DiscoveredCalendar {
     isWritable: boolean;
 }
 
-const COLORS = ['#3B82F6', '#7C3AED', '#F43F5E', '#10B981', '#F59E0B', '#06B6D4', '#64748B', '#0078D4', '#5059C9', '#7C3AED'];
+// Farben der Kalender: gespeicherte Werte, keine Oberfläche.
+const COLORS = ['#3B82F6', '#7C3AED', '#F43F5E', '#10B981', '#F59E0B', '#06B6D4', '#64748B'];
 
-const PROVIDER_DEFAULTS: Record<string, { color: string; placeholder: string; helpServer: string; helpPath: string; helpUser: string; helpPass: string }> = {
-    troi: {
-        color: '#7C3AED',
-        placeholder: 'Troi',
-        helpServer: 'https://app.troi.software',
-        helpPath: 'Troi → Einstellungen → Konto → CalDAV-URL kopieren (z.B. /remote.php/dav/calendars/email/default/)',
-        helpUser: 'Deine Troi E-Mail-Adresse',
-        helpPass: 'Dein Troi-Passwort',
-    },
-    apple: {
-        color: '#64748B',
-        placeholder: 'iCloud Kalender',
-        helpServer: 'https://caldav.icloud.com',
-        helpPath: 'Wird automatisch ermittelt (leer lassen oder /)',
-        helpUser: 'Deine Apple-ID (E-Mail)',
-        helpPass: 'App-spezifisches Passwort von appleid.apple.com → Sicherheit → App-spezifische Passwörter',
-    },
-    custom: {
-        color: '#06B6D4',
-        placeholder: 'Mein Kalender',
-        helpServer: 'https://dein-server.com',
-        helpPath: '/remote.php/dav/calendars/username/calendar/',
-        helpUser: 'Benutzername',
-        helpPass: 'Passwort',
-    },
-};
-
-type Tab = 'caldav' | 'google' | 'outlook' | 'ical';
-type CalDavPreset = 'troi' | 'apple' | 'custom';
+type Source = 'google' | 'apple' | 'troi' | 'custom' | 'ical';
+const SOURCES: { value: Source; color: string; server?: string }[] = [
+    { value: 'google', color: '#3B82F6' },
+    { value: 'apple', color: '#64748B', server: 'https://caldav.icloud.com' },
+    { value: 'troi', color: '#7C3AED', server: 'https://app.troi.software' },
+    { value: 'custom', color: '#06B6D4', server: '' },
+    { value: 'ical', color: '#06B6D4' },
+];
 
 interface Props {
     currentUser: Employee;
@@ -53,60 +35,43 @@ interface Props {
 }
 
 export default function CalendarProviderModal({ currentUser, organizationId, onClose, onAdded }: Props) {
-    const [tab, setTab] = useState<Tab>('caldav');
-    const [preset, setPreset] = useState<CalDavPreset>('troi');
-
-    // CalDAV fields
-    const [name, setName] = useState('Troi');
-    const [color, setColor] = useState('#7C3AED');
-    const [serverUrl, setServerUrl] = useState('https://app.troi.software');
+    const { t } = useTranslation();
+    const [source, setSource] = useState<Source>('google');
+    const [color, setColor] = useState(SOURCES[0].color);
+    const [name, setName] = useState('');
+    const [icalUrl, setIcalUrl] = useState('');
+    const [serverUrl, setServerUrl] = useState('');
     const [calPath, setCalPath] = useState('');
     const [username, setUsername] = useState('');
     const [password, setPassword] = useState('');
-    const [showPass, setShowPass] = useState(false);
-    const [useSSL, setUseSSL] = useState(true);
-
-    // iCal URL fields
-    const [icalName, setIcalName] = useState('');
-    const [icalUrl, setIcalUrl] = useState('');
-    const [icalColor, setIcalColor] = useState('#06B6D4');
-
-    // OAuth fields
-    const [oauthName, setOauthName] = useState('');
-    const [oauthColor, setOauthColor] = useState('#3B82F6');
-
-    // State
-    const [connecting, setConnecting] = useState(false); // covers test + save together
+    const [connecting, setConnecting] = useState(false);
     const [saving, setSaving] = useState(false);
     const [error, setError] = useState('');
-    // After discovery: list of calendars to choose from
+    // Nach der Anmeldung am Server: gefundene Kalender zur Auswahl.
     const [discovered, setDiscovered] = useState<DiscoveredCalendar[] | null>(null);
     const [selectedUrls, setSelectedUrls] = useState<Set<string>>(new Set());
 
-    const handlePresetChange = (p: CalDavPreset) => {
-        setPreset(p);
-        const d = PROVIDER_DEFAULTS[p];
-        setColor(d.color);
-        setServerUrl(d.helpServer);
+    const choose = (value: Source) => {
+        const next = SOURCES.find(s => s.value === value)!;
+        setSource(value);
+        setColor(next.color);
+        setServerUrl(next.server ?? '');
         setCalPath('');
-        setName(d.placeholder);
         setError('');
+        setDiscovered(null);
     };
 
     const buildCalDavUrl = () => {
         let base = serverUrl.trim().replace(/\/$/, '');
-        // Auto-prepend scheme if user only entered hostname (like Apple Calendar does)
-        if (!/^https?:\/\//i.test(base)) {
-            base = (useSSL ? 'https://' : 'http://') + base;
-        }
-        const path = calPath.startsWith('/') ? calPath : (calPath ? '/' + calPath : '');
-        return base + path;
+        if (!/^https?:\/\//i.test(base)) base = 'https://' + base;
+        const path = calPath.trim();
+        return base + (path && !path.startsWith('/') ? '/' + path : path);
     };
 
     // Step 1: Discover available calendars on the server
     const handleDiscover = async () => {
         if (!serverUrl.trim() || !username.trim() || !password.trim()) {
-            setError('Bitte Server-Adresse, Benutzername und Passwort ausfüllen');
+            setError(t('calendar.link.missing'));
             return;
         }
         setConnecting(true);
@@ -123,7 +88,7 @@ export default function CalendarProviderModal({ currentUser, organizationId, onC
             const data = await res.json();
 
             if (!data.success) {
-                setError(data.error || 'Verbindung fehlgeschlagen. Bitte Zugangsdaten prüfen.');
+                setError(data.error || t('calendar.link.failed'));
                 setConnecting(false);
                 return;
             }
@@ -133,7 +98,7 @@ export default function CalendarProviderModal({ currentUser, organizationId, onC
             // Pre-select all by default
             setSelectedUrls(new Set(cals.map(c => c.url)));
         } catch {
-            setError('Netzwerkfehler — Server nicht erreichbar.');
+            setError(t('calendar.link.unreachable'));
         }
         setConnecting(false);
     };
@@ -141,13 +106,13 @@ export default function CalendarProviderModal({ currentUser, organizationId, onC
     // Step 2: Save selected calendars to DB (server-side will encrypt password)
     const handleSaveSelected = async () => {
         if (!discovered || selectedUrls.size === 0) {
-            setError('Bitte mindestens einen Kalender auswählen');
+            setError(t('calendar.link.chooseOne'));
             return;
         }
         setSaving(true);
         setError('');
 
-        const providerType: CalendarProviderType = preset === 'troi' ? 'troi' : preset === 'apple' ? 'apple' : 'ical';
+        const providerType: CalendarProviderType = source === 'troi' ? 'troi' : source === 'apple' ? 'apple' : 'ical';
 
         // Save via dedicated endpoint so password gets encrypted server-side
         try {
@@ -170,12 +135,12 @@ export default function CalendarProviderModal({ currentUser, organizationId, onC
             try { data = JSON.parse(raw); } catch { /* not JSON */ }
             if (!res.ok || !data?.success) {
                 const msg = data?.error || raw.slice(0, 200) || `HTTP ${res.status}`;
-                setError(`Speichern fehlgeschlagen: ${msg}`);
+                setError(`${t('calendar.link.saveError')} ${msg}`);
                 setSaving(false);
                 return;
             }
         } catch (e: any) {
-            setError(`Netzwerkfehler beim Speichern: ${e?.message || 'unbekannt'}`);
+            setError(`${t('calendar.link.saveError')} ${e?.message ?? ''}`);
             setSaving(false);
             return;
         }
@@ -194,22 +159,23 @@ export default function CalendarProviderModal({ currentUser, organizationId, onC
     };
 
     const handleSaveIcal = async () => {
-        if (!icalName.trim() || !icalUrl.trim()) {
-            setError('Name und URL sind erforderlich');
+        if (!name.trim() || !icalUrl.trim()) {
+            setError(t('calendar.link.missingLink'));
             return;
         }
         setSaving(true);
-        await supabase.from('external_calendars').insert({
+        const { error: saveError } = await supabase.from('external_calendars').insert({
             organization_id: organizationId,
             employee_id: currentUser.id,
-            name: icalName.trim(),
+            name: name.trim(),
             url: icalUrl.trim(),
-            color: icalColor,
+            color,
             is_visible: true,
             provider_type: 'ical',
             is_writable: false,
         });
         setSaving(false);
+        if (saveError) { setError(`${t('calendar.link.saveError')} ${saveError.message}`); return; }
         onAdded();
         onClose();
     };
@@ -219,346 +185,68 @@ export default function CalendarProviderModal({ currentUser, organizationId, onC
         const at = await currentAccessToken();
         const params = new URLSearchParams({
             at,
-            name: oauthName || 'Google Kalender',
-            color: oauthColor,
+            name: name.trim() || 'Google Kalender',
+            color,
             returnUrl: '/kalender',
         });
         window.location.href = `/api/auth/google-calendar?${params}`;
     };
 
-    const handleConnectMicrosoft = async () => {
-        const at = await currentAccessToken();
-        const params = new URLSearchParams({
-            at,
-            name: oauthName || 'Outlook',
-            color: oauthColor,
-            returnUrl: '/kalender',
-        });
-        window.location.href = `/api/auth/microsoft?${params}`;
+    const busy = connecting || saving;
+    const submit = () => {
+        if (busy) return;
+        if (source === 'google') handleConnectGoogle();
+        else if (source === 'ical') handleSaveIcal();
+        else if (discovered) handleSaveSelected();
+        else handleDiscover();
     };
-
-    const def = PROVIDER_DEFAULTS[preset];
+    const label = busy ? t('calendar.link.busy') : source === 'google' ? t('calendar.link.withGoogle') : discovered ? t('calendar.link.add', { count: selectedUrls.size }) : t(source === 'ical' ? 'calendar.link.subscribe' : 'calendar.link.next');
 
     return (
-        <div className="fixed inset-0 z-[300] flex items-center justify-center p-4" style={{ background: 'rgba(0,0,0,0.5)', backdropFilter: 'blur(4px)' }}>
-            <div className="w-full max-w-lg rounded-2xl shadow-2xl overflow-hidden flex flex-col relative" style={{ background: 'var(--bg-card)', border: '1px solid var(--border-default)', maxHeight: '92vh' }}>
-
-                {/* Loading overlay — shown while testing+saving CalDAV connection */}
-                {connecting && (
-                    <div className="absolute inset-0 z-10 flex flex-col items-center justify-center rounded-2xl gap-3" style={{ background: 'rgba(0,0,0,0.45)', backdropFilter: 'blur(2px)' }}>
-                        <Loader size={28} className="animate-spin" style={{ color: '#fff' }} />
-                        <p className="text-sm font-semibold text-white">Verbindung wird geprüft…</p>
-                    </div>
-                )}
-                {/* Header */}
-                <div className="flex items-center justify-between p-5 pb-4" style={{ borderBottom: '1px solid var(--border-subtle)' }}>
-                    <h2 className="text-base font-bold" style={{ color: 'var(--text-primary)' }}>Kalender verbinden</h2>
-                    <button onClick={onClose} className="p-1.5 rounded-lg" style={{ color: 'var(--text-muted)' }}><X size={18} /></button>
-                </div>
-
-                {/* Tabs */}
-                <div className="flex border-b" style={{ borderColor: 'var(--border-subtle)' }}>
-                    {([
-                        { id: 'caldav', label: 'CalDAV', icon: <Shield size={13} />, sub: 'Troi, Apple, …' },
-                        { id: 'google', label: 'Google', icon: <Chrome size={13} />, sub: 'OAuth' },
-                        { id: 'outlook', label: 'Outlook', icon: <Monitor size={13} />, sub: 'Bald', soon: true },
-                        { id: 'ical', label: 'iCal URL', icon: <Link size={13} />, sub: 'Lesezugriff' },
-                    ] as { id: Tab; label: string; icon: React.ReactNode; sub: string; soon?: boolean }[]).map(t => (
-                        <button key={t.id} onClick={() => { setTab(t.id); setError(''); }}
-                            className="flex-1 flex flex-col items-center py-3 text-xs transition-all relative"
-                            style={tab === t.id
-                                ? { color: 'var(--accent)', borderBottom: '2px solid var(--accent)', background: 'var(--accent-subtle)' }
-                                : { color: 'var(--text-muted)', borderBottom: '2px solid transparent', opacity: t.soon ? 0.7 : 1 }
-                            }
-                        >
-                            <span className="flex items-center gap-1 font-semibold">{t.icon}{t.label}</span>
-                            <span className="text-[9px] opacity-70 mt-0.5">{t.sub}</span>
+        <Dialog
+            title={t('calendar.link.title')} onClose={onClose} onSubmit={submit} dismissable={!busy} className="space-y-5"
+            footer={<>
+                {discovered && <button type="button" onClick={() => { setDiscovered(null); setError(''); }} disabled={busy} className="btn-ghost px-4 mr-auto">{t('common.back')}</button>}
+                <button type="button" onClick={onClose} disabled={busy} className="btn-ghost px-4">{t('common.cancel')}</button>
+                <button type="submit" disabled={busy || (!!discovered && !selectedUrls.size)} className="btn-dark disabled:opacity-40">{label}</button>
+            </>}
+        >
+            {discovered ? (
+                <div className="-mx-2">
+                    {!discovered.length && <p className="px-2 text-[13px] text-text-muted">{t('calendar.link.none')}</p>}
+                    {discovered.map(c => (
+                        <button key={c.url} type="button" role="checkbox" aria-checked={selectedUrls.has(c.url)} onClick={() => toggleCalendar(c.url)} className="w-full flex items-center gap-3 min-h-[44px] px-2 rounded-sm text-left hover:bg-hover">
+                            <Checkbox checked={selectedUrls.has(c.url)} size={18} />
+                            <span className="w-2.5 h-2.5 rounded-full shrink-0" style={{ background: c.color || color }} />
+                            <span className="flex-1 min-w-0 truncate text-[14px] text-text-primary">{c.displayName}</span>
+                            {!c.isWritable && <span className="text-[12px] text-text-muted">{t('calendar.link.readOnly')}</span>}
                         </button>
                     ))}
                 </div>
-
-                {/* Body */}
-                <div className="flex-1 overflow-y-auto p-5 space-y-4">
-
-                    {/* ── CalDAV Tab ── */}
-                    {tab === 'caldav' && discovered && (
-                        <>
-                            {/* Calendar Picker — after discovery */}
-                            <div className="space-y-3">
-                                <div className="flex items-center gap-2">
-                                    <Check size={14} style={{ color: '#10B981' }} />
-                                    <span className="text-xs font-bold" style={{ color: 'var(--text-primary)' }}>
-                                        Verbindung erfolgreich · {discovered.length} {discovered.length === 1 ? 'Kalender' : 'Kalender'} gefunden
-                                    </span>
-                                </div>
-                                <p className="text-xs" style={{ color: 'var(--text-muted)' }}>
-                                    Welche Kalender möchtest Du verbinden?
-                                </p>
-                                <div className="space-y-1.5 max-h-72 overflow-y-auto">
-                                    {discovered.map(c => {
-                                        const selected = selectedUrls.has(c.url);
-                                        return (
-                                            <button
-                                                key={c.url}
-                                                onClick={() => toggleCalendar(c.url)}
-                                                className="w-full flex items-center gap-3 p-3 rounded-xl text-left transition-all"
-                                                style={{
-                                                    background: selected ? 'var(--accent-subtle)' : 'var(--bg-subtle)',
-                                                    border: `1px solid ${selected ? 'var(--accent)' : 'var(--border-default)'}`,
-                                                }}
-                                            >
-                                                <Checkbox checked={selected} />
-                                                <div className="w-3 h-3 rounded-full flex-shrink-0" style={{ background: c.color || color }} />
-                                                <div className="flex-1 min-w-0">
-                                                    <div className="text-xs font-bold truncate" style={{ color: 'var(--text-primary)' }}>{c.displayName}</div>
-                                                    <div className="text-[10px] truncate font-mono" style={{ color: 'var(--text-muted)' }}>{c.url.replace(/^https?:\/\//, '')}</div>
-                                                </div>
-                                                {c.isWritable ? (
-                                                    <span className="text-[9px] font-bold px-1.5 py-0.5 rounded uppercase tracking-wider flex-shrink-0" style={{ background: '#DCFCE7', color: '#166534' }}>↔ Sync</span>
-                                                ) : (
-                                                    <span className="text-[9px] font-bold px-1.5 py-0.5 rounded uppercase tracking-wider flex-shrink-0 flex items-center gap-1" style={{ background: 'var(--bg-subtle)', color: 'var(--text-muted)' }}>
-                                                        <Lock size={8} /> Read-only
-                                                    </span>
-                                                )}
-                                            </button>
-                                        );
-                                    })}
-                                </div>
-                                {error && (
-                                    <div className="flex items-start gap-2 p-3 rounded-xl text-xs" style={{ background: 'var(--color-danger-subtle)', border: '1px solid var(--color-danger-border)', color: 'var(--color-danger-text)' }}>
-                                        <AlertTriangle size={14} className="shrink-0 mt-0.5" />
-                                        {error}
-                                    </div>
-                                )}
-                                <button
-                                    onClick={() => { setDiscovered(null); setSelectedUrls(new Set()); }}
-                                    className="text-[10px] font-bold uppercase tracking-widest"
-                                    style={{ color: 'var(--text-muted)' }}
-                                >
-                                    ← Andere Zugangsdaten verwenden
-                                </button>
-                            </div>
-                        </>
-                    )}
-
-                    {tab === 'caldav' && !discovered && (
-                        <>
-                            {/* Preset selector */}
-                            <div className="grid grid-cols-3 gap-2">
-                                {([
-                                    { id: 'troi', label: 'Troi', icon: <Building2 size={16} /> },
-                                    { id: 'apple', label: 'Apple / iCloud', icon: <Apple size={16} /> },
-                                    { id: 'custom', label: 'Eigener Server', icon: <Shield size={16} /> },
-                                ] as { id: CalDavPreset; label: string; icon: React.ReactNode }[]).map(p => (
-                                    <button key={p.id} onClick={() => handlePresetChange(p.id)}
-                                        className="flex flex-col items-center gap-1.5 p-3 rounded-xl border text-xs font-semibold transition-all"
-                                        style={preset === p.id
-                                            ? { background: 'var(--accent-subtle)', borderColor: 'var(--accent)', color: 'var(--accent)' }
-                                            : { background: 'var(--bg-subtle)', borderColor: 'var(--border-default)', color: 'var(--text-muted)' }
-                                        }
-                                    >
-                                        {p.icon}
-                                        {p.label}
-                                    </button>
-                                ))}
-                            </div>
-
-                            {/* Form */}
-                            <FormRow label="Anzeigename *">
-                                <input value={name} onChange={e => setName(e.target.value)} placeholder={def.placeholder}
-                                    className="w-full p-2.5 rounded-xl text-xs outline-none"
-                                    style={{ background: 'var(--bg-subtle)', border: '1px solid var(--border-default)', color: 'var(--text-primary)' }} />
-                            </FormRow>
-
-                            <FormRow label="Server-Adresse *">
-                                <input value={serverUrl} onChange={e => setServerUrl(e.target.value)} placeholder={def.helpServer}
-                                    className="w-full p-2.5 rounded-xl text-xs outline-none font-mono"
-                                    style={{ background: 'var(--bg-subtle)', border: '1px solid var(--border-default)', color: 'var(--text-primary)' }} />
-                            </FormRow>
-
-                            <FormRow label="Kalenderpfad (optional)">
-                                <input value={calPath} onChange={e => setCalPath(e.target.value)} placeholder="/remote.php/dav/calendars/user/default/"
-                                    className="w-full p-2.5 rounded-xl text-xs outline-none font-mono"
-                                    style={{ background: 'var(--bg-subtle)', border: '1px solid var(--border-default)', color: 'var(--text-primary)' }} />
-                                <p className="text-[10px] mt-1" style={{ color: 'var(--text-muted)' }}>{def.helpPath}</p>
-                            </FormRow>
-
-                            <div className="grid grid-cols-2 gap-3">
-                                <FormRow label="Benutzername *">
-                                    <input value={username} onChange={e => setUsername(e.target.value)} placeholder={def.helpUser}
-                                        className="w-full p-2.5 rounded-xl text-xs outline-none"
-                                        style={{ background: 'var(--bg-subtle)', border: '1px solid var(--border-default)', color: 'var(--text-primary)' }} />
-                                </FormRow>
-                                <FormRow label="Passwort *">
-                                    <div className="relative">
-                                        <input type={showPass ? 'text' : 'password'} value={password} onChange={e => setPassword(e.target.value)} placeholder="••••••••"
-                                            className="w-full p-2.5 pr-8 rounded-xl text-xs outline-none"
-                                            style={{ background: 'var(--bg-subtle)', border: '1px solid var(--border-default)', color: 'var(--text-primary)' }} />
-                                        <button type="button" onClick={() => setShowPass(x => !x)} className="absolute right-2 top-2" style={{ color: 'var(--text-muted)' }}>
-                                            {showPass ? <EyeOff size={13} /> : <Eye size={13} />}
-                                        </button>
-                                    </div>
-                                    {preset === 'apple' && (
-                                        <p className="text-[10px] mt-1" style={{ color: 'var(--text-muted)' }}>App-spezifisches Passwort von <strong>appleid.apple.com</strong></p>
-                                    )}
-                                </FormRow>
-                            </div>
-
-                            {/* SSL + Color */}
-                            <div className="flex items-center justify-between">
-                                <label className="flex items-center gap-2 cursor-pointer">
-                                    <div className="relative">
-                                        <input type="checkbox" className="sr-only" checked={useSSL} onChange={e => setUseSSL(e.target.checked)} />
-                                        <div className="w-8 h-4 rounded-full transition-colors" style={{ background: useSSL ? 'var(--accent)' : 'var(--border-strong)' }} />
-                                        <div className={`absolute top-0.5 w-3 h-3 rounded-full bg-white shadow transition-transform ${useSSL ? 'translate-x-4' : 'translate-x-0.5'}`} />
-                                    </div>
-                                    <span className="text-xs" style={{ color: 'var(--text-secondary)' }}>SSL verwenden</span>
-                                </label>
-                                <div className="flex gap-1.5">
-                                    {COLORS.slice(0, 7).map(c => (
-                                        <button key={c} onClick={() => setColor(c)} className="w-5 h-5 rounded-full transition-all"
-                                            style={{ background: c, outline: color === c ? `3px solid ${c}` : 'none', outlineOffset: 2 }} />
-                                    ))}
-                                </div>
-                            </div>
-
-                            {error && (
-                                <div className="flex items-start gap-2 p-3 rounded-xl text-xs" style={{ background: 'var(--color-danger-subtle)', border: '1px solid var(--color-danger-border)', color: 'var(--color-danger-text)' }}>
-                                    <AlertTriangle size={14} className="shrink-0 mt-0.5" />
-                                    {error}
-                                </div>
-                            )}
-                        </>
-                    )}
-
-                    {/* ── Google Tab ── */}
-                    {tab === 'google' && (
-                        <div className="space-y-4">
-                            <div className="p-4 rounded-xl space-y-2" style={{ background: 'var(--bg-subtle)', border: '1px solid var(--border-default)' }}>
-                                <div className="flex items-center gap-2">
-                                    <Info size={14} style={{ color: 'var(--accent)' }} />
-                                    <span className="text-xs font-bold" style={{ color: 'var(--text-primary)' }}>Mit Google verbinden</span>
-                                </div>
-                                <p className="text-xs" style={{ color: 'var(--text-muted)' }}>
-                                    Klicke unten auf „Mit Google verbinden" und melde dich mit deinem Google-Konto an. Termine und Meeting-Links werden automatisch synchronisiert.
-                                </p>
-                            </div>
-
-                            <FormRow label="Anzeigename">
-                                <input value={oauthName} onChange={e => setOauthName(e.target.value)} placeholder="Google Kalender"
-                                    className="w-full p-2.5 rounded-xl text-xs outline-none"
-                                    style={{ background: 'var(--bg-subtle)', border: '1px solid var(--border-default)', color: 'var(--text-primary)' }} />
-                            </FormRow>
-
-                            <div className="flex gap-2">
-                                {COLORS.map(c => (
-                                    <button key={c} onClick={() => setOauthColor(c)} className="w-5 h-5 rounded-full"
-                                        style={{ background: c, outline: oauthColor === c ? `3px solid ${c}` : 'none', outlineOffset: 2 }} />
-                                ))}
-                            </div>
-                        </div>
-                    )}
-
-                    {/* ── Outlook/Teams Tab — coming soon ── */}
-                    {tab === 'outlook' && (
-                        <div className="flex flex-col items-center justify-center py-8 px-4 text-center space-y-3">
-                            <div className="w-12 h-12 rounded-2xl flex items-center justify-center" style={{ background: '#0078D420' }}>
-                                <Monitor size={24} style={{ color: '#0078D4' }} />
-                            </div>
-                            <div>
-                                <h3 className="text-sm font-bold mb-1" style={{ color: 'var(--text-primary)' }}>Outlook & Teams — bald verfügbar</h3>
-                                <p className="text-xs max-w-sm" style={{ color: 'var(--text-muted)' }}>
-                                    Die Microsoft-Integration ist in Vorbereitung. Sobald sie freigeschaltet ist, kannst du dein Outlook-Konto und Teams-Meeting-Links direkt verbinden.
-                                </p>
-                            </div>
-                            <div className="text-[10px] px-3 py-1.5 rounded-full inline-flex items-center gap-1.5"
-                                style={{ background: 'var(--bg-subtle)', color: 'var(--text-muted)' }}>
-                                <Info size={10} />
-                                Tipp: nutze bis dahin den iCal-Link aus Outlook (Lesezugriff)
-                            </div>
-                        </div>
-                    )}
-
-                    {/* ── iCal URL Tab ── */}
-                    {tab === 'ical' && (
-                        <div className="space-y-4">
-                            <p className="text-xs" style={{ color: 'var(--text-muted)' }}>
-                                Importiere einen beliebigen Kalender per iCal-Link (Lesezugriff). Funktioniert mit öffentlichen Kalendern, Feiertagen, etc.
-                            </p>
-                            <FormRow label="Anzeigename *">
-                                <input value={icalName} onChange={e => setIcalName(e.target.value)} placeholder="Mein Kalender"
-                                    className="w-full p-2.5 rounded-xl text-xs outline-none"
-                                    style={{ background: 'var(--bg-subtle)', border: '1px solid var(--border-default)', color: 'var(--text-primary)' }} />
-                            </FormRow>
-                            <FormRow label="iCal-URL *">
-                                <input value={icalUrl} onChange={e => setIcalUrl(e.target.value)} placeholder="webcal:// oder https://"
-                                    className="w-full p-2.5 rounded-xl text-xs outline-none font-mono"
-                                    style={{ background: 'var(--bg-subtle)', border: '1px solid var(--border-default)', color: 'var(--text-primary)' }} />
-                            </FormRow>
-                            <div className="flex gap-2">
-                                {COLORS.slice(0, 7).map(c => (
-                                    <button key={c} onClick={() => setIcalColor(c)} className="w-5 h-5 rounded-full"
-                                        style={{ background: c, outline: icalColor === c ? `3px solid ${c}` : 'none', outlineOffset: 2 }} />
-                                ))}
-                            </div>
-                            {error && <p className="text-xs" style={{ color: '#EF4444' }}>{error}</p>}
-                        </div>
-                    )}
-                </div>
-
-                {/* Footer */}
-                <div className="flex items-center justify-between p-4" style={{ borderTop: '1px solid var(--border-subtle)' }}>
-                    <button onClick={onClose} className="px-4 py-2 rounded-xl text-xs font-medium"
-                        style={{ background: 'var(--bg-subtle)', color: 'var(--text-secondary)', border: '1px solid var(--border-default)' }}>
-                        Abbrechen
-                    </button>
-
-                    <div className="flex gap-2">
-                        {tab === 'caldav' && !discovered && (
-                            <button onClick={handleDiscover} disabled={connecting || !serverUrl || !username || !password}
-                                className="flex items-center gap-1.5 px-4 py-2 rounded-xl text-xs font-bold disabled:opacity-40"
-                                style={{ background: 'var(--accent)', color: 'var(--accent-text)' }}>
-                                {connecting ? <><Loader size={12} className="animate-spin" /> Suche Kalender…</> : 'Verbinden & Kalender suchen'}
-                            </button>
-                        )}
-                        {tab === 'caldav' && discovered && (
-                            <button onClick={handleSaveSelected} disabled={saving || selectedUrls.size === 0}
-                                className="flex items-center gap-1.5 px-4 py-2 rounded-xl text-xs font-bold disabled:opacity-40"
-                                style={{ background: 'var(--accent)', color: 'var(--accent-text)' }}>
-                                {saving ? <><Loader size={12} className="animate-spin" /> Speichern…</> : `${selectedUrls.size} Kalender hinzufügen`}
-                            </button>
-                        )}
-                        {tab === 'google' && (
-                            <button onClick={handleConnectGoogle} className="flex items-center gap-2 px-4 py-2 rounded-xl text-xs font-bold"
-                                style={{ background: '#3B82F6', color: '#fff' }}>
-                                <Chrome size={13} /> Mit Google verbinden
-                            </button>
-                        )}
-                        {tab === 'outlook' && (
-                            <button disabled className="flex items-center gap-2 px-4 py-2 rounded-xl text-xs font-bold cursor-not-allowed"
-                                style={{ background: 'var(--bg-subtle)', color: 'var(--text-muted)', border: '1px solid var(--border-default)' }}>
-                                <Monitor size={13} /> Bald verfügbar
-                            </button>
-                        )}
-                        {tab === 'ical' && (
-                            <button onClick={handleSaveIcal} disabled={saving || !icalName || !icalUrl}
-                                className="px-4 py-2 rounded-xl text-xs font-bold disabled:opacity-40"
-                                style={{ background: 'var(--accent)', color: 'var(--accent-text)' }}>
-                                {saving ? '...' : 'Importieren'}
-                            </button>
-                        )}
+            ) : <>
+                <Field label={t('calendar.link.source')} hint={t(`calendar.link.hint.${source}`)}>
+                    <select className="input-field" value={source} onChange={e => choose(e.target.value as Source)}>
+                        {SOURCES.map(s => <option key={s.value} value={s.value}>{t(`calendar.link.sources.${s.value}`)}</option>)}
+                    </select>
+                </Field>
+                {(source === 'google' || source === 'ical') && <Field label={t('calendar.link.name')}><input className="input-field" value={name} placeholder={source === 'google' ? 'Google Kalender' : undefined} onChange={e => setName(e.target.value)} /></Field>}
+                {source === 'ical' && <Field label={t('calendar.link.link')}><input className="input-field" placeholder="https://" value={icalUrl} onChange={e => setIcalUrl(e.target.value)} /></Field>}
+                {source === 'custom' && <Field label={t('calendar.link.server')}><input className="input-field" placeholder="https://" value={serverUrl} onChange={e => setServerUrl(e.target.value)} /></Field>}
+                {(source === 'custom' || source === 'troi') && <Field label={t('calendar.link.path')}><input className="input-field" placeholder="/remote.php/dav/calendars/…" value={calPath} onChange={e => setCalPath(e.target.value)} /></Field>}
+                {source !== 'google' && source !== 'ical' && (
+                    <div className="grid grid-cols-2 gap-5">
+                        <Field label={t(source === 'apple' ? 'calendar.link.appleId' : 'calendar.link.user')}><input className="input-field" autoComplete="off" value={username} onChange={e => setUsername(e.target.value)} /></Field>
+                        <Field label={t('calendar.link.password')}><input type="password" className="input-field" autoComplete="new-password" value={password} onChange={e => setPassword(e.target.value)} /></Field>
+                    </div>
+                )}
+                <div>
+                    <span className="block mb-2.5 text-[12px] font-medium text-text-muted">{t('calendar.link.color')}</span>
+                    <div role="radiogroup" aria-label={t('calendar.link.color')} className="flex gap-3">
+                        {COLORS.map((c, i) => <button key={c} type="button" role="radio" aria-checked={color === c} aria-label={`${t('calendar.link.color')} ${i + 1}`} onClick={() => setColor(c)} className="w-6 h-6 rounded-full" style={{ background: c, outline: color === c ? '2px solid var(--text-primary)' : 'none', outlineOffset: 2 }} />)}
                     </div>
                 </div>
-            </div>
-        </div>
-    );
-}
-
-function FormRow({ label, children }: { label: string; children: React.ReactNode }) {
-    return (
-        <div>
-            <label className="block text-[10px] font-bold uppercase tracking-widest mb-1.5" style={{ color: 'var(--text-muted)' }}>{label}</label>
-            {children}
-        </div>
+            </>}
+            {error && <p role="alert" className="text-[13px] text-danger-text">{error}</p>}
+        </Dialog>
     );
 }

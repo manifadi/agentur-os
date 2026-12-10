@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useApp } from '../../context/AppContext';
 import { TaskActions } from '../../hooks/useTaskActions';
@@ -15,6 +15,9 @@ export default function TaskPanel({ task, onChange, actions }: {
     const { t } = useTranslation();
     const { employees, projects, fetchData } = useApp();
     const [deleting, setDeleting] = useState(false);
+    // Beim Schließen wird noch gespeichert: Die Antwort darf das Panel nicht wieder öffnen.
+    const openId = useRef<string | null>(null);
+    useEffect(() => { openId.current = task?.id ?? null; return () => { openId.current = null; }; }, [task?.id]);
     if (!task) return null;
 
     return (
@@ -22,7 +25,7 @@ export default function TaskPanel({ task, onChange, actions }: {
             <TaskDetailSidebar
                 task={task} employees={employees} projects={projects}
                 onClose={() => onChange(null)} onTaskClick={onChange} onRefresh={fetchData}
-                onUpdate={async (id, patch) => { const saved = await actions.update(id, patch); if (saved && id === task.id) onChange(saved); }}
+                onUpdate={async (id, patch) => { const saved = await actions.update(id, patch); if (saved && id === openId.current) onChange(saved); }}
                 onDelete={async () => setDeleting(true)}
             />
             <ConfirmModal

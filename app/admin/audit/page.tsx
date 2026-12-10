@@ -1,38 +1,9 @@
 'use client';
 
 import React, { useMemo, useState } from 'react';
-import { ScrollText, Search } from 'lucide-react';
-import {
-    SectionHeader, Card, EmptyState, INPUT_CLS,
-} from '../../components/SuperAdmin/AdminUI';
+import { Card, EmptyState, HEAD, Loading, SearchField, SectionHeader } from '../../components/SuperAdmin/AdminUI';
+import { actionLabel } from '../../components/SuperAdmin/auditLabels';
 import { useSuperAdmin } from '../../components/SuperAdmin/SuperAdminContext';
-
-const ACTION_LABEL: Record<string, { label: string; tone: 'success' | 'info' | 'danger' | 'warning' | 'default' }> = {
-    'organization.create':  { label: 'Agentur erstellt',          tone: 'success' },
-    'organization.update':  { label: 'Agentur bearbeitet',        tone: 'info' },
-    'organization.delete':  { label: 'Agentur gelöscht',          tone: 'danger' },
-    'organization.restore': { label: 'Agentur wiederhergestellt', tone: 'success' },
-    'organization.backup':  { label: 'Backup-Export',             tone: 'info' },
-    'employee.invite':      { label: 'Mitarbeiter eingeladen',    tone: 'success' },
-    'employee.role':        { label: 'Rolle geändert',            tone: 'info' },
-    'employee.remove':      { label: 'Mitarbeiter entfernt',      tone: 'danger' },
-    'feature.set':          { label: 'Feature umgestellt',        tone: 'info' },
-    'impersonation.start':  { label: 'Impersonation gestartet',   tone: 'warning' },
-    'impersonation.stop':   { label: 'Impersonation beendet',     tone: 'default' },
-    'request.delete':       { label: 'Anfrage gelöscht',          tone: 'danger' },
-    'trial.extend':         { label: 'Trial verlängert',          tone: 'success' },
-    'backup.save':          { label: 'Backup gespeichert',        tone: 'info' },
-    'backup.restore':       { label: 'Backup wiederhergestellt',  tone: 'success' },
-    'backup.delete':        { label: 'Backup gelöscht',           tone: 'danger' },
-};
-
-const TONE_TO_COLOR: Record<string, string> = {
-    success: 'var(--color-success-text)',
-    info:    'var(--color-info-text)',
-    danger:  'var(--color-danger-text)',
-    warning: 'var(--color-warning-text)',
-    default: 'var(--text-secondary)',
-};
 
 export default function AuditLogPage() {
     const { audit, loading } = useSuperAdmin();
@@ -44,102 +15,53 @@ export default function AuditLogPage() {
     const filtered = useMemo(() => audit.filter(e => {
         if (actionFilter !== 'all' && e.action !== actionFilter) return false;
         if (query) {
-            const hay = `${e.actor_email || ''} ${e.action} ${e.target_id || ''} ${JSON.stringify(e.payload || {})}`.toLowerCase();
+            const hay = `${e.actor_email || ''} ${e.action} ${actionLabel(e.action)} ${e.target_id || ''} ${JSON.stringify(e.payload || {})}`.toLowerCase();
             if (!hay.includes(query.toLowerCase())) return false;
         }
         return true;
     }), [audit, query, actionFilter]);
 
     return (
-        <div className="space-y-6">
-            <SectionHeader
-                title="Audit-Log"
-                subtitle="Alle Super-Admin-Aktionen — wer hat wann was geändert."
-            />
-
+        <>
+            <SectionHeader title="Protokoll" />
+            <div className="flex flex-wrap gap-3 mb-5">
+                <SearchField value={query} onChange={setQuery} placeholder="Person, Aktion oder Ziel suchen" />
+                <select aria-label="Aktion" value={actionFilter} onChange={e => setActionFilter(e.target.value)} className="input-field !w-auto">
+                    <option value="all">Alle Aktionen</option>
+                    {uniqueActions.map(a => <option key={a} value={a}>{actionLabel(a)}</option>)}
+                </select>
+            </div>
             <Card padded={false}>
-                <div className="p-3 flex items-center gap-3 flex-wrap">
-                    <div className="relative flex-1 min-w-[200px]">
-                        <Search size={14} className="absolute left-3 top-1/2 -translate-y-1/2 text-text-muted" />
-                        <input
-                            type="text"
-                            placeholder="Suche nach E-Mail, Aktion, Target…"
-                            value={query}
-                            onChange={e => setQuery(e.target.value)}
-                            className={INPUT_CLS + ' pl-9'}
-                        />
+                {loading ? <Loading /> : !filtered.length ? <EmptyState title="Keine Einträge" /> : (
+                    <div className="overflow-x-auto">
+                        <table className="w-full min-w-[820px] text-[13px]">
+                            <thead>
+                                <tr className="border-b border-default">
+                                    <th className={`${HEAD} !pl-7`}>Aktion</th>
+                                    <th className={HEAD}>Person</th>
+                                    <th className={HEAD}>Ziel</th>
+                                    <th className={HEAD}>Details</th>
+                                    <th className={`${HEAD} !text-right !pr-7`}>Zeit</th>
+                                </tr>
+                            </thead>
+                            <tbody>
+                                {filtered.map(e => {
+                                    const details = e.payload && Object.keys(e.payload).length > 0 ? JSON.stringify(e.payload) : '';
+                                    return (
+                                        <tr key={e.id} className="h-14 border-b border-subtle last:border-0">
+                                            <td className="pl-7 pr-3 whitespace-nowrap text-[14px] font-medium text-text-primary">{actionLabel(e.action)}</td>
+                                            <td className="px-3 text-text-secondary">{e.actor_email || '–'}</td>
+                                            <td className="px-3 whitespace-nowrap text-text-muted">{e.target_type ? `${e.target_type} ${(e.target_id || '').slice(0, 8)}` : '–'}</td>
+                                            <td className="px-3 max-w-[280px] truncate text-text-muted" title={details}>{details || '–'}</td>
+                                            <td className="pl-3 pr-7 text-right whitespace-nowrap tabular-nums text-text-muted">{new Date(e.created_at).toLocaleString('de-DE', { dateStyle: 'short', timeStyle: 'short' })}</td>
+                                        </tr>
+                                    );
+                                })}
+                            </tbody>
+                        </table>
                     </div>
-                    <select
-                        value={actionFilter}
-                        onChange={e => setActionFilter(e.target.value)}
-                        className={INPUT_CLS + ' w-auto'}
-                    >
-                        <option value="all">Alle Aktionen</option>
-                        {uniqueActions.map(a => (
-                            <option key={a} value={a}>{ACTION_LABEL[a]?.label || a}</option>
-                        ))}
-                    </select>
-                </div>
+                )}
             </Card>
-
-            {loading ? (
-                <div className="text-sm text-text-muted italic py-12 text-center">Lade…</div>
-            ) : filtered.length === 0 ? (
-                <Card>
-                    <EmptyState
-                        icon={ScrollText}
-                        title="Keine Einträge"
-                        subtitle="Keine Audit-Einträge passen zu den aktuellen Filtern."
-                    />
-                </Card>
-            ) : (
-                <Card padded={false}>
-                    <table className="w-full">
-                        <thead>
-                            <tr style={{ borderBottom: '1px solid var(--border-default)' }}>
-                                <th className="text-left px-5 py-3"><span className="ds-caption">Zeit</span></th>
-                                <th className="text-left px-5 py-3"><span className="ds-caption">Akteur</span></th>
-                                <th className="text-left px-5 py-3"><span className="ds-caption">Aktion</span></th>
-                                <th className="text-left px-5 py-3"><span className="ds-caption">Ziel</span></th>
-                                <th className="text-left px-5 py-3"><span className="ds-caption">Details</span></th>
-                            </tr>
-                        </thead>
-                        <tbody>
-                            {filtered.map(e => {
-                                const meta = ACTION_LABEL[e.action];
-                                return (
-                                    <tr key={e.id} style={{ borderBottom: '1px solid var(--border-subtle)' }} className="hover:bg-hover transition">
-                                        <td className="px-5 py-3 text-xs text-text-muted whitespace-nowrap">
-                                            {new Date(e.created_at).toLocaleString('de-DE')}
-                                        </td>
-                                        <td className="px-5 py-3 text-xs text-text-secondary">{e.actor_email || '—'}</td>
-                                        <td className="px-5 py-3">
-                                            <span className="text-xs font-semibold" style={{ color: TONE_TO_COLOR[meta?.tone || 'default'] }}>
-                                                {meta?.label || e.action}
-                                            </span>
-                                        </td>
-                                        <td className="px-5 py-3">
-                                            {e.target_type && (
-                                                <code className="text-[10px] font-mono px-1.5 py-0.5 rounded"
-                                                    style={{ background: 'var(--bg-subtle)', color: 'var(--text-secondary)' }}>
-                                                    {e.target_type}:{(e.target_id || '').slice(0, 8)}
-                                                </code>
-                                            )}
-                                        </td>
-                                        <td className="px-5 py-3 text-[11px] text-text-muted max-w-md truncate">
-                                            {e.payload && Object.keys(e.payload).length > 0 ? (
-                                                <code className="font-mono" title={JSON.stringify(e.payload, null, 2)}>
-                                                    {JSON.stringify(e.payload)}
-                                                </code>
-                                            ) : '—'}
-                                        </td>
-                                    </tr>
-                                );
-                            })}
-                        </tbody>
-                    </table>
-                </Card>
-            )}
-        </div>
+        </>
     );
 }

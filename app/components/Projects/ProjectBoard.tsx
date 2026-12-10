@@ -3,6 +3,7 @@ import { useTranslation } from 'react-i18next';
 import { Project } from '../../types';
 import { CLOSED_STATUS, STATUS_OPTIONS, getStatusDot } from '../../utils';
 import { spaLinkClick } from '../../lib/navlink';
+import ClientLogo from '../UI/ClientLogo';
 import UserAvatar from '../UI/UserAvatar';
 import { Deadline } from './ProjectList';
 
@@ -55,7 +56,10 @@ export default function ProjectBoard({ projects, onSelectProject, onStatusChange
                                     className={`card block p-4 cursor-grab active:cursor-grabbing ${dragged === p.id ? 'opacity-40' : ''}`}
                                 >
                                     <span className="block text-[14px] font-semibold text-text-primary leading-snug">{p.title}</span>
-                                    <span className="block text-[12px] text-text-muted truncate mt-0.5">{p.clients?.name}</span>
+                                    <span className="flex items-center gap-2 mt-2 text-[12px] text-text-muted">
+                                        <ClientLogo cover src={p.clients?.logo_url} name={p.clients?.name} size={24} rounded="rounded-[6px]" />
+                                        <span className="truncate">{p.clients?.name}</span>
+                                    </span>
                                     <span className="flex items-center justify-between mt-3 text-[12px] h-6">
                                         <Deadline project={p} />
                                         {p.employees && <UserAvatar src={p.employees.avatar_url} name={p.employees.name} initials={p.employees.initials} size="xs" />}

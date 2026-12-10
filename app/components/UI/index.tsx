@@ -350,7 +350,7 @@ export function InputField({ label, hint, error, leadingIcon, className = '', ..
                 />
             </div>
             {(hint || error) && (
-                <span className="text-[11px]" style={{ color: error ? 'var(--color-danger-text)' : 'var(--text-muted)' }}>
+                <span className="text-[12px]" style={{ color: error ? 'var(--color-danger-text)' : 'var(--text-muted)' }}>
                     {error || hint}
                 </span>
             )}

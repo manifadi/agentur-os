@@ -1,6 +1,7 @@
 'use client';
 
 import React, { useState, useRef, useEffect, useMemo } from 'react';
+import { useTranslation } from 'react-i18next';
 import { Search, ChevronDown, X, Check } from 'lucide-react';
 
 // ─────────────────────────────────────────────────────────────
@@ -30,11 +31,14 @@ interface SearchableSelectProps {
 
 export default function SearchableSelect({
     value, onChange, options,
-    placeholder = 'Suchen…',
-    emptyText = 'Keine Treffer',
+    placeholder: placeholderText,
+    emptyText: emptyLabel,
     minWidth = 260,
     maxResults = 60,
 }: SearchableSelectProps) {
+    const { t } = useTranslation();
+    const placeholder = placeholderText ?? t('select.search');
+    const emptyText = emptyLabel ?? t('select.empty');
     const [open, setOpen] = useState(false);
     const [query, setQuery] = useState('');
     const [activeIdx, setActiveIdx] = useState(0);
@@ -48,7 +52,7 @@ export default function SearchableSelect({
         const q = query.trim().toLowerCase();
         if (!q) return options.slice(0, maxResults);
         const tokens = q.split(/\s+/);
-        return options.filter(o => tokens.every(t => o.searchText.includes(t))).slice(0, maxResults);
+        return options.filter(o => tokens.every(token => o.searchText.includes(token))).slice(0, maxResults);
     }, [options, query, maxResults]);
 
     useEffect(() => {
@@ -87,16 +91,16 @@ export default function SearchableSelect({
                 <button
                     type="button"
                     onClick={openMenu}
-                    className="w-full flex items-center gap-2 pl-2.5 pr-2 py-1.5 rounded-lg text-xs font-semibold bg-subtle border border-default text-text-primary hover:border-accent/40 transition"
+                    className="input-field flex items-center gap-2 !text-[13px] text-left"
                 >
                     <span className="shrink-0 flex items-center">
                         {selected?.leading ?? <Search size={14} style={{ color: 'var(--text-muted)' }} />}
                     </span>
-                    <span className={`flex-1 text-left truncate ${selected ? '' : 'text-text-muted font-medium'}`}>
+                    <span className={`flex-1 text-left truncate ${selected ? '' : 'text-text-placeholder'}`}>
                         {selected ? selected.label : placeholder}
                     </span>
                     {selected ? (
-                        <span onClick={clear} title="Auswahl löschen"
+                        <span onClick={clear} title={t('select.clear')}
                             className="shrink-0 p-0.5 rounded text-text-muted hover:text-text-primary">
                             <X size={13} />
                         </span>
@@ -113,7 +117,7 @@ export default function SearchableSelect({
                         onChange={e => setQuery(e.target.value)}
                         onKeyDown={onKey}
                         placeholder={placeholder}
-                        className="w-full pl-9 pr-3 py-1.5 rounded-lg text-xs font-semibold bg-surface border text-text-primary focus:outline-none focus:ring-2 focus:ring-accent-subtle"
+                        className="input-field !pl-9 !pr-3"
                         style={{ borderColor: 'var(--accent)' }}
                     />
                 </div>
@@ -123,26 +127,26 @@ export default function SearchableSelect({
             {open && (
                 <div
                     ref={listRef}
-                    className="absolute z-40 mt-1.5 w-full max-h-80 overflow-y-auto rounded-xl p-1"
+                    className="absolute z-40 mt-1.5 w-full max-h-80 overflow-y-auto rounded-md p-1"
                     style={{ background: 'var(--bg-surface)', border: '1px solid var(--border-default)', boxShadow: 'var(--shadow-lg)' }}
                 >
                     {results.length === 0 ? (
-                        <div className="px-3 py-4 text-center text-[11px] text-text-muted">{emptyText}</div>
+                        <div className="px-3 py-4 text-center text-[12px] text-text-muted">{emptyText}</div>
                     ) : results.map((o, idx) => (
                         <button
                             key={o.value}
                             type="button"
                             onMouseEnter={() => setActiveIdx(idx)}
                             onClick={() => choose(o)}
-                            className="w-full text-left px-2.5 py-2 rounded-lg flex items-center gap-2.5 transition-colors"
+                            className="w-full text-left px-2.5 py-2 rounded-sm flex items-center gap-2.5 transition-colors"
                             style={{ background: idx === activeIdx ? 'var(--bg-subtle)' : 'transparent' }}
                         >
                             {o.leading && <span className="shrink-0 flex items-center">{o.leading}</span>}
                             <span className="min-w-0 flex-1">
-                                <span className="block text-[12px] font-bold text-text-primary truncate">{o.label}</span>
-                                {o.sublabel && <span className="block text-[11px] text-text-muted truncate">{o.sublabel}</span>}
+                                <span className="block text-[13px] text-text-primary truncate">{o.label}</span>
+                                {o.sublabel && <span className="block text-[12px] text-text-muted truncate">{o.sublabel}</span>}
                             </span>
-                            {o.value === value && <Check size={14} className="text-accent shrink-0" />}
+                            {o.value === value && <Check size={14} className="text-text-primary shrink-0" />}
                         </button>
                     ))}
                 </div>

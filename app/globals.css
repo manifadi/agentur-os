@@ -96,12 +96,15 @@
   --accent-subtle: rgba(23, 23, 26, 0.07);
   --accent-subtle-hover: rgba(23, 23, 26, 0.11);
 
-  /* Marke: Anlegen-Aktionen und Hinweise. Dunkle Flächen: Speichern, Stempeluhr */
+  /* Marke: nur Logo und Hinweise. Hauptaktionen sind immer --action (schwarz) */
   --brand: #E8423A;
   --brand-hover: #D4372F;
   --brand-text: #ffffff;
   --brand-subtle: #FDE7E5;
   --brand-subtle-text: #C8322B;
+  --action: #17171A;
+  --action-hover: #3A3A3E;
+  --action-text: #ffffff;
   --ink-surface: #17171A;
   --ink-surface-raised: #37373C;
   --ink-text: #ffffff;
@@ -158,6 +161,7 @@
    DARK MODE
    ============================================================ */
 html.dark {
+  color-scheme: dark;
   --bg-app: #0F0F11;
   --bg-surface: #1A1A1E;
   --bg-card: #1E1E24;
@@ -193,6 +197,9 @@ html.dark {
   --accent-subtle: rgba(250, 250, 250, 0.10);
   --accent-subtle-hover: rgba(250, 250, 250, 0.16);
 
+  --action: #FAFAFA;
+  --action-hover: #D4D4D8;
+  --action-text: #17171A;
   --brand-subtle: rgba(232, 66, 58, 0.18);
   --brand-subtle-text: #FCA5A5;
   --ink-surface: #2A2A35;
@@ -423,36 +430,33 @@ body {
   /* Primary: one dominant CTA per section */
   .btn-primary {
     @apply inline-flex items-center justify-center gap-2
-      px-4 py-2.5 rounded-xl
+      px-4 py-2 min-h-[36px] rounded-sm
       text-[13px] font-semibold
       transition-all duration-150
       active:scale-[0.98] cursor-pointer;
-    background-color: var(--accent);
-    color: var(--accent-text);
-    box-shadow: 0 1px 3px rgba(0,0,0,0.12), 0 4px 12px var(--accent-subtle);
+    background-color: var(--action);
+    color: var(--action-text);
   }
   .btn-primary:hover {
-    filter: brightness(1.08);
+    background-color: var(--action-hover);
   }
   .btn-primary:disabled {
     @apply opacity-50 cursor-not-allowed;
-    filter: none;
   }
 
   /* Secondary: alternative action */
   .btn-secondary {
     @apply inline-flex items-center justify-center gap-2
-      px-4 py-2.5 rounded-xl
+      px-4 py-2 min-h-[36px] rounded-sm
       text-[13px] font-semibold
       transition-all duration-150
       active:scale-[0.98] cursor-pointer;
-    background-color: var(--bg-subtle);
+    background-color: var(--bg-surface);
     color: var(--text-primary);
-    border: 1px solid var(--border-default);
+    border: 1px solid var(--border-strong);
   }
   .btn-secondary:hover {
     background-color: var(--bg-hover);
-    border-color: var(--border-strong);
   }
   .btn-secondary:disabled {
     @apply opacity-50 cursor-not-allowed;
@@ -461,7 +465,7 @@ body {
   /* Ghost: icon-only or tertiary action */
   .btn-ghost {
     @apply inline-flex items-center justify-center gap-1.5
-      p-2 rounded-xl
+      p-2 rounded-sm
       text-[13px] font-semibold
       transition-all duration-150
       active:scale-[0.97] cursor-pointer;
@@ -475,7 +479,7 @@ body {
   /* Danger: destructive action */
   .btn-danger {
     @apply inline-flex items-center justify-center gap-2
-      px-4 py-2.5 rounded-xl
+      px-4 py-2 min-h-[36px] rounded-sm
       text-[13px] font-semibold
       transition-all duration-150
       active:scale-[0.98] cursor-pointer;
@@ -512,61 +516,48 @@ body {
   /* ── Add Trigger — inline "add" at bottom of lists ───────── */
   .add-trigger {
     @apply flex items-center gap-2.5 w-full
-      px-4 py-2.5 rounded-xl
-      text-[13px] font-semibold
+      px-4 py-2.5 rounded-sm
+      text-[13px]
       transition-all duration-150 cursor-pointer;
     color: var(--text-muted);
-    border: 1.5px dashed var(--border-default);
     background: transparent;
   }
   .add-trigger:hover {
-    color: var(--accent);
-    border-color: var(--accent);
-    background-color: var(--accent-subtle);
+    color: var(--text-primary);
+    background-color: var(--bg-hover);
   }
-  .add-trigger .add-trigger-icon {
-    @apply w-5 h-5 rounded-md flex items-center justify-center shrink-0 transition-all duration-150;
-    border: 1.5px solid currentColor;
-  }
-  .add-trigger:hover .add-trigger-icon {
-    background-color: var(--accent);
-    border-color: var(--accent);
-    color: var(--accent-text);
-  }
+  .add-trigger .add-trigger-icon { @apply flex items-center justify-center shrink-0; }
 
-  /* ── v3: dunkle und rote Hauptaktionen ───────────────────── */
-  /* Dunkel = speichern/bestätigen, Rot = etwas Neues anlegen */
-  .btn-dark,
-  .btn-create {
+  /* ── v3: Hauptaktion ─────────────────────────────────────── */
+  /* Immer schwarz, höchstens eine pro Ansicht. Rot bleibt für Warnungen. */
+  .btn-dark {
     @apply inline-flex items-center justify-center gap-2
-      px-4 rounded-xl
+      px-4 min-h-[36px] rounded-sm
       text-[13px] font-semibold
       transition-all duration-150
       active:scale-[0.98] cursor-pointer;
+    background-color: var(--action);
+    color: var(--action-text);
   }
-  .btn-dark { background-color: var(--ink-surface); color: var(--ink-text); }
-  .btn-dark:hover { background-color: var(--ink-surface-raised); }
-  .btn-create { height: 40px; background-color: var(--brand); color: var(--brand-text); }
-  .btn-create:hover { background-color: var(--brand-hover); }
-  .btn-dark:disabled,
-  .btn-create:disabled { @apply opacity-50 cursor-not-allowed; }
+  .btn-dark:hover { background-color: var(--action-hover); }
+  .btn-dark:disabled { @apply opacity-50 cursor-not-allowed; }
 
   /* ── v3: Seitenrahmen ────────────────────────────────────── */
   .page { @apply w-full max-w-[1480px] mx-auto px-5 py-6 md:px-8 lg:px-12 lg:py-11; }
   .page-head { @apply flex flex-wrap items-center justify-between gap-x-6 gap-y-4 mb-6; }
 
   .filter-pill {
-    @apply inline-flex items-center gap-1.5 h-8 px-4 rounded-full text-[12px] font-medium whitespace-nowrap transition-colors;
+    @apply inline-flex items-center gap-1.5 h-8 px-4 rounded-full text-[13px] whitespace-nowrap transition-colors;
     background: var(--bg-surface);
     color: var(--text-secondary);
     border: 1px solid var(--border-default);
   }
   .filter-pill:hover { border-color: var(--border-strong); }
-  .filter-pill.active { background: var(--ink-surface); color: var(--ink-text); border-color: transparent; }
+  .filter-pill.active { background: var(--action); color: var(--action-text); border-color: transparent; }
 
   /* ── v3: Seitenleiste ────────────────────────────────────── */
   .side-item {
-    @apply flex items-center gap-3 h-[34px] px-2.5 rounded-[10px] text-[13px] transition-colors;
+    @apply flex items-center gap-3 h-[34px] px-2.5 rounded-sm text-[13px] transition-colors;
     color: var(--sidebar-text);
     border: 1px solid transparent;
   }
@@ -587,7 +578,7 @@ body {
     color: var(--brand-subtle-text);
   }
   .side-search {
-    @apply w-full flex items-center gap-2.5 h-[34px] px-2.5 rounded-[10px] text-[13px] transition-colors;
+    @apply w-full flex items-center gap-2.5 h-[34px] px-2.5 rounded-sm text-[13px] transition-colors;
     background: var(--bg-hover);
     color: var(--text-muted);
   }
@@ -598,20 +589,20 @@ body {
     background: var(--bg-surface);
   }
   .side-icon-btn {
-    @apply inline-flex items-center justify-center w-9 h-9 shrink-0 rounded-lg transition-colors;
+    @apply inline-flex items-center justify-center w-9 h-9 shrink-0 rounded-sm transition-colors;
     color: var(--text-muted);
   }
   .side-icon-btn:hover { background: var(--bg-hover); color: var(--text-primary); }
 
   /* ── v3: Stundenzellen im Ressourcenplan ─────────────────── */
   .switch { @apply relative w-9 h-5 shrink-0 rounded-full transition-colors; background: var(--border-strong); }
-  .switch::after { content: ''; @apply absolute top-0.5 left-0.5 w-4 h-4 rounded-full transition-transform; background: #fff; }
-  .switch[aria-checked='true'] { background: var(--color-success); }
+  .switch::after { content: ''; @apply absolute top-0.5 left-0.5 w-4 h-4 rounded-full transition-transform; background: var(--bg-surface); }
+  .switch[aria-checked='true'] { background: var(--action); }
   .switch[aria-checked='true']::after { transform: translateX(16px); }
   .switch:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 
   .tab-line {
-    @apply inline-flex items-center gap-2 h-11 text-[13px] whitespace-nowrap border-b-2 -mb-px transition-colors;
+    @apply inline-flex items-center gap-2 h-11 text-[14px] whitespace-nowrap border-b-2 -mb-px transition-colors;
     border-color: transparent;
     color: var(--text-muted);
   }
@@ -619,7 +610,7 @@ body {
   .tab-line.active { color: var(--text-primary); border-color: var(--text-primary); font-weight: 500; }
 
   .hour-cell {
-    @apply inline-flex items-center justify-center w-full h-8 rounded-lg text-center text-[13px] tabular-nums;
+    @apply inline-flex items-center justify-center w-full h-8 rounded-sm text-center text-[13px] tabular-nums;
     background: color-mix(in srgb, var(--bg-subtle) 55%, transparent);
     color: var(--text-primary);
   }
@@ -642,7 +633,6 @@ body {
   .clock-box-btn:disabled { opacity: 0.5; }
 
   .btn-dark:focus-visible,
-  .btn-create:focus-visible,
   .filter-pill:focus-visible,
   .side-item:focus-visible,
   .side-search:focus-visible,
@@ -655,53 +645,53 @@ body {
   /* ── Badges ──────────────────────────────────────────────── */
   .badge {
     @apply inline-flex items-center gap-1
-      px-2 py-0.5 rounded-md
-      text-[11px] font-bold uppercase tracking-wide
+      h-[22px] px-2.5 rounded-full
+      text-[12px] font-medium whitespace-nowrap
       leading-none;
   }
   .badge-default {
-    background-color: var(--bg-subtle);
-    color: var(--text-muted);
-    border: 1px solid var(--border-default);
+    background-color: var(--bg-hover);
+    color: var(--text-secondary);
   }
   .badge-accent {
-    background-color: var(--accent-subtle);
-    color: var(--accent);
+    background-color: var(--bg-hover);
+    color: var(--text-primary);
   }
   .badge-success {
     background-color: var(--color-success-subtle);
     color: var(--color-success-text);
-    border: 1px solid var(--color-success-border);
   }
   .badge-warning {
     background-color: var(--color-warning-subtle);
     color: var(--color-warning-text);
-    border: 1px solid var(--color-warning-border);
   }
   .badge-danger {
     background-color: var(--color-danger-subtle);
     color: var(--color-danger-text);
-    border: 1px solid var(--color-danger-border);
   }
   .badge-info {
     background-color: var(--color-info-subtle);
     color: var(--color-info-text);
-    border: 1px solid var(--color-info-border);
   }
 
   /* ── Input Field ─────────────────────────────────────────── */
   .input-field {
-    @apply w-full px-3 py-2.5 rounded-xl
-      text-[13px] font-medium
-      transition-all duration-150 outline-none;
-    background-color: var(--bg-subtle);
+    @apply w-full px-3 py-[7px] min-h-[36px] rounded-sm
+      text-[14px] leading-5
+      transition-colors duration-150 outline-none;
+    background-color: var(--bg-input);
     color: var(--text-primary);
-    border: 1px solid var(--border-default);
+    border: 1px solid var(--border-strong);
   }
   .input-field:focus {
     border-color: var(--accent);
-    box-shadow: 0 0 0 3px var(--accent-subtle);
-    background-color: var(--bg-surface);
+  }
+  .input-field[aria-invalid='true'] { border-color: var(--color-danger); }
+  select.input-field {
+    padding-right: 34px;
+    background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='14' height='14' viewBox='0 0 24 24' fill='none' stroke='%238E8E93' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E");
+    background-repeat: no-repeat;
+    background-position: right 12px center;
   }
   .input-field::placeholder {
     color: var(--text-placeholder);
@@ -712,20 +702,18 @@ body {
     @apply rounded-2xl overflow-hidden;
     background-color: var(--bg-surface);
     border: 1px solid var(--border-default);
-    box-shadow: var(--shadow-sm);
   }
   .card-header {
     @apply flex items-center justify-between px-5 py-4;
     border-bottom: 1px solid var(--border-default);
-    background-color: var(--bg-subtle);
   }
   .card-header-title {
     @apply flex items-center gap-2.5;
   }
   .card-header-icon {
-    @apply w-7 h-7 rounded-lg flex items-center justify-center shrink-0;
-    background-color: var(--accent-subtle);
-    color: var(--accent);
+    @apply w-7 h-7 rounded-sm flex items-center justify-center shrink-0;
+    background-color: var(--bg-hover);
+    color: var(--text-secondary);
   }
   .card-body {
     @apply p-5;
@@ -733,7 +721,6 @@ body {
   .card-footer {
     @apply flex items-center justify-end gap-2.5 px-5 py-3.5;
     border-top: 1px solid var(--border-default);
-    background-color: var(--bg-subtle);
   }
 
   /* ── Section Header ──────────────────────────────────────── */
@@ -741,7 +728,7 @@ body {
     @apply flex items-center justify-between mb-3;
   }
   .section-header-label {
-    @apply text-[11px] font-bold uppercase tracking-[0.06em];
+    @apply text-[11px] leading-[14px] font-semibold uppercase tracking-[0.03em];
     color: var(--text-muted);
   }
 
@@ -755,9 +742,9 @@ body {
     background-color: var(--bg-hover);
   }
   .list-item-icon {
-    @apply w-9 h-9 rounded-xl flex items-center justify-center shrink-0;
-    background-color: var(--accent-subtle);
-    color: var(--accent);
+    @apply w-9 h-9 rounded-sm flex items-center justify-center shrink-0;
+    background-color: var(--bg-hover);
+    color: var(--text-secondary);
   }
   .list-item-title {
     @apply text-[14px] font-semibold truncate;
@@ -777,13 +764,13 @@ body {
 
   /* ── Segmented Control ───────────────────────────────────── */
   .segmented-control {
-    @apply flex p-1 gap-1 rounded-xl;
+    @apply flex p-[3px] gap-0.5 rounded-sm;
     background-color: var(--bg-subtle);
     border: 1px solid var(--border-default);
   }
   .segmented-control-item {
-    @apply flex-1 px-3 py-1.5 rounded-lg
-      text-[13px] font-semibold
+    @apply flex-1 px-3 py-[5px] rounded-[6px]
+      text-[13px] leading-[18px]
       transition-all duration-150 cursor-pointer;
     color: var(--text-muted);
   }
@@ -835,32 +822,40 @@ body {
     font-size: 26px;
     font-weight: 700;
     letter-spacing: -0.025em;
-    line-height: 1.15;
+    line-height: 32px;
+    color: var(--text-primary);
+  }
+  .ds-heading {
+    font-size: 20px;
+    font-weight: 700;
+    letter-spacing: -0.015em;
+    line-height: 26px;
     color: var(--text-primary);
   }
   .ds-title {
-    font-size: 17px;
+    font-size: 16px;
     font-weight: 600;
-    letter-spacing: -0.014em;
-    line-height: 1.3;
+    letter-spacing: -0.01em;
+    line-height: 22px;
     color: var(--text-primary);
   }
   .ds-body {
     font-size: 14px;
     font-weight: 400;
-    line-height: 1.5;
+    line-height: 20px;
     color: var(--text-primary);
   }
   .ds-callout {
     font-size: 13px;
-    font-weight: 500;
-    line-height: 1.4;
+    font-weight: 400;
+    line-height: 18px;
     color: var(--text-secondary);
   }
   .ds-caption {
     font-size: 11px;
-    font-weight: 700;
-    letter-spacing: 0.07em;
+    font-weight: 600;
+    line-height: 14px;
+    letter-spacing: 0.03em;
     text-transform: uppercase;
     color: var(--text-muted);
   }

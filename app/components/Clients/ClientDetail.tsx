@@ -104,7 +104,7 @@ export default function ClientDetail({ client, me }: { client: Client; me: Emplo
     const number = (n: number) => n.toLocaleString(i18n.language, { maximumFractionDigits: 1 });
     const money = (n: number) => Number(n).toLocaleString(i18n.language, { style: 'currency', currency: 'EUR' });
     const count: Partial<Record<Tab, number>> = { people: contacts.length, projects: projects.length, invoices: invoices.length, files: files.length };
-    const meta = [cityOf(client.address), client.full_name !== client.name && client.full_name].filter(Boolean).join(' · ');
+    const meta = cityOf(client.address);
 
     const facts: [string, React.ReactNode][] = ([
         ['full_name', client.full_name],
@@ -120,7 +120,7 @@ export default function ClientDetail({ client, me }: { client: Client; me: Emplo
             <header className="flex flex-wrap items-center gap-4">
                 <ClientLogo src={client.logo_url} name={client.name} size={52} rounded="rounded-2xl" />
                 <div className="flex-1 min-w-[180px]">
-                    <h1 className="text-[20px] font-semibold leading-tight text-text-primary break-words">{client.name}</h1>
+                    <h1 className="ds-heading break-words">{client.name}</h1>
                     <p className="mt-1 text-[13px] text-text-muted truncate">{meta}{meta && site && ' · '}{site && <a href={site} target="_blank" rel="noopener noreferrer" className="hover:underline underline-offset-4">{client.website!.replace(/^https?:\/\/(www\.)?|\/$/gi, '')}</a>}</p>
                 </div>
                 <div className="flex items-center gap-1">
@@ -132,7 +132,7 @@ export default function ClientDetail({ client, me }: { client: Client; me: Emplo
                             <PopMenuItem danger onClick={() => setDeleteStep(1)}>{t('common.delete')}</PopMenuItem>
                         </PopMenu>
                     )}
-                    <button type="button" onClick={note} className="btn-dark h-10 ml-2"><Plus size={15} /> {t('clients.activity')}</button>
+                    <button type="button" onClick={note} className="btn-secondary h-9 ml-2"><Plus size={15} /> {t('clients.activity')}</button>
                 </div>
             </header>
 
@@ -175,7 +175,7 @@ export default function ClientDetail({ client, me }: { client: Client; me: Emplo
                                         <RichTextEditor value={about} onChange={setAbout} minHeight={120} compact autoFocus />
                                         <div className="flex justify-end gap-2 mt-3">
                                             <button type="button" onClick={() => setAbout(null)} className="btn-ghost">{t('common.cancel')}</button>
-                                            <button type="button" onClick={saveAbout} className="btn-dark h-10">{t('common.save')}</button>
+                                            <button type="button" onClick={saveAbout} className="btn-dark h-9">{t('common.save')}</button>
                                         </div>
                                     </>
                                 )}
@@ -210,7 +210,7 @@ export default function ClientDetail({ client, me }: { client: Client; me: Emplo
                     {invoices.length === 0 ? <p className="text-[13px] text-text-muted">{t('clients.noInvoices')}</p> : <p className="mb-4 text-[13px] text-text-muted">{t('clients.revenue')} <span className="font-semibold text-text-primary tabular-nums">{money(revenueNet(invoices))}</span></p>}
                     <div className="mx-3">
                         {invoices.map(i => (
-                            <Link key={i.id} href={`/projekte/${i.project_id}?tab=rechnung`} className="flex items-center gap-4 px-3 -mx-3 min-h-[60px] py-2 rounded-xl hover:bg-hover transition-colors">
+                            <Link key={i.id} href={`/projekte/${i.project_id}?tab=rechnung`} className="flex items-center gap-4 px-3 -mx-3 min-h-[60px] py-2 rounded-sm hover:bg-hover transition-colors">
                                 <span className="flex-1 min-w-0">
                                     <span className="block truncate text-[13px] font-medium text-text-primary">{i.invoice_number || t('clients.invoice.draft')}</span>
                                     <span className="block truncate text-[12px] text-text-muted">{projects.find(p => p.id === i.project_id)?.title}</span>

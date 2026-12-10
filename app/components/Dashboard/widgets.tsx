@@ -79,8 +79,7 @@ export function TodayPlan({ week, absences }: { week: ResourceAllocation[]; abse
             {plan && (plan.planned > 0 || booked > 0) && (
                 <div className="flex flex-wrap items-center gap-x-10 gap-y-3 mt-4 px-6 py-4 rounded-2xl bg-subtle">
                     <div>
-                        <p className="text-[12px] text-text-muted">{t('dashboard.plannedToday')}</p>
-                        <p className="mt-1 flex items-baseline gap-3">
+                        <p className="flex items-baseline gap-3">
                             <span className="text-[22px] font-semibold leading-none text-text-primary tabular-nums">{fmtHours(plan.planned)} h</span>
                             {plan.over
                                 ? <span className="text-[13px] text-danger-text">{t('dashboard.overTarget', { hours: fmtHours(plan.planned - plan.capacity) })}</span>
@@ -127,7 +126,7 @@ export function TodayEvents({ events }: { events: DayEvent[] }) {
                 })}
                 {syncErrors.length > 0 && <p className="mt-2 text-[12px] text-warning-text">{t('dashboard.syncError')}</p>}
             </Scroll>
-            <button onClick={() => router.push('/kalender')} className="btn-secondary bg-surface w-full justify-center mt-4">{t('dashboard.openCalendar')}</button>
+            <button onClick={() => router.push('/kalender')} className="btn-secondary w-full justify-center mt-4">{t('dashboard.openCalendar')}</button>
         </>
     );
 }
@@ -291,7 +290,7 @@ export function BookedToday() {
             </Scroll>
             <div className="flex items-center justify-between gap-3 mt-4">
                 <span className="text-[13px] text-text-muted">{t('dashboard.total')} <span className="ml-1 font-semibold text-text-primary tabular-nums">{fmtHours(total)} h</span></span>
-                <button onClick={() => setModal({})} className="btn-secondary bg-surface h-9 py-0"><Plus size={14} /> {t('dashboard.book')}</button>
+                <button onClick={() => setModal({})} className="btn-secondary h-9 py-0"><Plus size={14} /> {t('dashboard.book')}</button>
             </div>
             {currentUser && (
                 <TimeEntryModal
@@ -345,7 +344,7 @@ export function ClockCard() {
                             <button onClick={running ? pauseShift : resumeShift} className="btn-dark h-9 px-4">
                                 {running ? <Pause size={13} fill="currentColor" /> : <Play size={13} fill="currentColor" />} {t(running ? 'clock.pause' : 'clock.resume')}
                             </button>
-                            <button onClick={stopShift} className="btn-secondary bg-surface h-9 py-0"><Square size={12} fill="currentColor" /> {t('clock.out')}</button>
+                            <button onClick={stopShift} className="btn-secondary h-9 py-0"><Square size={12} fill="currentColor" /> {t('clock.out')}</button>
                         </>
                     )}
             </div>

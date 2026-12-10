@@ -68,7 +68,7 @@ export default function ContactModal({ isOpen, onClose, onSave, contact }: {
                 {field('phone', { type: 'tel' })}
                 <div className="flex justify-end gap-2 pt-1">
                     <button type="button" onClick={onClose} className="btn-ghost">{t('common.cancel')}</button>
-                    <button type="submit" disabled={saving} className="btn-dark h-10">{t('common.save')}</button>
+                    <button type="submit" disabled={saving} className="btn-dark h-9">{t('common.save')}</button>
                 </div>
             </form>
         </div>,

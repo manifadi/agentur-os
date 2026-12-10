@@ -1,6 +1,8 @@
 'use client';
 import React, { useState, useMemo } from 'react';
-import { Download, Users, User, Calendar, Folder, Building2, Clock, Pencil, Trash2, Plus, FileText, ArrowRight, ArrowLeft, Pause } from 'lucide-react';
+import { useTranslation } from 'react-i18next';
+import { Folder, Building2, Pencil, Trash2 } from 'lucide-react';
+import { toast } from 'sonner';
 import { useApp } from '../../context/AppContext';
 import { supabase } from '../../supabaseClient';
 import { TimeEntry, Employee, AttendanceEntry } from '../../types';
@@ -10,6 +12,7 @@ import {
     buildCsv, buildAttendanceCsv, buildTimeEntriesCsv, downloadCsv,
 } from '../../utils/reporting';
 import { useRealtimeTable } from '../../hooks/useRealtimeTable';
+import { BudgetBar } from '../Projects/ProjectList';
 import UserAvatar from '../UI/UserAvatar';
 import { useLocalStorage } from '../../hooks/useLocalStorage';
 import ViewSwitcher from '../UI/ViewSwitcher';
@@ -26,10 +29,10 @@ interface Props {
 }
 
 export default function ReportingPage({ currentUser }: Props) {
+    const { t, i18n } = useTranslation();
     const { employees, projects, clients } = useApp();
     const isAdmin = currentUser.role === 'admin';
     const orgId = currentUser.organization_id;
-    const meId = currentUser.id;
 
     const [mode, setMode] = useLocalStorage<Mode>('reporting:mode', 'me');
     const [rangeMode, setRangeMode] = useLocalStorage<RangeMode>('reporting:rangeMode', 'week');
@@ -77,12 +80,12 @@ export default function ReportingPage({ currentUser }: Props) {
         value: p.id,
         label: p.title,
         // Untere Zeile exakt: "Projektnummer | Kundenname"
-        sublabel: `${p.job_number || '—'} | ${p.clients?.name || 'Kein Kunde'}`,
+        sublabel: `${p.job_number || '—'} | ${p.clients?.name || t('reporting.noClient')}`,
         // Suche matcht auch über den Kundennamen → tippt man einen Kunden,
         // erscheinen alle seine Projekte.
         searchText: `${p.title} ${p.job_number || ''} ${p.clients?.name || ''}`.toLowerCase(),
         leading: <LeadingBadge icon={Folder} />,
-    })), [sortedProjects]);
+    })), [sortedProjects, t]);
 
     const clientOptions: SearchableOption[] = useMemo(() => sortedClients.map(c => ({
         value: c.id,
@@ -116,10 +119,10 @@ export default function ReportingPage({ currentUser }: Props) {
     // Bei offenem freien Zeitraum den Label-Text sprechender machen
     const rangeLabel = useMemo(() => {
         if (rangeMode === 'custom' && !customFrom) {
-            return customTo ? `Gesamt bis ${formatRangeLabel(to, to)}` : 'Gesamter Zeitraum';
+            return customTo ? t('reporting.totalUntil', { date: formatRangeLabel(to, to) }) : t('reporting.allTime');
         }
         return formatRangeLabel(from, to);
-    }, [rangeMode, customFrom, customTo, from, to]);
+    }, [rangeMode, customFrom, customTo, from, to, t]);
 
     const fromIso = useMemo(() => isoDate(from), [from]);
     const toIso = useMemo(() => isoDate(to), [to]);
@@ -188,151 +191,89 @@ export default function ReportingPage({ currentUser }: Props) {
     const handleDeleteAttendance = async () => {
         if (!attToDelete) return;
         const { error } = await supabase.from('attendance_entries').delete().eq('id', attToDelete.id);
-        if (error) { /* toast handled globally elsewhere */ }
+        if (error) { toast.error(t('reporting.deleteError')); return; }
         setAttToDelete(null);
         attQuery.refresh();
     };
 
     const canEditAttendance = effectiveMode === 'me' || (effectiveMode === 'employee' && isAdmin);
 
+    const loading = timeQuery.loading || attQuery.loading;
+
     return (
-        <div className="flex flex-col h-full" style={{ background: 'var(--bg-app)' }}>
-            {/* Header */}
-            <div className="px-6 py-4 flex flex-wrap items-center gap-3 shrink-0" style={{ borderBottom: '1px solid var(--border-default)', background: 'var(--bg-surface)' }}>
-                <div className="flex-1 min-w-0">
-                    <h1 className="text-xl font-bold leading-tight" style={{ color: 'var(--text-primary)' }}>Reporting</h1>
-                    <p className="text-[10px] font-bold uppercase tracking-widest mt-0.5" style={{ color: 'var(--text-muted)' }}>
-                        Anwesenheit, Projekte & Kunden
-                    </p>
-                </div>
-
-                {/* Modus */}
-                <ViewSwitcher<Mode>
-                    options={[
-                        { value: 'me', label: 'Ich', icon: User },
-                        ...(isAdmin ? [{ value: 'employee' as Mode, label: 'Mitarbeiter', icon: Users }] : []),
-                        { value: 'project', label: 'Projekt', icon: Folder },
-                        { value: 'client', label: 'Kunde', icon: Building2 },
-                    ]}
-                    value={effectiveMode}
-                    onChange={setMode}
-                />
-
-                {/* Zeitraum */}
-                <ViewSwitcher<RangeMode>
-                    options={[
-                        { value: 'week', label: 'Woche' },
-                        { value: 'month', label: 'Monat' },
-                        { value: 'custom', label: 'Frei' },
-                    ]}
-                    value={rangeMode}
-                    onChange={setRangeMode}
-                />
-
-                {/* Navigation oder freie Datums-Picker */}
-                {rangeMode === 'custom' ? (
-                    <div className="flex items-center gap-2">
-                        <input type="date" value={customFrom} max={customTo} onChange={e => setCustomFrom(e.target.value)}
-                            className="px-2.5 py-1.5 rounded-lg text-xs font-semibold bg-subtle border border-default text-text-primary focus:outline-none focus:ring-2 focus:ring-accent-subtle focus:border-accent" />
-                        <span className="text-xs text-text-muted">–</span>
-                        <input type="date" value={customTo} min={customFrom} onChange={e => setCustomTo(e.target.value)}
-                            className="px-2.5 py-1.5 rounded-lg text-xs font-semibold bg-subtle border border-default text-text-primary focus:outline-none focus:ring-2 focus:ring-accent-subtle focus:border-accent" />
-                    </div>
-                ) : (
-                    <PeriodNavigator
-                        onPrev={() => navigate(-1)}
-                        onNext={() => navigate(1)}
-                        centerLabel={rangeMode === 'week'
-                            ? `KW ${getWeekNumber(from)}`
-                            : from.toLocaleDateString('de-DE', { month: 'long', year: 'numeric' })}
-                        hoverLabel={rangeMode === 'week' ? 'Aktuelle Woche' : 'Aktueller Monat'}
-                        onCenterClick={goNow}
-                        centerMinWidth={132}
-                        centerTitle="Aktuellen Zeitraum auswählen"
+        <div className="page">
+            <div className="page-head">
+                <h1 className="ds-display">{t('reporting.title')}</h1>
+                <div className="flex flex-wrap items-center gap-3">
+                    <ViewSwitcher<RangeMode>
+                        options={(['week', 'month', 'custom'] as RangeMode[]).map(v => ({ value: v, label: t(`reporting.range.${v}`) }))}
+                        value={rangeMode}
+                        onChange={setRangeMode}
                     />
-                )}
-            </div>
-
-            {/* Sub-Header: Entitäts-Picker + Range-Label */}
-            <div className="px-6 py-2.5 flex flex-wrap items-center gap-3" style={{ borderBottom: '1px solid var(--border-subtle)', background: 'var(--bg-surface)' }}>
-                {effectiveMode === 'employee' && (
-                    <SearchableSelect value={selectedEmployeeId} onChange={setSelectedEmployeeId}
-                        placeholder="Mitarbeiter suchen…" emptyText="Kein Mitarbeiter gefunden"
-                        options={employeeOptions} minWidth={260} />
-                )}
-                {effectiveMode === 'project' && (
-                    <SearchableSelect value={selectedProjectId} onChange={setSelectedProjectId}
-                        placeholder="Projekt oder Kunde suchen…" emptyText="Kein Projekt gefunden"
-                        options={projectOptions} minWidth={300} />
-                )}
-                {effectiveMode === 'client' && (
-                    <SearchableSelect value={selectedClientId} onChange={setSelectedClientId}
-                        placeholder="Kunde suchen…" emptyText="Kein Kunde gefunden"
-                        options={clientOptions} minWidth={260} />
-                )}
-
-                <div className="flex items-center gap-2 text-xs ml-auto" style={{ color: 'var(--text-muted)' }}>
-                    <Calendar size={12} />
-                    <span className="font-semibold">{rangeLabel}</span>
-                    {(timeQuery.loading || attQuery.loading) && <span className="italic">· Lade…</span>}
-                </div>
-            </div>
-
-            {/* Body */}
-            <div className="flex-1 overflow-y-auto p-6">
-                {(effectiveMode === 'me' || effectiveMode === 'employee') ? (
-                    targetEmployee ? (
-                        <div className="space-y-8 max-w-5xl mx-auto">
-                            <AttendanceSection
-                                employeeName={targetEmployee.name}
-                                entries={attendance}
-                                from={from}
-                                to={to}
-                                canEdit={canEditAttendance}
-                                onAdd={() => { setAttToEdit(null); setAttModalOpen(true); }}
-                                onEdit={(e) => { setAttToEdit(e); setAttModalOpen(true); }}
-                                onDelete={(e) => setAttToDelete(e)}
-                            />
-                            <ProjectTimeReport
-                                employee={targetEmployee}
-                                entries={timeEntries}
-                                from={from}
-                                to={to}
-                                rangeMode={rangeMode}
-                                projects={projects}
-                            />
+                    {rangeMode === 'custom' ? (
+                        <div className="flex items-center gap-2">
+                            <input type="date" aria-label={t('reporting.from')} value={customFrom} max={customTo} onChange={e => setCustomFrom(e.target.value)} className="input-field !w-auto !text-[13px]" />
+                            <span className="text-[13px] text-text-muted">–</span>
+                            <input type="date" aria-label={t('reporting.to')} value={customTo} min={customFrom} onChange={e => setCustomTo(e.target.value)} className="input-field !w-auto !text-[13px]" />
                         </div>
                     ) : (
-                        <EmptyState text="Bitte einen Mitarbeiter auswählen." />
-                    )
-                ) : effectiveMode === 'project' ? (
-                    selectedProjectId ? (
-                        <ScopedReport
-                            entries={timeEntries}
-                            groupBy="employee"
-                            employees={orgEmployees}
-                            projects={projects}
-                            from={from}
-                            title={sortedProjects.find(p => p.id === selectedProjectId)?.title || 'Projekt'}
+                        <PeriodNavigator
+                            onPrev={() => navigate(-1)}
+                            onNext={() => navigate(1)}
+                            centerLabel={rangeMode === 'week' ? t('reporting.weekNo', { week: getWeekNumber(from) }) : from.toLocaleDateString(i18n.language, { month: 'long', year: 'numeric' })}
+                            hoverLabel={t(rangeMode === 'week' ? 'reporting.thisWeek' : 'reporting.thisMonth')}
+                            onCenterClick={goNow}
+                            centerMinWidth={132}
+                            prevTitle={t('reporting.prev')}
+                            nextTitle={t('reporting.next')}
                         />
-                    ) : (
-                        <EmptyState text="Bitte ein Projekt auswählen." />
-                    )
-                ) : (
-                    selectedClientId ? (
-                        <ScopedReport
-                            entries={timeEntries}
-                            groupBy="project"
-                            employees={orgEmployees}
-                            projects={projects}
-                            from={from}
-                            title={sortedClients.find(c => c.id === selectedClientId)?.name || 'Kunde'}
-                        />
-                    ) : (
-                        <EmptyState text="Bitte einen Kunden auswählen." />
-                    )
-                )}
+                    )}
+                </div>
             </div>
+
+            <div className="flex flex-wrap items-center gap-x-4 gap-y-3 mb-6">
+                <div className="flex flex-wrap gap-2">
+                    {((isAdmin ? ['me', 'employee', 'project', 'client'] : ['me', 'project', 'client']) as Mode[]).map(m => (
+                        <button key={m} type="button" onClick={() => setMode(m)} aria-pressed={effectiveMode === m} className={`filter-pill ${effectiveMode === m ? 'active' : ''}`}>{t(`reporting.mode.${m}`)}</button>
+                    ))}
+                </div>
+                {effectiveMode === 'employee' && (
+                    <SearchableSelect value={selectedEmployeeId} onChange={setSelectedEmployeeId} placeholder={t('reporting.findEmployee')} emptyText={t('reporting.noResults')} options={employeeOptions} minWidth={260} />
+                )}
+                {effectiveMode === 'project' && (
+                    <SearchableSelect value={selectedProjectId} onChange={setSelectedProjectId} placeholder={t('reporting.findProject')} emptyText={t('reporting.noResults')} options={projectOptions} minWidth={300} />
+                )}
+                {effectiveMode === 'client' && (
+                    <SearchableSelect value={selectedClientId} onChange={setSelectedClientId} placeholder={t('reporting.findClient')} emptyText={t('reporting.noResults')} options={clientOptions} minWidth={260} />
+                )}
+                <span className="ml-auto text-[13px] text-text-muted tabular-nums">{loading ? t('common.loading') : rangeLabel}</span>
+            </div>
+
+            {effectiveMode === 'me' || effectiveMode === 'employee' ? (
+                targetEmployee ? (
+                    <div className="grid grid-cols-1 xl:grid-cols-[minmax(0,1fr)_380px] gap-6 items-start">
+                        <ProjectTimeReport employee={targetEmployee} entries={timeEntries} from={from} to={to} projects={projects} />
+                        <AttendanceSection
+                            employeeName={targetEmployee.name}
+                            entries={attendance}
+                            from={from}
+                            to={to}
+                            canEdit={canEditAttendance}
+                            onAdd={() => { setAttToEdit(null); setAttModalOpen(true); }}
+                            onEdit={(e) => { setAttToEdit(e); setAttModalOpen(true); }}
+                            onDelete={(e) => setAttToDelete(e)}
+                        />
+                    </div>
+                ) : <EmptyState text={t('reporting.pickEmployee')} />
+            ) : effectiveMode === 'project' ? (
+                selectedProjectId
+                    ? <ScopedReport entries={timeEntries} groupBy="employee" employees={orgEmployees} projects={projects} from={from} title={sortedProjects.find(p => p.id === selectedProjectId)?.title || 'Projekt'} />
+                    : <EmptyState text={t('reporting.pickProject')} />
+            ) : (
+                selectedClientId
+                    ? <ScopedReport entries={timeEntries} groupBy="project" employees={orgEmployees} projects={projects} from={from} title={sortedClients.find(c => c.id === selectedClientId)?.name || 'Kunde'} />
+                    : <EmptyState text={t('reporting.pickClient')} />
+            )}
 
             {/* Anwesenheits-Korrektur */}
             {targetEmployee && orgId && (
@@ -347,10 +288,10 @@ export default function ReportingPage({ currentUser }: Props) {
             )}
             <ConfirmModal
                 isOpen={!!attToDelete}
-                title="Stempelzeit löschen?"
-                message="Dieser Anwesenheits-Eintrag wird dauerhaft entfernt."
+                title={t('reporting.deleteTitle')}
+                message={t('reporting.deleteText')}
                 type="danger"
-                confirmText="Löschen"
+                confirmText={t('common.delete')}
                 onConfirm={handleDeleteAttendance}
                 onCancel={() => setAttToDelete(null)}
             />
@@ -372,6 +313,7 @@ function AttendanceSection({
     onEdit: (e: AttendanceEntry) => void;
     onDelete: (e: AttendanceEntry) => void;
 }) {
+    const { t, i18n } = useTranslation();
     const stats = useMemo(() => aggregateAttendance(entries, from, to), [entries, from, to]);
 
     const handleExport = () => {
@@ -380,89 +322,42 @@ function AttendanceSection({
     };
 
     return (
-        <div className="space-y-4">
-            <div className="flex items-center gap-2">
-                <Clock size={15} style={{ color: 'var(--accent)' }} />
-                <h2 className="text-sm font-bold uppercase tracking-widest" style={{ color: 'var(--text-secondary)' }}>Anwesenheit (Stempeluhr)</h2>
-            </div>
-
-            <div className="grid grid-cols-3 gap-4">
-                <KpiCard label="Eingestempelt" value={`${formatHours(stats.totalHours)} h`} sub={`${stats.sessions.length} Sessions`} />
-                <KpiCard label="Tage anwesend" value={String(stats.days.length)} sub="mit Stempelzeit" />
-                <KpiCard label="Ø pro Tag" value={stats.days.length ? `${formatHours(stats.totalHours / stats.days.length)} h` : '–'} />
-            </div>
-
-            <Card title="Stempelzeiten" right={
-                <div className="flex items-center gap-2">
-                    {canEdit && (
-                        <button onClick={onAdd} className="flex items-center gap-1.5 text-xs font-bold px-3 py-1.5 rounded-lg"
-                            style={{ background: 'var(--accent)', color: 'var(--accent-text)' }}>
-                            <Plus size={12} /> Nachtragen
-                        </button>
-                    )}
-                    <button onClick={handleExport} className="flex items-center gap-1.5 text-xs font-bold px-3 py-1.5 rounded-lg"
-                        style={{ background: 'var(--bg-subtle)', color: 'var(--text-secondary)', border: '1px solid var(--border-default)' }}>
-                        <Download size={12} /> CSV
-                    </button>
-                </div>
-            }>
-                {stats.days.length === 0 ? (
-                    <p className="text-xs italic" style={{ color: 'var(--text-muted)' }}>Keine Stempelzeiten in diesem Zeitraum.</p>
-                ) : (
-                    <div className="space-y-4">
-                        {stats.days.map(day => {
-                            const dt = new Date(day.date);
-                            return (
-                                <div key={day.date}>
-                                    <div className="flex items-center justify-between mb-1.5">
-                                        <div className="text-xs font-bold" style={{ color: 'var(--text-primary)' }}>
-                                            {dt.toLocaleDateString('de-DE', { weekday: 'long', day: '2-digit', month: '2-digit' })}
-                                        </div>
-                                        <div className="text-xs font-bold tabular-nums" style={{ color: 'var(--text-secondary)' }}>{formatHours(day.hours)} h</div>
-                                    </div>
-                                    <div className="space-y-1.5">
-                                        {buildAttendanceSegments(day.sessions).map((seg, i) => (
-                                            seg.type === 'work' && seg.session ? (
-                                                <div key={i} className="group flex items-center gap-3 px-3 py-2 rounded-lg"
-                                                    style={{ background: 'var(--bg-subtle)', border: '1px solid var(--border-default)' }}>
-                                                    <span className="flex flex-col items-center shrink-0">
-                                                        <ArrowRight size={11} style={{ color: 'var(--color-success)', transform: 'translateX(2px)' }} strokeWidth={2.5} />
-                                                        <ArrowLeft size={11} style={{ color: 'var(--color-danger)', transform: 'translateX(-2px)' }} strokeWidth={2.5} />
-                                                    </span>
-                                                    <span className="text-xs tabular-nums font-semibold" style={{ color: 'var(--text-primary)' }}>
-                                                        {fmtClock(seg.session.clock_in)} – {seg.session.clock_out ? fmtClock(seg.session.clock_out) : <span style={{ color: 'var(--color-success)' }}>läuft…</span>}
-                                                    </span>
-                                                    <span className="text-[11px] tabular-nums" style={{ color: 'var(--text-muted)' }}>
-                                                        {formatHours(attendanceHours(seg.session))} h
-                                                    </span>
-                                                    {seg.session.note && <span className="text-[11px] truncate" style={{ color: 'var(--text-muted)' }}>· {seg.session.note}</span>}
-                                                    {canEdit && (
-                                                        <div className="ml-auto flex items-center gap-0.5 opacity-0 group-hover:opacity-100 transition">
-                                                            <button onClick={() => onEdit(seg.session!)} title="Bearbeiten" className="p-1 rounded" style={{ color: 'var(--text-muted)' }}><Pencil size={13} /></button>
-                                                            <button onClick={() => onDelete(seg.session!)} title="Löschen" className="p-1 rounded" style={{ color: 'var(--text-muted)' }}><Trash2 size={13} /></button>
-                                                        </div>
-                                                    )}
-                                                </div>
-                                            ) : (
-                                                <div key={i} className="flex items-center gap-3 px-3 py-2 rounded-lg">
-                                                    <span className="shrink-0">
-                                                        <Pause size={11} style={{ color: 'var(--color-warning)' }} fill="currentColor" />
-                                                    </span>
-                                                    <span className="text-xs tabular-nums font-medium" style={{ color: 'var(--text-muted)' }}>
-                                                        {fmtClock(seg.start)} – {seg.end ? fmtClock(seg.end) : '…'}
-                                                    </span>
-                                                    <span className="text-[11px] tabular-nums" style={{ color: 'var(--text-placeholder)' }}>Pause</span>
-                                                </div>
-                                            )
-                                        ))}
-                                    </div>
-                                </div>
-                            );
-                        })}
+        <Card title={t('reporting.attendance')} right={<CsvButton onClick={handleExport} />}>
+            <Figures items={[
+                [t('reporting.clockedIn'), `${formatHours(stats.totalHours)} h`],
+                [t('reporting.days'), String(stats.days.length)],
+                [t('reporting.perDay'), stats.days.length ? `${formatHours(stats.totalHours / stats.days.length)} h` : '–'],
+            ]} />
+            {stats.days.map(day => (
+                <div key={day.date} className="py-4 border-t border-subtle">
+                    <div className="flex items-center justify-between text-[13px] font-semibold text-text-primary">
+                        {new Date(day.date).toLocaleDateString(i18n.language, { weekday: 'long', day: '2-digit', month: '2-digit' })}
+                        <span className="tabular-nums">{formatHours(day.hours)} h</span>
                     </div>
-                )}
-            </Card>
-        </div>
+                    {buildAttendanceSegments(day.sessions).map((seg, i) => seg.type === 'work' && seg.session ? (
+                        <div key={i} className="group flex items-center gap-3 min-h-[32px] text-[13px] text-text-secondary">
+                            <span className="tabular-nums whitespace-nowrap">
+                                {fmtClock(seg.session.clock_in)} – {seg.session.clock_out ? fmtClock(seg.session.clock_out) : t('reporting.running')}
+                            </span>
+                            {seg.session.note && <span className="min-w-0 truncate text-text-muted" title={seg.session.note}>{seg.session.note}</span>}
+                            {canEdit && (
+                                <span className="ml-auto flex opacity-0 group-hover:opacity-100 focus-within:opacity-100 transition-opacity">
+                                    <button type="button" onClick={() => onEdit(seg.session!)} title={t('common.edit')} aria-label={t('common.edit')} className="side-icon-btn !w-8 !h-8"><Pencil size={14} /></button>
+                                    <button type="button" onClick={() => onDelete(seg.session!)} title={t('common.delete')} aria-label={t('common.delete')} className="side-icon-btn !w-8 !h-8"><Trash2 size={14} /></button>
+                                </span>
+                            )}
+                            <span className={`tabular-nums text-text-muted whitespace-nowrap ${canEdit ? '' : 'ml-auto'}`}>{formatHours(attendanceHours(seg.session))} h</span>
+                        </div>
+                    ) : (
+                        <div key={i} className="flex items-center gap-3 min-h-[32px] text-[13px] text-text-muted">
+                            <span className="tabular-nums whitespace-nowrap">{fmtClock(seg.start)} – {seg.end ? fmtClock(seg.end) : '…'}</span>
+                            {t('reporting.break')}
+                        </div>
+                    ))}
+                </div>
+            ))}
+            {canEdit && <button type="button" onClick={onAdd} className="btn-secondary w-full mt-1">{t('reporting.addAttendance')}</button>}
+        </Card>
     );
 }
 
@@ -470,16 +365,15 @@ function AttendanceSection({
 //  Projektzeit eines Mitarbeiters (Ich / Mitarbeiter)
 // ─────────────────────────────────────────────────────────────────────
 function ProjectTimeReport({
-    employee, entries, from, to, rangeMode, projects,
+    employee, entries, from, to, projects,
 }: {
     employee: Employee;
     entries: TimeEntry[];
     from: Date; to: Date;
-    rangeMode: RangeMode;
     projects: any[];
 }) {
+    const { t } = useTranslation();
     const schedule = employee.weekly_schedule || defaultSchedule(employee.weekly_hours);
-    const weeklyTarget = schedule.reduce((s, h) => s + h, 0);
     const stats = useMemo(() => aggregatePeriod(entries, from, to, schedule, projects), [entries, from, to, schedule, projects]);
 
     const handleExport = () => {
@@ -488,43 +382,21 @@ function ProjectTimeReport({
     };
 
     return (
-        <div className="space-y-4">
-            <div className="flex items-center gap-2">
-                <FileText size={15} style={{ color: 'var(--accent)' }} />
-                <h2 className="text-sm font-bold uppercase tracking-widest" style={{ color: 'var(--text-secondary)' }}>Projektzeit</h2>
-            </div>
-
-            <div className="grid grid-cols-3 gap-4">
-                <KpiCard label="Erfasst" value={`${formatHours(stats.totalHours)} h`} sub={`${entries.length} Buchungen`} />
-                <KpiCard label="Soll" value={`${formatHours(stats.targetHours)} h`} sub={`${weeklyTarget}h / Woche`} />
-                <KpiCard label="Differenz"
-                    value={`${stats.deltaHours >= 0 ? '+' : ''}${formatHours(stats.deltaHours)} h`}
-                    sub={`${stats.deltaPct >= 0 ? '+' : ''}${Math.round(stats.deltaPct * 100)}%`}
-                    tone={stats.deltaHours >= 0 ? 'positive' : 'negative'} />
-            </div>
-
-            <Card title="Tages-Verteilung" right={
-                <button onClick={handleExport} className="flex items-center gap-1.5 text-xs font-bold px-3 py-1.5 rounded-lg"
-                    style={{ background: 'var(--bg-subtle)', color: 'var(--text-secondary)', border: '1px solid var(--border-default)' }}>
-                    <Download size={12} /> CSV
-                </button>
-            }>
-                {stats.days.length > 0 && stats.days.length <= 62
-                    ? <DayBars days={stats.days} schedule={schedule} />
-                    : <p className="text-xs italic" style={{ color: 'var(--text-muted)' }}>
-                        Zeitraum zu groß für die Tagesansicht – siehe Projekt-Verteilung &amp; Einzelbuchungen.
-                    </p>}
+        <div className="space-y-6 min-w-0">
+            <Card title={t('reporting.projectTime')} right={<CsvButton onClick={handleExport} />}>
+                <Figures items={[
+                    [t('reporting.logged'), `${formatHours(stats.totalHours)} h`],
+                    [t('reporting.target'), `${formatHours(stats.targetHours)} h`],
+                    [t('reporting.difference'), `${stats.deltaHours > 0 ? '+' : ''}${formatHours(stats.deltaHours)} h`],
+                ]} />
+                {stats.days.length > 0 && stats.days.length <= 62 && stats.totalHours > 0 && <DayBars days={stats.days} schedule={schedule} />}
             </Card>
-
-            <Card title="Projekt-Verteilung">
-                {stats.projects.length === 0
-                    ? <p className="text-xs italic" style={{ color: 'var(--text-muted)' }}>Keine Buchungen in diesem Zeitraum.</p>
-                    : <ProjectBars projects={stats.projects} total={stats.totalHours} />}
-            </Card>
-
-            <Card title="Einzelbuchungen">
-                <EntriesTable entries={entries} showProject showEmployee={false} />
-            </Card>
+            {stats.projects.length > 0 && (
+                <Card title={t('reporting.byProject')}>
+                    <RankBars items={stats.projects.map(p => ({ id: p.projectId, label: p.projectTitle, sub: p.clientName, hours: p.hours, pct: p.pct }))} />
+                </Card>
+            )}
+            {entries.length > 0 && <Card title={t('reporting.entries')} flush><EntriesTable entries={entries} showProject showEmployee={false} /></Card>}
         </div>
     );
 }
@@ -542,6 +414,7 @@ function ScopedReport({
     from: Date;
     title: string;
 }) {
+    const { t } = useTranslation();
     const total = entries.reduce((s, e) => s + Number(e.hours || 0), 0);
 
     const groups = useMemo(() => {
@@ -552,19 +425,19 @@ function ScopedReport({
                 const id = e.employee_id;
                 const cur = map.get(id);
                 if (cur) cur.hours += Number(e.hours || 0);
-                else map.set(id, { id, label: emp?.name || '(unbekannt)', sub: emp?.job_title, hours: Number(e.hours || 0) });
+                else map.set(id, { id, label: emp?.name || t('reporting.unknown'), sub: emp?.job_title, hours: Number(e.hours || 0) });
             } else {
                 const proj = e.projects || projects.find(p => p.id === e.project_id);
                 const id = e.project_id;
                 const cur = map.get(id);
                 if (cur) cur.hours += Number(e.hours || 0);
-                else map.set(id, { id, label: proj?.title || '(unbekanntes Projekt)', sub: (proj as any)?.clients?.name, hours: Number(e.hours || 0) });
+                else map.set(id, { id, label: proj?.title || t('reporting.unknown'), sub: (proj as any)?.clients?.name, hours: Number(e.hours || 0) });
             }
         }
         return Array.from(map.values())
             .map(g => ({ ...g, pct: total > 0 ? g.hours / total : 0 }))
             .sort((a, b) => b.hours - a.hours);
-    }, [entries, groupBy, employees, projects, total]);
+    }, [entries, groupBy, employees, projects, total, t]);
 
     const handleExport = () => {
         const csv = buildTimeEntriesCsv(entries, employees, projects);
@@ -572,28 +445,17 @@ function ScopedReport({
         downloadCsv(csv, `${scope}_${title.replace(/\s+/g, '_')}_${isoDate(from)}.csv`);
     };
 
+    if (!entries.length) return <EmptyState text={t('reporting.noEntries')} />;
     return (
-        <div className="space-y-6 max-w-5xl mx-auto">
-            <div className="grid grid-cols-3 gap-4">
-                <KpiCard label="Gesamt erfasst" value={`${formatHours(total)} h`} sub={`${entries.length} Buchungen`} />
-                <KpiCard label={groupBy === 'employee' ? 'Mitarbeiter' : 'Projekte'} value={String(groups.length)} />
-                <KpiCard label="Ø pro Buchung" value={entries.length ? `${formatHours(total / entries.length)} h` : '–'} />
-            </div>
-
-            <Card title={groupBy === 'employee' ? 'Verteilung nach Mitarbeiter' : 'Verteilung nach Projekt'} right={
-                <button onClick={handleExport} className="flex items-center gap-1.5 text-xs font-bold px-3 py-1.5 rounded-lg"
-                    style={{ background: 'var(--bg-subtle)', color: 'var(--text-secondary)', border: '1px solid var(--border-default)' }}>
-                    <Download size={12} /> CSV
-                </button>
-            }>
-                {groups.length === 0
-                    ? <p className="text-xs italic" style={{ color: 'var(--text-muted)' }}>Keine Buchungen in diesem Zeitraum.</p>
-                    : <RankBars items={groups} />}
+        <div className="space-y-6">
+            <Card title={t(groupBy === 'employee' ? 'reporting.byEmployee' : 'reporting.byProject')} right={<CsvButton onClick={handleExport} />}>
+                <Figures items={[
+                    [t('reporting.logged'), `${formatHours(total)} h`],
+                    [t(groupBy === 'employee' ? 'reporting.people' : 'reporting.projects'), String(groups.length)],
+                ]} />
+                <RankBars items={groups} />
             </Card>
-
-            <Card title="Einzelbuchungen">
-                <EntriesTable entries={entries} showProject={groupBy === 'project'} showEmployee />
-            </Card>
+            <Card title={t('reporting.entries')} flush><EntriesTable entries={entries} showProject={groupBy === 'project'} showEmployee /></Card>
         </div>
     );
 }
@@ -603,62 +465,80 @@ function ScopedReport({
 // ─────────────────────────────────────────────────────────────────────
 function LeadingBadge({ icon: Icon }: { icon: React.ComponentType<any> }) {
     return (
-        <span className="w-8 h-8 rounded-full flex items-center justify-center shrink-0"
-            style={{ background: 'var(--bg-subtle)', border: '1px solid var(--border-default)' }}>
-            <Icon size={14} style={{ color: 'var(--text-muted)' }} />
+        <span className="w-7 h-7 rounded-sm flex items-center justify-center shrink-0 bg-hover text-text-muted">
+            <Icon size={14} />
         </span>
     );
 }
 
 function EmptyState({ text }: { text: string }) {
+    return <div className="card empty-state"><div className="empty-state-title !mb-0">{text}</div></div>;
+}
+
+function CsvButton({ onClick }: { onClick: () => void }) {
+    const { t } = useTranslation();
+    return <button type="button" onClick={onClick} className="btn-ghost !px-3">{t('reporting.csv')}</button>;
+}
+
+function Card({ title, right, flush, children }: { title: string; right?: React.ReactNode; flush?: boolean; children: React.ReactNode }) {
     return (
-        <div className="flex flex-col items-center justify-center py-24 text-center">
-            <div className="w-12 h-12 rounded-2xl flex items-center justify-center mb-3" style={{ background: 'var(--bg-subtle)', border: '1px solid var(--border-default)' }}>
-                <FileText size={20} style={{ color: 'var(--text-muted)' }} />
+        <section className="card">
+            <div className="flex items-center justify-between min-h-[68px] px-7 pt-2">
+                <h2 className="ds-title">{title}</h2>
+                {right && <div className="-mr-3">{right}</div>}
             </div>
-            <p className="text-sm font-medium" style={{ color: 'var(--text-muted)' }}>{text}</p>
-        </div>
+            <div className={flush ? 'pb-2' : 'px-7 pb-7'}>{children}</div>
+        </section>
+    );
+}
+
+/** Kennzahlen in einer Zeile: die erste ist die wichtigste. */
+function Figures({ items }: { items: [string, string][] }) {
+    return (
+        <dl className="flex flex-wrap gap-x-10 gap-y-3 mb-6">
+            {items.map(([label, value]) => (
+                <div key={label} className="flex flex-col-reverse">
+                    <dt className="text-[12px] text-text-muted">{label}</dt>
+                    <dd className="ds-heading tabular-nums">{value}</dd>
+                </div>
+            ))}
+        </dl>
     );
 }
 
 function EntriesTable({ entries, showProject, showEmployee }: { entries: TimeEntry[]; showProject: boolean; showEmployee: boolean }) {
+    const { t, i18n } = useTranslation();
     const sorted = useMemo(() => [...entries].sort((a, b) => b.date.localeCompare(a.date)), [entries]);
-    if (sorted.length === 0) {
-        return <p className="text-xs italic" style={{ color: 'var(--text-muted)' }}>Keine Buchungen.</p>;
-    }
+    const head = 'h-11 px-3 text-[11px] font-semibold uppercase tracking-[0.03em] text-text-muted whitespace-nowrap';
     return (
         <div className="overflow-x-auto">
-            <table className="w-full text-xs">
+            <table className="w-full min-w-[620px] text-left text-[13px]">
                 <thead>
-                    <tr style={{ color: 'var(--text-muted)' }} className="text-left">
-                        <th className="font-bold pb-2 pr-3">Datum</th>
-                        {showEmployee && <th className="font-bold pb-2 pr-3">Mitarbeiter</th>}
-                        {showProject && <th className="font-bold pb-2 pr-3">Projekt</th>}
-                        <th className="font-bold pb-2 pr-3 text-right">Std.</th>
-                        <th className="font-bold pb-2">Beschreibung</th>
+                    <tr className="border-y border-default">
+                        <th className={`${head} pl-7`}>{t('reporting.date')}</th>
+                        {showEmployee && <th className={head}>{t('reporting.mode.employee')}</th>}
+                        {showProject && <th className={head}>{t('reporting.mode.project')}</th>}
+                        <th className={head}>{t('reporting.description')}</th>
+                        <th className={`${head} pr-7 text-right`}>{t('reporting.hours')}</th>
                     </tr>
                 </thead>
-                <tbody className="divide-y" style={{ borderColor: 'var(--border-subtle)' }}>
-                    {sorted.map(e => {
-                        const emp = (e as any).employees;
-                        const proj = e.projects;
-                        return (
-                            <tr key={e.id}>
-                                <td className="py-2 pr-3 tabular-nums whitespace-nowrap" style={{ color: 'var(--text-secondary)' }}>
-                                    {new Date(e.date).toLocaleDateString('de-DE', { day: '2-digit', month: '2-digit', year: '2-digit' })}
+                <tbody>
+                    {sorted.map(e => (
+                        <tr key={e.id} className="h-14 border-b border-subtle last:border-0">
+                            <td className="pl-7 pr-3 tabular-nums whitespace-nowrap text-text-muted">
+                                {new Date(e.date).toLocaleDateString(i18n.language, { day: '2-digit', month: '2-digit', year: '2-digit' })}
+                            </td>
+                            {showEmployee && <td className="px-3 whitespace-nowrap text-text-primary">{(e as any).employees?.name || '–'}</td>}
+                            {showProject && (
+                                <td className="px-3 max-w-[280px]">
+                                    <span className="block truncate text-[14px] font-semibold text-text-primary">{e.projects?.title || '–'}</span>
+                                    {(e.projects as any)?.clients?.name && <span className="block truncate text-[12px] text-text-muted">{(e.projects as any).clients.name}</span>}
                                 </td>
-                                {showEmployee && <td className="py-2 pr-3 whitespace-nowrap" style={{ color: 'var(--text-primary)' }}>{emp?.name || '–'}</td>}
-                                {showProject && (
-                                    <td className="py-2 pr-3" style={{ color: 'var(--text-primary)' }}>
-                                        {proj?.title || '–'}
-                                        {(proj as any)?.clients?.name && <span className="ml-1 text-[10px]" style={{ color: 'var(--text-muted)' }}>· {(proj as any).clients.name}</span>}
-                                    </td>
-                                )}
-                                <td className="py-2 pr-3 text-right tabular-nums font-semibold" style={{ color: 'var(--text-primary)' }}>{formatHours(Number(e.hours || 0))}</td>
-                                <td className="py-2" style={{ color: 'var(--text-secondary)' }}>{e.description || <span style={{ color: 'var(--text-muted)' }}>–</span>}</td>
-                            </tr>
-                        );
-                    })}
+                            )}
+                            <td className="px-3 py-2 text-text-secondary">{e.description || <span className="text-text-placeholder">–</span>}</td>
+                            <td className="pl-3 pr-7 text-right tabular-nums font-semibold text-text-primary">{formatHours(Number(e.hours || 0))}</td>
+                        </tr>
+                    ))}
                 </tbody>
             </table>
         </div>
@@ -668,107 +548,45 @@ function EntriesTable({ entries, showProject, showEmployee }: { entries: TimeEnt
 function RankBars({ items }: { items: { id: string; label: string; sub?: string; hours: number; pct: number }[] }) {
     const max = Math.max(...items.map(i => i.hours), 1);
     return (
-        <div className="space-y-2.5">
+        <div>
             {items.map(i => (
-                <div key={i.id}>
-                    <div className="flex items-baseline justify-between mb-1">
-                        <span className="text-xs font-semibold truncate" style={{ color: 'var(--text-primary)' }}>
-                            {i.label}
-                            {i.sub && <span className="ml-1.5 text-[10px] font-normal" style={{ color: 'var(--text-muted)' }}>· {i.sub}</span>}
-                        </span>
-                        <span className="text-xs tabular-nums shrink-0 ml-2" style={{ color: 'var(--text-secondary)' }}>
-                            {formatHours(i.hours)} h <span style={{ color: 'var(--text-muted)' }}>({Math.round(i.pct * 100)}%)</span>
-                        </span>
+                <div key={i.id} className="grid grid-cols-[minmax(0,1fr)_88px] sm:grid-cols-[minmax(0,1fr)_minmax(0,1.2fr)_72px_48px] items-center gap-x-5 min-h-[56px] border-t border-subtle first:border-0 text-[13px]">
+                    <div className="min-w-0">
+                        <div className="truncate text-[14px] font-semibold text-text-primary" title={i.label}>{i.label}</div>
+                        {i.sub && <div className="truncate text-[12px] text-text-muted">{i.sub}</div>}
                     </div>
-                    <div className="h-2 rounded-full overflow-hidden" style={{ background: 'var(--border-default)' }}>
-                        <div className="h-full transition-all" style={{ width: `${(i.hours / max) * 100}%`, background: 'var(--accent)' }} />
-                    </div>
+                    <BudgetBar pct={(i.hours / max) * 100} className="hidden sm:block" />
+                    <span className="text-right tabular-nums text-text-primary">{formatHours(i.hours)} h</span>
+                    <span className="hidden sm:block text-right tabular-nums text-text-muted">{Math.round(i.pct * 100)} %</span>
                 </div>
             ))}
-        </div>
-    );
-}
-
-function Card({ title, right, children }: { title: string; right?: React.ReactNode; children: React.ReactNode }) {
-    return (
-        <div className="rounded-2xl p-5" style={{ background: 'var(--bg-card)', border: '1px solid var(--border-default)' }}>
-            <div className="flex items-center justify-between mb-4">
-                <h3 className="text-sm font-bold" style={{ color: 'var(--text-primary)' }}>{title}</h3>
-                {right}
-            </div>
-            {children}
-        </div>
-    );
-}
-
-function KpiCard({ label, value, sub, tone }: { label: string; value: string; sub?: string; tone?: 'positive' | 'negative' }) {
-    const toneColor = tone === 'positive' ? '#10B981' : tone === 'negative' ? '#EF4444' : 'var(--text-primary)';
-    return (
-        <div className="rounded-2xl p-4" style={{ background: 'var(--bg-card)', border: '1px solid var(--border-default)' }}>
-            <div className="text-[10px] font-bold uppercase tracking-widest" style={{ color: 'var(--text-muted)' }}>{label}</div>
-            <div className="text-2xl font-bold mt-1 tabular-nums" style={{ color: toneColor }}>{value}</div>
-            {sub && <div className="text-[10px] mt-0.5" style={{ color: 'var(--text-muted)' }}>{sub}</div>}
         </div>
     );
 }
 
 function DayBars({ days, schedule }: { days: { date: string; hours: number }[]; schedule: number[] }) {
-    const maxTarget = Math.max(...schedule);
-    const max = Math.max(maxTarget, ...days.map(d => d.hours), 1);
+    const { t, i18n } = useTranslation();
+    const max = Math.max(...schedule, ...days.map(d => d.hours), 1);
+    const dense = days.length > 14;
     return (
-        <div className="flex items-end gap-1.5 h-32">
+        <div className={`flex items-end ${dense ? 'gap-1' : 'gap-3'}`}>
             {days.map(d => {
                 const dt = new Date(d.date);
-                const dayIdx = (dt.getDay() + 6) % 7;
-                const target = schedule[dayIdx] ?? 0;
-                const isOffDay = target === 0;
-                const heightPct = (d.hours / max) * 100;
-                const targetPct = (target / max) * 100;
-                const dayLabel = dt.toLocaleDateString('de-AT', { weekday: 'short' });
+                const target = schedule[(dt.getDay() + 6) % 7] ?? 0;
+                const title = `${dt.toLocaleDateString(i18n.language, { weekday: 'long', day: 'numeric', month: 'long' })}: ${formatHours(d.hours)} h · ${target ? t('reporting.targetHours', { hours: formatHours(target) }) : t('reporting.dayOff')}`;
                 return (
-                    <div key={d.date} className="flex-1 flex flex-col items-center gap-1 min-w-0">
-                        <div className="text-[10px] font-bold tabular-nums" style={{ color: 'var(--text-secondary)' }}>
-                            {d.hours > 0 ? formatHours(d.hours) : ''}
+                    <div key={d.date} className="flex-1 min-w-0 text-center" title={title}>
+                        <div className="h-4 text-[12px] leading-4 font-semibold tabular-nums text-text-secondary">{!dense && d.hours > 0 ? formatHours(d.hours) : ''}</div>
+                        <div className="relative flex items-end justify-center h-32 mt-1.5 border-b border-default">
+                            {target > 0 && <div className="absolute inset-x-0 border-t border-dashed border-strong" style={{ bottom: `${(target / max) * 100}%` }} />}
+                            <div className="relative w-full max-w-[40px] rounded-t-[4px]" style={{ height: `${(d.hours / max) * 100}%`, background: 'var(--text-primary)' }} />
                         </div>
-                        <div className="relative w-full flex items-end" style={{ height: 80 }}>
-                            {target > 0 && (
-                                <div className="absolute left-0 right-0 border-t-2 border-dashed" style={{ bottom: `${targetPct}%`, borderColor: 'var(--text-muted)', opacity: 0.4 }} />
-                            )}
-                            <div className="w-full rounded-t transition-all" style={{
-                                height: `${heightPct}%`,
-                                background: isOffDay ? 'var(--border-default)' : d.hours >= target ? '#10B981' : 'var(--accent)',
-                                opacity: isOffDay ? 0.5 : 1,
-                            }} title={`${d.hours}h ${target > 0 ? `(Soll: ${formatHours(target)}h)` : '(frei)'}`} />
+                        <div className="mt-2 text-[12px] leading-4 tabular-nums text-text-muted overflow-visible whitespace-nowrap">
+                            {dense ? (dt.getDate() % 5 === 0 || dt.getDate() === 1 ? dt.getDate() : '\u00a0') : `${dt.toLocaleDateString(i18n.language, { weekday: 'short' })} ${dt.getDate()}.`}
                         </div>
-                        <div className="text-[9px] uppercase tracking-wider" style={{ color: isOffDay ? 'var(--text-muted)' : 'var(--text-secondary)' }}>{dayLabel}</div>
-                        <div className="text-[9px] tabular-nums" style={{ color: 'var(--text-muted)' }}>{dt.getDate()}.</div>
                     </div>
                 );
             })}
-        </div>
-    );
-}
-
-function ProjectBars({ projects, total }: { projects: { projectId: string; projectTitle: string; clientName?: string; hours: number; pct: number }[]; total: number }) {
-    const max = Math.max(...projects.map(p => p.hours), 1);
-    return (
-        <div className="space-y-2.5">
-            {projects.map(p => (
-                <div key={p.projectId}>
-                    <div className="flex items-baseline justify-between mb-1">
-                        <span className="text-xs font-semibold truncate" style={{ color: 'var(--text-primary)' }}>
-                            {p.projectTitle}
-                            {p.clientName && <span className="ml-1.5 text-[10px] font-normal" style={{ color: 'var(--text-muted)' }}>· {p.clientName}</span>}
-                        </span>
-                        <span className="text-xs tabular-nums shrink-0 ml-2" style={{ color: 'var(--text-secondary)' }}>
-                            {formatHours(p.hours)} h <span style={{ color: 'var(--text-muted)' }}>({Math.round(p.pct * 100)}%)</span>
-                        </span>
-                    </div>
-                    <div className="h-2 rounded-full overflow-hidden" style={{ background: 'var(--border-default)' }}>
-                        <div className="h-full transition-all" style={{ width: `${(p.hours / max) * 100}%`, background: 'var(--accent)' }} />
-                    </div>
-                </div>
-            ))}
         </div>
     );
 }

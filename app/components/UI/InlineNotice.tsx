@@ -32,12 +32,12 @@ export default function InlineNotice({ type = 'info', title, children, icon, cla
     const Icon = icon || s.icon;
     return (
         <div
-            className={`flex items-start gap-2.5 p-3 rounded-xl ${className || ''}`}
+            className={`flex items-start gap-2.5 p-3 rounded-sm ${className || ''}`}
             style={{ background: s.bg, border: `1px solid ${s.border}`, color: s.text }}
         >
             <Icon size={15} className="shrink-0 mt-0.5" />
             <div className="flex-1 min-w-0 text-xs leading-relaxed">
-                {title && <div className="font-bold mb-0.5">{title}</div>}
+                {title && <div className="font-semibold mb-0.5">{title}</div>}
                 {children}
             </div>
         </div>

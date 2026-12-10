@@ -36,16 +36,16 @@ export default function MonthGrid({ anchor, items, holidays, actions, onCreate, 
                                     className={`w-6 h-6 shrink-0 rounded-full text-[12px] tabular-nums ${iso === todayIso ? 'font-semibold' : `hover:bg-hover ${other ? 'text-text-placeholder' : 'text-text-primary'}`}`}
                                     style={iso === todayIso ? { background: 'var(--ink-surface)', color: 'var(--ink-text)' } : undefined}
                                 >{d.getDate()}</button>
-                                {holidays.has(iso) && <span className="text-[11px] text-text-muted truncate">{holidays.get(iso)}</span>}
+                                {holidays.has(iso) && <span className="text-[12px] text-text-muted truncate">{holidays.get(iso)}</span>}
                             </div>
                             <div className="space-y-1">
                                 {shown.map(x => (
-                                    <EventChip key={x.id} item={x} actions={actions} className="block w-full h-[22px] px-2 rounded-md text-[11px] font-medium">
+                                    <EventChip key={x.id} item={x} actions={actions} className="block w-full h-[22px] px-2 rounded-[6px] text-[12px] font-medium">
                                         <span className="block truncate">{!isBanner(x) && <span className="opacity-70 tabular-nums">{x.start.toLocaleTimeString(i18n.language, { hour: '2-digit', minute: '2-digit' })} </span>}{x.title}</span>
                                     </EventChip>
                                 ))}
                                 {list.length > shown.length && (
-                                    <button type="button" onClick={e => { e.stopPropagation(); openDay(d); }} className="px-2 text-[11px] text-text-muted hover:text-text-primary">{t('calendar.more', { count: list.length - shown.length })}</button>
+                                    <button type="button" onClick={e => { e.stopPropagation(); openDay(d); }} className="px-2 text-[12px] text-text-muted hover:text-text-primary">{t('calendar.more', { count: list.length - shown.length })}</button>
                                 )}
                             </div>
                         </div>

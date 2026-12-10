@@ -7,6 +7,7 @@ import { BillingInvoice, CostEntry, entryCost, laborBudget, openNet } from '../u
 
 export interface ProjectFigures {
     budget: number;             // Eigenleistung laut Kalkulation, netto
+    used: number;               // davon verbraucht, in Euro
     usedPct: number | null;     // null = kein Budget hinterlegt
     toBill: number | null;      // null = nicht beauftragt, also nichts abrechenbar
 }
@@ -40,9 +41,10 @@ export function useProjectFigures(projects: Project[], orgId: string | undefined
         return new Map<string, ProjectFigures>(projects.map(p => {
             const positions = p.positions ?? [];
             const budget = laborBudget(positions);
+            const used = raw.cost.get(p.id) ?? 0;
             return [p.id, {
-                budget,
-                usedPct: budget > 0 ? Math.round(((raw.cost.get(p.id) ?? 0) / budget) * 100) : null,
+                budget, used,
+                usedPct: budget > 0 ? Math.round((used / budget) * 100) : null,
                 toBill: p.is_commissioned ? Math.round(openNet(positions, raw.invoices.get(p.id) ?? [])) : null,
             }];
         }));

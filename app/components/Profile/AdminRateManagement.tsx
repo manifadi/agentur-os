@@ -1,238 +1,111 @@
 import React, { useState, useEffect } from 'react';
+import { useTranslation } from 'react-i18next';
+import { Pencil, Trash2 } from 'lucide-react';
+import { toast } from 'sonner';
 import { supabase } from '../../supabaseClient';
 import { AgencyPosition } from '../../types';
-import { Plus, Trash2, Save, X, Edit2 } from 'lucide-react';
 import ConfirmModal from '../Modals/ConfirmModal';
-import { toast } from 'sonner';
+import Dialog, { Field } from '../UI/Dialog';
+import { SettingsSection } from './settingsUi';
+
+type Draft = { id?: string; title: string; category: string; rate: string };
 
 export default function AdminRateManagement() {
+    const { t, i18n } = useTranslation();
     const [positions, setPositions] = useState<AgencyPosition[]>([]);
     const [loading, setLoading] = useState(true);
-    const [editId, setEditId] = useState<string | null>(null);
-
-    const [confirmConfig, setConfirmConfig] = useState<{
-        isOpen: boolean;
-        title: string;
-        message: string;
-        onConfirm: () => void;
-        type: 'danger' | 'info' | 'warning' | 'success';
-        confirmText?: string;
-        showCancel?: boolean;
-    }>({
-        isOpen: false,
-        title: '',
-        message: '',
-        onConfirm: () => { },
-        type: 'info'
-    });
-
-    // Filter/Sort State
-    const [categoryFilter, setCategoryFilter] = useState<string>('All');
-
-    // New Position State
-    const [newPos, setNewPos] = useState<Partial<AgencyPosition>>({
-        title: '',
-        hourly_rate: 0,
-        category: 'Allgemein'
-    });
-
-    useEffect(() => {
-        fetchPositions();
-    }, []);
+    const [draft, setDraft] = useState<Draft | null>(null);
+    const [saving, setSaving] = useState(false);
+    const [toDelete, setToDelete] = useState<AgencyPosition | null>(null);
 
     const fetchPositions = async () => {
-        setLoading(true);
         const { data, error } = await supabase
             .from('agency_positions')
             .select('*')
             .order('category', { ascending: true })
             .order('title', { ascending: true });
-
+        if (error) toast.error(t('settings.loadError'));
         if (data) setPositions(data);
         setLoading(false);
     };
+    useEffect(() => { fetchPositions(); /* eslint-disable-next-line react-hooks/exhaustive-deps */ }, []);
 
-    const handleSaveNew = async () => {
-        if (!newPos.title) { toast.error('Bitte gib eine Bezeichnung ein.'); return; }
-        if (!newPos.hourly_rate) { toast.error('Bitte gib einen Stundensatz ein.'); return; }
-
-        // Aktive Organisation auflösen (respektiert Multi-Org-Auswahl) statt einer
-        // eigenen employees-Query per E-Mail, die bei mehreren Org-Mitgliedschaften
-        // nicht mehr eindeutig wäre.
-        const { data: organizationId } = await supabase.rpc('get_my_organization_id');
-
-        if (organizationId) {
-            const { error } = await supabase.from('agency_positions').insert([{
-                ...newPos,
-                organization_id: organizationId
-            }]);
-
-            if (!error) {
-                setNewPos({ title: '', hourly_rate: 0, category: 'Allgemein' });
-                fetchPositions();
-            } else {
-                toast.error(`Speichern fehlgeschlagen: ${error.message}`);
-            }
+    const save = async () => {
+        if (!draft) return;
+        const rate = parseFloat(draft.rate.replace(',', '.'));
+        if (!draft.title.trim()) { toast.error(t('settings.rate.titleMissing')); return; }
+        if (!(rate > 0)) { toast.error(t('settings.rate.rateMissing')); return; }
+        const values = { title: draft.title.trim(), category: draft.category.trim() || 'Allgemein', hourly_rate: rate };
+        setSaving(true);
+        let error;
+        if (draft.id) {
+            ({ error } = await supabase.from('agency_positions').update(values).eq('id', draft.id));
+        } else {
+            // Aktive Organisation auflösen (respektiert Multi-Org-Auswahl und Impersonation).
+            const { data: organizationId, error: orgError } = await supabase.rpc('get_my_organization_id');
+            error = orgError ?? (organizationId ? null : new Error('no organization'));
+            if (!error) ({ error } = await supabase.from('agency_positions').insert([{ ...values, organization_id: organizationId }]));
         }
+        setSaving(false);
+        if (error) { console.error('[Stundensatz]', error); toast.error(t('settings.saveError')); return; }
+        setDraft(null);
+        fetchPositions();
     };
 
-    const handleUpdate = async (id: string, updates: Partial<AgencyPosition>) => {
-        const { error } = await supabase.from('agency_positions').update(updates).eq('id', id);
-        if (!error) {
-            setEditId(null);
-            fetchPositions();
-        }
+    const remove = async () => {
+        if (!toDelete) return;
+        const { error } = await supabase.from('agency_positions').delete().eq('id', toDelete.id);
+        setToDelete(null);
+        if (error) { toast.error(t('settings.deleteError')); return; }
+        fetchPositions();
     };
 
-    const handleDelete = async (id: string) => {
-        setConfirmConfig({
-            isOpen: true,
-            title: 'Position löschen?',
-            message: 'Möchtest du diese Position wirklich löschen?',
-            onConfirm: async () => {
-                await supabase.from('agency_positions').delete().eq('id', id);
-                fetchPositions();
-                setConfirmConfig(prev => ({ ...prev, isOpen: false }));
-            },
-            type: 'danger',
-            confirmText: 'Löschen'
-        });
-    };
-
-    const categories = Array.from(new Set(positions.map(p => p.category || 'Unkategorisiert')));
-
-    const filteredPositions = categoryFilter === 'All'
-        ? positions
-        : positions.filter(p => p.category === categoryFilter);
-
-    // Grouping for Display
-    const groupedPositions = filteredPositions.reduce((acc, pos) => {
-        const cat = pos.category || 'Unkategorisiert';
-        if (!acc[cat]) acc[cat] = [];
-        acc[cat].push(pos);
-        return acc;
-    }, {} as Record<string, AgencyPosition[]>);
+    const groups = new Map<string, AgencyPosition[]>();
+    positions.forEach(p => { const c = p.category || t('settings.rate.uncategorized'); groups.set(c, [...(groups.get(c) ?? []), p]); });
 
     return (
-        <div className="bg-surface p-6 rounded-2xl border border-default shadow-sm animate-in fade-in duration-300">
-            <h2 className="text-xl font-bold mb-6 flex items-center justify-between">
-                <span className="text-text-primary">Stundensätze & Positionen</span>
-                <span className="text-xs font-normal text-text-muted bg-subtle px-2 py-1 rounded">Global für die Agentur</span>
-            </h2>
-
-            {/* CREATE NEW */}
-            <div className="bg-subtle p-4 rounded-xl mb-8 border border-default">
-                <h3 className="text-sm font-bold text-text-primary uppercase mb-3">Neue Position anlegen</h3>
-                <div className="flex gap-4 items-end">
-                    <div className="flex-1">
-                        <label className="block text-xs text-text-secondary font-bold mb-1">Titel</label>
-                        <input
-                            type="text"
-                            className="w-full p-2 rounded-lg border border-default bg-subtle text-text-primary focus:bg-surface focus:ring-1 focus:ring-accent outline-none text-sm"
-                            placeholder="z.B. Senior Developer"
-                            value={newPos.title}
-                            onChange={e => setNewPos({ ...newPos, title: e.target.value })}
-                        />
-                    </div>
-                    <div className="w-32">
-                        <label className="block text-xs text-text-secondary font-bold mb-1">Kategorie</label>
-                        <input
-                            type="text"
-                            className="w-full p-2 rounded-lg border border-default bg-subtle text-text-primary focus:bg-surface focus:ring-1 focus:ring-accent outline-none text-sm"
-                            placeholder="z.B. Digital"
-                            list="categoriesList"
-                            value={newPos.category}
-                            onChange={e => setNewPos({ ...newPos, category: e.target.value })}
-                        />
-                        <datalist id="categoriesList">
-                            {categories.map(c => <option key={c} value={c} />)}
-                        </datalist>
-                    </div>
-                    <div className="w-24">
-                        <label className="block text-xs text-text-secondary font-bold mb-1">Rate (€)</label>
-                        <input
-                            type="number"
-                            className="w-full p-2 rounded-lg border border-default bg-subtle text-text-primary focus:bg-surface focus:ring-1 focus:ring-accent outline-none text-sm"
-                            placeholder="0.00"
-                            value={newPos.hourly_rate}
-                            onChange={e => setNewPos({ ...newPos, hourly_rate: parseFloat(e.target.value) })}
-                        />
-                    </div>
-                    <button
-                        onClick={handleSaveNew}
-                        className="bg-text-primary text-surface p-2 rounded-xl hover:opacity-90 transition disabled:opacity-50"
-                    >
-                        <Plus size={20} />
-                    </button>
-                </div>
-            </div>
-
-            {/* LIST */}
-            <div className="space-y-6">
-                {Object.entries(groupedPositions).map(([category, items]) => (
-                    <div key={category} className="border border-default rounded-xl overflow-hidden">
-                        <div className="bg-subtle px-4 py-2 border-b border-default font-bold text-sm text-text-secondary flex justify-between items-center">
-                            {category}
-                            <span className="bg-surface text-text-muted text-xs px-2 py-0.5 rounded-full border border-default">{items.length} Positionen</span>
+        <SettingsSection
+            title={t('settings.rates')}
+            hint={t('settings.rate.hint')}
+            action={<button type="button" onClick={() => setDraft({ title: '', category: '', rate: '' })} className="btn-dark">{t('settings.rate.create')}</button>}
+        >
+            {loading && <p className="text-[13px] text-text-muted">{t('common.loading')}</p>}
+            {!loading && !positions.length && <p className="text-[13px] text-text-muted">{t('settings.rate.empty')}</p>}
+            {Array.from(groups).map(([category, items]) => (
+                <section key={category} className="mb-7 last:mb-0">
+                    <h3 className="section-header-label mb-2">{category}</h3>
+                    {items.map(p => (
+                        <div key={p.id} className="group flex items-center gap-2 min-h-[52px] border-t border-subtle text-[14px]">
+                            <span className="flex-1 min-w-0 truncate text-text-primary">{p.title}</span>
+                            <span className="flex opacity-0 group-hover:opacity-100 focus-within:opacity-100 transition-opacity">
+                                <button type="button" onClick={() => setDraft({ id: p.id, title: p.title, category: p.category || '', rate: String(p.hourly_rate) })} className="side-icon-btn !w-8 !h-8" title={t('common.edit')} aria-label={`${p.title}: ${t('common.edit')}`}><Pencil size={14} /></button>
+                                <button type="button" onClick={() => setToDelete(p)} className="side-icon-btn !w-8 !h-8" title={t('common.delete')} aria-label={`${p.title}: ${t('common.delete')}`}><Trash2 size={14} /></button>
+                            </span>
+                            <span className="w-28 text-right tabular-nums font-semibold text-text-primary">{Number(p.hourly_rate).toLocaleString(i18n.language, { minimumFractionDigits: 2 })} €</span>
                         </div>
-                        <div className="divide-y divide-default">
-                            {items.map(pos => (
-                                <div key={pos.id} className="p-3 flex items-center justify-between hover:bg-hover transition group">
-                                    {editId === pos.id ? (
-                                        <div className="flex gap-2 w-full items-center">
-                                            <input
-                                                className="flex-1 p-1 border border-default bg-subtle text-text-primary focus:bg-surface focus:ring-1 focus:ring-accent outline-none rounded-xl text-sm font-bold"
-                                                defaultValue={pos.title}
-                                                id={`edit-title-${pos.id}`}
-                                            />
-                                            <input
-                                                className="w-24 p-1 border border-default bg-subtle text-text-primary focus:bg-surface focus:ring-1 focus:ring-accent outline-none rounded-xl text-sm text-right"
-                                                defaultValue={pos.hourly_rate}
-                                                type="number"
-                                                id={`edit-rate-${pos.id}`}
-                                            />
-                                            <button
-                                                onClick={() => {
-                                                    const t = (document.getElementById(`edit-title-${pos.id}`) as HTMLInputElement).value;
-                                                    const r = (document.getElementById(`edit-rate-${pos.id}`) as HTMLInputElement).value;
-                                                    handleUpdate(pos.id, { title: t, hourly_rate: parseFloat(r) });
-                                                }}
-                                                className="text-green-500 hover:bg-green-500/10 hover:text-green-500 p-1 rounded-xl"
-                                            >
-                                                <Save size={16} />
-                                            </button>
-                                            <button onClick={() => setEditId(null)} className="text-text-muted hover:bg-hover p-1 rounded"><X size={16} /></button>
-                                        </div>
-                                    ) : (
-                                        <>
-                                            <div className="font-medium text-text-primary text-sm flex-1">{pos.title}</div>
-                                            <div className="font-mono text-text-secondary w-24 text-right">{pos.hourly_rate.toFixed(2)} €</div>
-                                            <div className="flex gap-1 ml-4 opacity-0 group-hover:opacity-100 transition">
-                                                <button onClick={() => setEditId(pos.id)} className="p-1 text-text-muted hover:text-accent rounded-xl"><Edit2 size={14} /></button>
-                                                <button onClick={() => handleDelete(pos.id)} className="p-1 text-text-muted hover:text-red-500 rounded-xl"><Trash2 size={14} /></button>
-                                            </div>
-                                        </>
-                                    )}
-                                </div>
-                            ))}
-                        </div>
-                    </div>
-                ))}
+                    ))}
+                </section>
+            ))}
 
-                {positions.length === 0 && !loading && (
-                    <div className="text-center py-10 text-text-muted">Keine Positionen gefunden.</div>
-                )}
-            </div>
-            <ConfirmModal
-                isOpen={confirmConfig.isOpen}
-                title={confirmConfig.title}
-                message={confirmConfig.message}
-                onConfirm={confirmConfig.onConfirm}
-                onCancel={() => setConfirmConfig(prev => ({ ...prev, isOpen: false }))}
-                type={confirmConfig.type}
-                confirmText={confirmConfig.confirmText}
-                showCancel={confirmConfig.showCancel}
-            />
-        </div>
+            {draft && (
+                <Dialog
+                    title={t(draft.id ? 'settings.rate.edit' : 'settings.rate.create')} onClose={() => setDraft(null)} onSubmit={save} dismissable={!saving} className="space-y-5"
+                    footer={<>
+                        <button type="button" onClick={() => setDraft(null)} disabled={saving} className="btn-ghost px-4">{t('common.cancel')}</button>
+                        <button type="submit" disabled={saving} className="btn-dark">{t('common.save')}</button>
+                    </>}
+                >
+                    <Field label={t('settings.rate.title')}><input autoFocus className="input-field" value={draft.title} onChange={e => setDraft({ ...draft, title: e.target.value })} /></Field>
+                    <div className="grid grid-cols-2 gap-4">
+                        <Field label={t('settings.rate.category')}>
+                            <input className="input-field" list="rate-categories" value={draft.category} onChange={e => setDraft({ ...draft, category: e.target.value })} />
+                            <datalist id="rate-categories">{Array.from(new Set(positions.map(p => p.category).filter(Boolean))).map(c => <option key={c} value={c!} />)}</datalist>
+                        </Field>
+                        <Field label={t('settings.rate.rate')}><input inputMode="decimal" className="input-field tabular-nums" value={draft.rate} onChange={e => setDraft({ ...draft, rate: e.target.value })} /></Field>
+                    </div>
+                </Dialog>
+            )}
+            <ConfirmModal isOpen={!!toDelete} title={t('settings.rate.deleteTitle', { name: toDelete?.title ?? '' })} message={t('settings.rate.deleteText')} confirmText={t('common.delete')} onConfirm={remove} onCancel={() => setToDelete(null)} />
+        </SettingsSection>
     );
 }

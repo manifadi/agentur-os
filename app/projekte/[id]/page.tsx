@@ -9,26 +9,26 @@ import ConfirmModal from '../../components/Modals/ConfirmModal';
 import { Project } from '../../types';
 import { toast } from 'sonner';
 import { usePageTitle } from '../../hooks/usePageTitle';
-import { ArrowLeft, Loader2 } from 'lucide-react';
+import { useTranslation } from 'react-i18next';
+import { ChevronLeft } from 'lucide-react';
+
+function Loading() {
+    const { t } = useTranslation();
+    return <div className="flex items-center justify-center py-32 text-[13px] text-text-muted">{t('common.loading')}</div>;
+}
 
 // Detailansicht zieht @react-pdf/renderer → erst beim Öffnen laden.
-const ProjectDetail = dynamic(() => import('../../components/Projects/ProjectDetail'), {
-    ssr: false,
-    loading: () => (
-        <div className="flex items-center justify-center py-32 text-sm" style={{ color: 'var(--text-muted)' }}>
-            <Loader2 size={16} className="animate-spin mr-2" /> Projekt wird geladen…
-        </div>
-    ),
-});
+const ProjectDetail = dynamic(() => import('../../components/Projects/ProjectDetail'), { ssr: false, loading: Loading });
 
 export default function ProjektDetailPage() {
+    const { t } = useTranslation();
     const params = useParams();
     const id = (Array.isArray(params?.id) ? params?.id[0] : params?.id) as string;
     const router = useRouter();
     const { projects, employees, members, currentUser, setProjects, fetchData, loading, previousModule } = useApp();
 
     const project = projects.find(p => p.id === id) || null;
-    usePageTitle(project ? project.title : 'Projekt');
+    usePageTitle(project ? project.title : t('projects.title'));
 
     const [confirmDelete, setConfirmDelete] = useState(false);
 
@@ -45,14 +45,14 @@ export default function ProjektDetailPage() {
     // ignorieren den Rückgabewert unverändert.
     const handleUpdateProject = async (pid: string, updates: Partial<Project>): Promise<boolean> => {
         const { data, error } = await supabase.from('projects').update(updates).eq('id', pid).select();
-        if (error) { toast.error('Änderungen konnten nicht gespeichert werden.'); return false; }
+        if (error) { toast.error(t('project.saveError')); return false; }
         if (data) {
             await fetchData();
             // Status- und Beauftragungs-Updates haben ihren eigenen Toast
             const ownToast =
                 ('status' in updates && Object.keys(updates).length === 1) ||
                 'is_commissioned' in updates;
-            if (!ownToast) toast.success('Änderungen gespeichert.');
+            if (!ownToast) toast.success(t('common.saved'));
         }
         return true;
     };
@@ -62,10 +62,10 @@ export default function ProjektDetailPage() {
     const doDelete = async () => {
         if (!project) return;
         const { error } = await supabase.from('projects').delete().eq('id', project.id);
-        if (error) { toast.error('Projekt konnte nicht gelöscht werden.'); return; }
+        if (error) { toast.error(t('project.deleteError')); return; }
         setProjects(projects.filter(p => p.id !== project.id));
         setConfirmDelete(false);
-        toast.success('Projekt gelöscht.');
+        toast.success(t('project.deleted'));
         router.push(previousModule.path);
     };
 
@@ -77,32 +77,24 @@ export default function ProjektDetailPage() {
             organization_id: currentUser.organization_id,
             role: 'member',
         }]);
-        if (error) { toast.error('Beitritt fehlgeschlagen.'); return; }
+        if (error) { toast.error(t('project.joinError')); return; }
         await fetchData();
-        toast.success('Projekt beigetreten.');
     };
 
     // ── States ────────────────────────────────────────────────
     // Noch am Laden (Projekte noch nicht da)
     if (loading && projects.length === 0) {
-        return (
-            <div className="flex items-center justify-center h-full text-sm" style={{ color: 'var(--text-muted)' }}>
-                <Loader2 size={16} className="animate-spin mr-2" /> Lade…
-            </div>
-        );
+        return <Loading />;
     }
 
     // Projekt nicht gefunden
     if (!project) {
         return (
             <div className="page">
-                <button onClick={goBack} className="flex items-center gap-1.5 text-sm text-text-secondary hover:text-text-primary transition-colors group mb-8">
-                    <ArrowLeft size={16} className="group-hover:-translate-x-0.5 transition-transform" />
-                    {previousModule.label}
-                </button>
-                <div className="max-w-md mx-auto text-center py-24">
-                    <div className="text-base font-bold text-text-primary mb-1">Projekt nicht gefunden</div>
-                    <div className="text-sm text-text-muted">Es existiert nicht (mehr) oder du hast keinen Zugriff.</div>
+                <button type="button" onClick={goBack} className="inline-flex items-center gap-1 text-[13px] text-text-muted hover:text-text-primary transition-colors"><ChevronLeft size={14} /> {t(previousModule.label)}</button>
+                <div className="empty-state">
+                    <h1 className="empty-state-title">{t('project.notFound')}</h1>
+                    <p className="empty-state-subtitle">{t('project.notFoundText')}</p>
                 </div>
             </div>
         );
@@ -112,18 +104,14 @@ export default function ProjektDetailPage() {
     if (!isMember) {
         return (
             <div className="page">
-                <button onClick={goBack} className="flex items-center gap-1.5 text-sm text-text-secondary hover:text-text-primary transition-colors group mb-8">
-                    <ArrowLeft size={16} className="group-hover:-translate-x-0.5 transition-transform" />
-                    {previousModule.label}
-                </button>
+                <button type="button" onClick={goBack} className="inline-flex items-center gap-1 text-[13px] text-text-muted hover:text-text-primary transition-colors"><ChevronLeft size={14} /> {t(previousModule.label)}</button>
                 <ConfirmModal
                     isOpen={true}
-                    title="Projekt beitreten?"
-                    message={`Du bist dem Projekt „${project.title}" noch nicht zugewiesen. Möchtest du dich jetzt zuweisen?`}
+                    title={t('project.joinTitle')}
+                    message={t('project.joinText', { title: project.title })}
                     onConfirm={handleJoin}
                     onCancel={goBack}
-                    confirmText="Zuweisen"
-                    cancelText="Abbrechen"
+                    confirmText={t('project.join')}
                     type="info"
                 />
             </div>
@@ -138,19 +126,19 @@ export default function ProjektDetailPage() {
                 employees={employees}
                 currentEmployee={currentUser}
                 onClose={goBack}
-                backLabel={previousModule.label}
+                backLabel={t(previousModule.label)}
                 onUpdateProject={handleUpdateProject}
                 onDeleteProject={handleDeleteProject}
             />
 
             <ConfirmModal
                 isOpen={confirmDelete}
-                title="Projekt löschen?"
-                message={`„${project.title}" wird unwiderruflich gelöscht.`}
+                title={t('project.deleteAsk')}
+                message={t('project.deleteAskText', { title: project.title })}
                 onConfirm={doDelete}
                 onCancel={() => setConfirmDelete(false)}
                 type="danger"
-                confirmText="Löschen"
+                confirmText={t('common.delete')}
             />
         </div>
     );

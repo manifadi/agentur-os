@@ -43,6 +43,7 @@ const config: Config = {
           subtle: 'var(--accent-subtle)',
           'subtle-hover': 'var(--accent-subtle-hover)',
         },
+        action: { DEFAULT: 'var(--action)', hover: 'var(--action-hover)', text: 'var(--action-text)' },
         // Semantische Status-Farben als Utilities (theme-/dark-aware via CSS-Vars).
         // Ermöglicht text-success / bg-warning-subtle / text-danger-text / border-info-border …
         success: {

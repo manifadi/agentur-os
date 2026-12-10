@@ -26,6 +26,7 @@ import ProjectEditModal from './ProjectEditModal';
 import ProjectInvoiceTab from './ProjectInvoiceTab';
 import ProjectLeistungenTab from './ProjectLeistungenTab';
 import ProjectOverviewTab from './ProjectOverviewTab';
+import { copyProjectLink, duplicateProject, isFavorite, toggleFavorite } from './projectActions';
 import ProjectReportingTab from './ProjectReportingTab';
 import TodoList from './TodoList';
 
@@ -36,6 +37,9 @@ const TAB_ALIASES: Record<string, ProjectTab> = {
     details: 'uebersicht', kalkulation: 'leistungen', contract: 'angebot', invoice: 'rechnung', documents: 'dokumente',
 };
 
+/** Tabs mit eigener Hauptaktion: dort bleibt „Zeit buchen“ zurückhaltend, damit nur ein schwarzer Button zu sehen ist. */
+const OWN_PRIMARY = ['leistungen', 'angebot', 'rechnung', 'aufgaben', 'dokumente', 'protokolle'];
+
 interface ProjectDetailProps {
     project: Project;
     employees: Employee[];
@@ -43,7 +47,7 @@ interface ProjectDetailProps {
     onUpdateProject: (id: string, updates: Partial<Project>) => Promise<void | boolean>;
     onDeleteProject: () => void;
     currentEmployee?: Employee;
-    /** Wohin der Zurück-Link führt, z.B. "Zurück zum Dashboard". */
+    /** Name des Moduls, zu dem der Zurück-Link führt. */
     backLabel?: string;
 }
 
@@ -111,26 +115,7 @@ export default function ProjectDetail({ project, employees, onClose, onUpdatePro
         toast.success(t(value ? 'project.commissionedOn' : 'project.commissionedOff'));
     };
 
-    const favorites = currentEmployee?.dashboard_config?.favoriteProjectIds || [];
-    const isFavorite = favorites.includes(project.id);
-    const toggleFavorite = async () => {
-        if (!currentEmployee) return;
-        const { error } = await supabase.from('employees').update({
-            dashboard_config: {
-                ...currentEmployee.dashboard_config,
-                widgets: currentEmployee.dashboard_config?.widgets || [],
-                favoriteProjectIds: isFavorite ? favorites.filter(id => id !== project.id) : [...favorites, project.id],
-            },
-        }).eq('id', currentEmployee.id);
-        if (error) saveFailed();
-    };
-
-    const copyLink = async () => {
-        try {
-            await navigator.clipboard.writeText(`${window.location.origin}/projekte/${project.id}`);
-            toast.success(t('project.linkCopied'));
-        } catch { toast.error(t('project.linkError')); }
-    };
+    const favorite = isFavorite(currentEmployee, project.id);
 
     // ── Daten ─────────────────────────────────────────────────
     useEffect(() => {
@@ -202,21 +187,12 @@ export default function ProjectDetail({ project, employees, onClose, onUpdatePro
 
         if (error) {
             console.error('Error adding todo:', error);
-            setConfirmConfig({
-                isOpen: true,
-                title: 'Fehler',
-                message: 'Fehler beim Hinzufügen der Aufgabe: ' + error.message,
-                onConfirm: () => setConfirmConfig(prev => ({ ...prev, isOpen: false })),
-                type: 'danger',
-                confirmText: 'Verstanden',
-                showCancel: false
-            });
-            return;
+            saveFailed();
+            return false;
         }
 
-        if (data) {
-            setTodos([...todos, data[0] as any]);
-        }
+        if (data) setTodos(prev => [...prev, data[0] as any]);
+        return true;
     };
     const handleToggleTodo = async (id: string, currentStatus: boolean) => {
         const apply = (done: boolean) => setTodos(prev => prev.map(x => (x.id === id ? { ...x, is_done: done } : x)));
@@ -224,16 +200,11 @@ export default function ProjectDetail({ project, employees, onClose, onUpdatePro
         const { error } = await supabase.from('todos').update({ is_done: !currentStatus }).eq('id', id);
         if (error) { apply(currentStatus); saveFailed(); }
     };
-    const handleUpdateTodo = async (id: string, title: string, assigneeId: string | null, deadline: string | null) => {
-        const { data, error } = await supabase.from('todos').update({ title, assigned_to: assigneeId || null, deadline: deadline || null }).eq('id', id).select(`*, employees(id, initials, name, avatar_url)`);
-        if (error) saveFailed();
-        else if (data) setTodos(prev => prev.map(t => t.id === id ? data[0] as any : t));
-    };
     const handleDeleteTodo = async (id: string) => {
         setConfirmConfig({
             isOpen: true,
-            title: 'Aufgabe löschen?',
-            message: 'Möchtest du diese Aufgabe wirklich löschen?',
+            title: t('tasks.deleteTitle'),
+            message: t('invoice.deleteText'),
             onConfirm: async () => {
                 const { error } = await supabase.from('todos').delete().eq('id', id);
                 if (error) saveFailed();
@@ -241,7 +212,7 @@ export default function ProjectDetail({ project, employees, onClose, onUpdatePro
                 setConfirmConfig(prev => ({ ...prev, isOpen: false }));
             },
             type: 'danger',
-            confirmText: 'Löschen'
+            confirmText: t('common.delete')
         });
     };
 
@@ -260,106 +231,10 @@ export default function ProjectDetail({ project, employees, onClose, onUpdatePro
     };
 
     const handleDuplicateProject = async (targetClientId: string) => {
-        try {
-            // 1. Fetch source details (sections and positions)
-            const { data: sourceSections, error: secErr } = await supabase
-                .from('project_sections')
-                .select('*, project_positions(*)')
-                .eq('project_id', project.id);
-
-            if (secErr) throw secErr;
-
-            // 2. Generate new job number
-            const yearShort = new Date().getFullYear().toString().slice(-2);
-            const prefix = `${yearShort}_`;
-
-            const { data: latestProjectData } = await supabase
-                .from('projects')
-                .select('job_number')
-                .ilike('job_number', `${prefix}%`)
-                .order('job_number', { ascending: false })
-                .limit(1)
-                .maybeSingle();
-
-            let nextNum = 1;
-            if (latestProjectData && latestProjectData.job_number) {
-                const parts = latestProjectData.job_number.split('_');
-                if (parts.length === 2 && !isNaN(parseInt(parts[1]))) {
-                    nextNum = parseInt(parts[1]) + 1;
-                }
-            }
-
-            const nextJobNumber = `${prefix}${nextNum.toString().padStart(4, '0')}`;
-
-            // 3. Create new project
-            const { data: newProject, error: projErr } = await supabase
-                .from('projects')
-                .insert([{
-                    title: `${project.title} (Kopie)`,
-                    job_number: nextJobNumber,
-                    client_id: targetClientId,
-                    organization_id: project.organization_id,
-                    project_manager_id: project.project_manager_id,
-                    status: 'Bearbeitung',
-                    deadline: project.deadline,
-                    google_doc_url: project.google_doc_url,
-                    contract_intro: project.contract_intro,
-                    contract_outro: project.contract_outro,
-                    invoice_contact_id: project.invoice_contact_id
-                }])
-                .select()
-                .single();
-
-            if (projErr) throw projErr;
-
-            // 3. Duplicate sections and positions
-            for (const section of (sourceSections || [])) {
-                const { data: newSection, error: newSecErr } = await supabase
-                    .from('project_sections')
-                    .insert([{
-                        project_id: newProject.id,
-                        organization_id: project.organization_id,
-                        title: section.title,
-                        description: section.description,
-                        order_index: section.order_index
-                    }])
-                    .select()
-                    .single();
-
-                if (newSecErr) throw newSecErr;
-
-                if (section.project_positions && section.project_positions.length > 0) {
-                    const newPositions = section.project_positions.map((p: any) => ({
-                        project_id: newProject.id,
-                        organization_id: project.organization_id,
-                        section_id: newSection.id,
-                        title: p.title,
-                        description: p.description,
-                        quantity: p.quantity,
-                        unit: p.unit,
-                        unit_price: p.unit_price,
-                        order_index: p.order_index,
-                        position_nr: p.position_nr,
-                        is_external: p.is_external,
-                        purchase_price: p.purchase_price
-                    }));
-
-                    const { error: newPosErr } = await supabase
-                        .from('project_positions')
-                        .insert(newPositions);
-
-                    if (newPosErr) throw newPosErr;
-                }
-            }
-
-            toast.success(`„${project.title}" wurde dupliziert.`);
-            router.push(`/projekte/${newProject.id}`);
-            setShowDuplicateModal(false);
-
-        } catch (err: any) {
-            console.error('Duplication error:', err);
-            toast.error('Fehler beim Duplizieren: ' + err.message);
-        }
+        const id = await duplicateProject(project, targetClientId);
+        if (!id) return;
+        router.push(`/projekte/${id}`);
+        setShowDuplicateModal(false);
     };
 
     const handleAddLog = async (title: string, content: string, date: string, images: string[], isPublic: boolean) => {
@@ -381,20 +256,13 @@ export default function ProjectDetail({ project, employees, onClose, onUpdatePro
         const { error } = await supabase.from('project_logs').insert([p]);
 
         if (error) {
-            console.error("Error adding log:", error, JSON.stringify(error, null, 2));
-            setConfirmConfig({
-                isOpen: true,
-                title: 'Fehler',
-                message: `Fehler beim Erstellen des Logbucheintrags:\n${error.message}\n${error.details}\n${error.hint}\nCode: ${error.code}`,
-                onConfirm: () => setConfirmConfig(prev => ({ ...prev, isOpen: false })),
-                type: 'danger',
-                confirmText: 'OK',
-                showCancel: false
-            });
-            return;
+            console.error('Error adding log:', error);
+            saveFailed();
+            return false;
         }
 
         fetchDetails();
+        return true;
     };
     const handleUpdateLog = async (id: string, title: string, content: string, date: string, images: string[], isPublic: boolean) => {
         const { error } = await supabase.from('project_logs').update({
@@ -407,12 +275,13 @@ export default function ProjectDetail({ project, employees, onClose, onUpdatePro
         }).eq('id', id);
         if (error) saveFailed();
         fetchDetails();
+        return !error;
     };
     const handleDeleteLog = async (id: string) => {
         setConfirmConfig({
             isOpen: true,
-            title: 'Eintrag löschen?',
-            message: 'Möchtest du diesen Logbuch-Eintrag wirklich löschen?',
+            title: t('project.log.deleteTitle'),
+            message: t('invoice.deleteText'),
             onConfirm: async () => {
                 const { error } = await supabase.from('project_logs').delete().eq('id', id);
                 if (error) saveFailed();
@@ -420,7 +289,7 @@ export default function ProjectDetail({ project, employees, onClose, onUpdatePro
                 setConfirmConfig(prev => ({ ...prev, isOpen: false }));
             },
             type: 'danger',
-            confirmText: 'Löschen'
+            confirmText: t('common.delete')
         });
     };
 
@@ -461,8 +330,8 @@ export default function ProjectDetail({ project, employees, onClose, onUpdatePro
                     <div className="min-w-0">
                         <div className="flex items-center gap-1 min-w-0">
                             <h1 className="ds-display break-words min-w-0">{project.title}</h1>
-                            <button onClick={toggleFavorite} aria-pressed={isFavorite} className="side-icon-btn" title={t(isFavorite ? 'project.unfavorite' : 'project.favorite')} aria-label={t(isFavorite ? 'project.unfavorite' : 'project.favorite')}>
-                                <Star size={16} style={isFavorite ? { fill: 'var(--color-warning)', color: 'var(--color-warning)' } : undefined} />
+                            <button onClick={() => currentEmployee && toggleFavorite(currentEmployee, project.id)} aria-pressed={favorite} className="side-icon-btn" title={t(favorite ? 'project.unfavorite' : 'project.favorite')} aria-label={t(favorite ? 'project.unfavorite' : 'project.favorite')}>
+                                <Star size={16} style={favorite ? { fill: 'var(--color-warning)', color: 'var(--color-warning)' } : undefined} />
                             </button>
                         </div>
                         <div className="flex flex-wrap items-center gap-2 mt-2">
@@ -498,12 +367,12 @@ export default function ProjectDetail({ project, employees, onClose, onUpdatePro
 
                 <div className="flex items-center gap-2">
                     {!timerHere && (
-                        <button onClick={() => startProjectTimer(project.id)} className="btn-secondary bg-surface h-10 py-0"><Play size={14} /> {t('project.startTimer')}</button>
+                        <button onClick={() => startProjectTimer(project.id)} className="btn-secondary h-9 py-0"><Play size={14} /> {t('project.startTimer')}</button>
                     )}
-                    <button onClick={() => (timerHere ? openTimerBooking() : setShowTimeModal(true))} className="btn-dark h-10">{t(timerHere ? 'project.bookTimer' : 'project.bookTime')}</button>
-                    <PopMenu title={t('project.options')} align="right" buttonClass="btn-secondary bg-surface h-10 w-10 p-0" button={<MoreHorizontal size={16} />}>
+                    <button onClick={() => (timerHere ? openTimerBooking() : setShowTimeModal(true))} className={`h-9 ${OWN_PRIMARY.includes(activeTab) ? 'btn-secondary' : 'btn-dark'}`}>{t(timerHere ? 'project.bookTimer' : 'project.bookTime')}</button>
+                    <PopMenu title={t('project.options')} align="right" buttonClass="btn-secondary h-9 w-9 p-0" button={<MoreHorizontal size={16} />}>
                         <PopMenuItem onClick={() => setIsEditing(true)}><Pencil size={14} /> {t('project.editTitle')}</PopMenuItem>
-                        <PopMenuItem onClick={copyLink}><LinkIcon size={14} /> {t('project.copyLink')}</PopMenuItem>
+                        <PopMenuItem onClick={() => copyProjectLink(project.id)}><LinkIcon size={14} /> {t('project.copyLink')}</PopMenuItem>
                         <PopMenuItem onClick={() => setShowDuplicateModal(true)}><Copy size={14} /> {t('project.duplicate')}</PopMenuItem>
                         <PopMenuItem danger onClick={onDeleteProject}><Trash2 size={14} /> {t('project.delete')}</PopMenuItem>
                     </PopMenu>
@@ -514,7 +383,7 @@ export default function ProjectDetail({ project, employees, onClose, onUpdatePro
                 {TABS.map(tab => (
                     <button key={tab} role="tab" aria-selected={activeTab === tab} onClick={() => openTab(tab)} className={`tab-line ${activeTab === tab ? 'active' : ''}`}>
                         {t(`project.tab.${tab}`)}
-                        {tab === 'aufgaben' && openTodos > 0 && <span className="min-w-[20px] h-5 px-1.5 inline-flex items-center justify-center rounded-full bg-hover text-[11px] tabular-nums">{openTodos}</span>}
+                        {tab === 'aufgaben' && openTodos > 0 && <span className="min-w-[20px] h-5 px-1.5 inline-flex items-center justify-center rounded-full bg-hover text-[12px] tabular-nums">{openTodos}</span>}
                     </button>
                 ))}
             </div>
@@ -531,16 +400,13 @@ export default function ProjectDetail({ project, employees, onClose, onUpdatePro
 
                     {activeTab === 'aufgaben' && (
                         <TodoList
-                            todos={todos} employees={employees} onAdd={handleAddTodo} onToggle={handleToggleTodo} onUpdate={handleUpdateTodo}
+                            todos={todos} employees={employees} onAdd={handleAddTodo} onToggle={handleToggleTodo}
                             onDelete={handleDeleteTodo} onReorder={handleReorderTodos} onTaskClick={setSelectedTask} highlightId={searchParams.get('highlight_task_id')}
                         />
                     )}
 
                     {activeTab === 'leistungen' && (
-                        <>
-                            <div className="flex justify-end mb-4"><button onClick={() => setShowRatesSidebar(true)} className="btn-ghost">{t('project.rates')}</button></div>
-                            <ProjectLeistungenTab projectId={project.id} organizationId={project.organization_id} initialSections={sections} onSaved={fetchDetails} />
-                        </>
+                        <ProjectLeistungenTab projectId={project.id} organizationId={project.organization_id} initialSections={sections} onSaved={fetchDetails} onOpenRates={() => setShowRatesSidebar(true)} />
                     )}
 
                     {activeTab === 'angebot' && (
@@ -565,13 +431,13 @@ export default function ProjectDetail({ project, employees, onClose, onUpdatePro
                                 <div className="flex flex-wrap items-center gap-2 ml-auto">
                                     {project.google_doc_url && <a href={project.google_doc_url} target="_blank" rel="noreferrer" className="btn-ghost">{t('project.googleDoc')}</a>}
                                     {project.offer_pdf_url && <a href={project.offer_pdf_url} target="_blank" rel="noreferrer" className="btn-ghost">{t('project.open')}</a>}
-                                    <button onClick={() => pdfInputRef.current?.click()} disabled={uploadingPdf} className="btn-secondary bg-surface h-9 py-0">
+                                    <button onClick={() => pdfInputRef.current?.click()} disabled={uploadingPdf} className="btn-secondary h-9 py-0">
                                         <Upload size={14} /> {t(uploadingPdf ? 'project.uploading' : project.offer_pdf_url ? 'project.replace' : 'project.upload')}
                                     </button>
                                 </div>
                                 <input type="file" accept="application/pdf" ref={pdfInputRef} className="hidden" onChange={handlePdfUpload} />
                             </section>
-                            <ProjectDocumentsTab project={project} onUpdateProject={async (id, updates) => { await onUpdateProject(id, updates); }} />
+                            <ProjectDocumentsTab project={project} onUpdateProject={onUpdateProject} />
                         </div>
                     )}
 
@@ -620,8 +486,8 @@ export default function ProjectDetail({ project, employees, onClose, onUpdatePro
                     onDelete={async (id) => {
                         setConfirmConfig({
                             isOpen: true,
-                            title: 'Aufgabe löschen?',
-                            message: 'Möchtest du diese Aufgabe wirklich löschen?',
+                            title: t('tasks.deleteTitle'),
+                            message: t('invoice.deleteText'),
                             onConfirm: async () => {
                                 const { error } = await supabase.from('todos').delete().eq('id', id);
                                 if (error) saveFailed();
@@ -629,7 +495,7 @@ export default function ProjectDetail({ project, employees, onClose, onUpdatePro
                                 setConfirmConfig(prev => ({ ...prev, isOpen: false }));
                             },
                             type: 'danger',
-                            confirmText: 'Löschen'
+                            confirmText: t('common.delete')
                         });
                     }}
                     onRefresh={fetchDetails}

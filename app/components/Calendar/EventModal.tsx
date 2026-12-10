@@ -553,7 +553,7 @@ export default function EventModal({ event, defaultStart, defaultEnd, defaultAll
                 <div className="space-y-3">
                     <div className="relative"><MapPin size={15} className="absolute left-3.5 top-1/2 -translate-y-1/2 text-text-muted" /><input value={location} onChange={e => setLocation(e.target.value)} placeholder={t('calendar.location')} aria-label={t('calendar.location')} className="input-field !pl-10" /></div>
                     <div className="relative"><Video size={15} className="absolute left-3.5 top-1/2 -translate-y-1/2 text-text-muted" /><input value={meetingUrl} onChange={e => setMeetingUrl(e.target.value)} placeholder={t('calendar.meetingLink')} aria-label={t('calendar.meetingLink')} className="input-field !pl-10" /></div>
-                    {isEdit && /^https?:\/\//i.test(meetingUrl) && <a href={meetingUrl} target="_blank" rel="noopener noreferrer" className="btn-dark h-10 w-full"><Video size={15} /> {t('calendar.join')}</a>}
+                    {isEdit && /^https?:\/\//i.test(meetingUrl) && <a href={meetingUrl} target="_blank" rel="noopener noreferrer" className="btn-dark h-9 w-full"><Video size={15} /> {t('calendar.join')}</a>}
                 </div>
 
                 <RichTextEditor value={description} onChange={setDesc} placeholder={t('calendar.notes')} minHeight={70} compact />
@@ -586,7 +586,7 @@ export default function EventModal({ event, defaultStart, defaultEnd, defaultAll
                     </div>
                     <div className="flex gap-2">
                         {!isEdit && <button type="button" onClick={handleCloseIntent} className="btn-ghost">{t('common.cancel')}</button>}
-                        <button type="button" onClick={handleSave} disabled={loading} className="btn-dark h-10">{t(isEdit ? 'common.save' : 'common.create')}</button>
+                        <button type="button" onClick={handleSave} disabled={loading} className="btn-dark h-9">{t(isEdit ? 'common.save' : 'common.create')}</button>
                     </div>
                 </div>
             </div>

@@ -18,7 +18,7 @@ export default function ClientPicker({ title, onPick, onClose }: { title: string
 
     return (
         <div className="fixed inset-0 z-[200] flex items-start justify-center pt-[12vh] px-4 bg-black/40" onClick={onClose}>
-            <div role="dialog" aria-modal="true" aria-label={title} className="card w-full max-w-md p-6 shadow-2xl" onClick={e => e.stopPropagation()}>
+            <div role="dialog" aria-modal="true" aria-label={title} className="card w-full max-w-md p-6 shadow-lg" onClick={e => e.stopPropagation()}>
                 <div className="flex items-start justify-between gap-4 mb-4">
                     <div>
                         <h2 className="ds-title">{title}</h2>
@@ -30,8 +30,8 @@ export default function ClientPicker({ title, onPick, onClose }: { title: string
                 <div className="max-h-[44vh] overflow-y-auto">
                     {list.length === 0 && <p className="py-4 text-[13px] text-text-muted">{t('dashboard.noClient')}</p>}
                     {list.map(c => (
-                        <button key={c.id} onClick={() => onPick(c.id)} className="w-full flex items-center gap-3 p-2.5 rounded-xl text-left hover:bg-hover transition-colors">
-                            <ClientLogo src={c.logo_url} name={c.name} size={32} rounded="rounded-lg" />
+                        <button key={c.id} onClick={() => onPick(c.id)} className="w-full flex items-center gap-3 p-2.5 rounded-sm text-left hover:bg-hover transition-colors">
+                            <ClientLogo src={c.logo_url} name={c.name} size={32} />
                             <span className="truncate text-[14px] text-text-primary">{c.name}</span>
                         </button>
                     ))}

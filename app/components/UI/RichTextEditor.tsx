@@ -11,6 +11,7 @@ import {
     Heading1, Heading2, Heading3,
     List, ListOrdered, Quote, Link as LinkIcon, Undo2, Redo2, RemoveFormatting,
 } from 'lucide-react';
+import { useTranslation } from 'react-i18next';
 import PromptModal from '../Modals/PromptModal';
 
 interface RichTextEditorProps {
@@ -140,6 +141,7 @@ export default function RichTextEditor({
 }
 
 function Toolbar({ editor, compact }: { editor: Editor; compact?: boolean }) {
+    const { t } = useTranslation();
     // Force re-render whenever the cursor moves or content changes so that
     // `editor.isActive(...)` reflects the formatting at the current cursor position
     // (TipTap v3 doesn't trigger React re-renders on selection-only updates by default).
@@ -177,43 +179,42 @@ function Toolbar({ editor, compact }: { editor: Editor; compact?: boolean }) {
         <>
         <div className="flex flex-wrap items-center gap-0.5 px-2 py-1.5"
             style={{ background: 'var(--bg-subtle)', borderBottom: '1px solid var(--border-subtle)' }}>
-            <Btn onClick={() => editor.chain().focus().toggleBold().run()} active={editor.isActive('bold')} title="Fett (⌘B)"><Bold size={14} /></Btn>
-            <Btn onClick={() => editor.chain().focus().toggleItalic().run()} active={editor.isActive('italic')} title="Kursiv (⌘I)"><Italic size={14} /></Btn>
-            <Btn onClick={() => editor.chain().focus().toggleUnderline().run()} active={editor.isActive('underline')} title="Unterstrichen (⌘U)"><UnderlineIcon size={14} /></Btn>
-            <Btn onClick={() => editor.chain().focus().toggleStrike().run()} active={editor.isActive('strike')} title="Durchgestrichen"><Strikethrough size={14} /></Btn>
+            <Btn onClick={() => editor.chain().focus().toggleBold().run()} active={editor.isActive('bold')} title={`${t('editor.bold')} (⌘B)`}><Bold size={14} /></Btn>
+            <Btn onClick={() => editor.chain().focus().toggleItalic().run()} active={editor.isActive('italic')} title={`${t('editor.italic')} (⌘I)`}><Italic size={14} /></Btn>
+            <Btn onClick={() => editor.chain().focus().toggleUnderline().run()} active={editor.isActive('underline')} title={`${t('editor.underline')} (⌘U)`}><UnderlineIcon size={14} /></Btn>
+            <Btn onClick={() => editor.chain().focus().toggleStrike().run()} active={editor.isActive('strike')} title={t('editor.strike')}><Strikethrough size={14} /></Btn>
 
             <Divider />
 
             {!compact && <>
-                <Btn onClick={() => editor.chain().focus().toggleHeading({ level: 1 }).run()} active={editor.isActive('heading', { level: 1 })} title="Überschrift 1"><Heading1 size={14} /></Btn>
-                <Btn onClick={() => editor.chain().focus().toggleHeading({ level: 2 }).run()} active={editor.isActive('heading', { level: 2 })} title="Überschrift 2"><Heading2 size={14} /></Btn>
-                <Btn onClick={() => editor.chain().focus().toggleHeading({ level: 3 }).run()} active={editor.isActive('heading', { level: 3 })} title="Überschrift 3"><Heading3 size={14} /></Btn>
+                <Btn onClick={() => editor.chain().focus().toggleHeading({ level: 1 }).run()} active={editor.isActive('heading', { level: 1 })} title={`${t('editor.heading')} 1`}><Heading1 size={14} /></Btn>
+                <Btn onClick={() => editor.chain().focus().toggleHeading({ level: 2 }).run()} active={editor.isActive('heading', { level: 2 })} title={`${t('editor.heading')} 2`}><Heading2 size={14} /></Btn>
+                <Btn onClick={() => editor.chain().focus().toggleHeading({ level: 3 }).run()} active={editor.isActive('heading', { level: 3 })} title={`${t('editor.heading')} 3`}><Heading3 size={14} /></Btn>
                 <Divider />
             </>}
 
-            <Btn onClick={() => editor.chain().focus().toggleBulletList().run()} active={editor.isActive('bulletList')} title="Aufzählung"><List size={14} /></Btn>
-            <Btn onClick={() => editor.chain().focus().toggleOrderedList().run()} active={editor.isActive('orderedList')} title="Nummerierte Liste"><ListOrdered size={14} /></Btn>
-            <Btn onClick={() => editor.chain().focus().toggleBlockquote().run()} active={editor.isActive('blockquote')} title="Zitat"><Quote size={14} /></Btn>
+            <Btn onClick={() => editor.chain().focus().toggleBulletList().run()} active={editor.isActive('bulletList')} title={t('editor.bullets')}><List size={14} /></Btn>
+            <Btn onClick={() => editor.chain().focus().toggleOrderedList().run()} active={editor.isActive('orderedList')} title={t('editor.numbers')}><ListOrdered size={14} /></Btn>
+            <Btn onClick={() => editor.chain().focus().toggleBlockquote().run()} active={editor.isActive('blockquote')} title={t('editor.quote')}><Quote size={14} /></Btn>
 
             <Divider />
 
-            <Btn onClick={handleLink} active={editor.isActive('link')} title="Link"><LinkIcon size={14} /></Btn>
-            <Btn onClick={() => editor.chain().focus().unsetAllMarks().clearNodes().run()} title="Formatierung entfernen"><RemoveFormatting size={14} /></Btn>
+            <Btn onClick={handleLink} active={editor.isActive('link')} title={t('editor.link')}><LinkIcon size={14} /></Btn>
+            <Btn onClick={() => editor.chain().focus().unsetAllMarks().clearNodes().run()} title={t('editor.clear')}><RemoveFormatting size={14} /></Btn>
 
             <div className="flex-1" />
 
-            <Btn onClick={() => editor.chain().focus().undo().run()} disabled={!editor.can().undo()} title="Rückgängig (⌘Z)"><Undo2 size={14} /></Btn>
-            <Btn onClick={() => editor.chain().focus().redo().run()} disabled={!editor.can().redo()} title="Wiederherstellen (⌘⇧Z)"><Redo2 size={14} /></Btn>
+            <Btn onClick={() => editor.chain().focus().undo().run()} disabled={!editor.can().undo()} title={`${t('editor.undo')} (⌘Z)`}><Undo2 size={14} /></Btn>
+            <Btn onClick={() => editor.chain().focus().redo().run()} disabled={!editor.can().redo()} title={`${t('editor.redo')} (⌘⇧Z)`}><Redo2 size={14} /></Btn>
         </div>
 
         <PromptModal
             isOpen={!!linkPrompt}
-            title="Link einfügen"
-            message="URL eingeben (leer lassen, um den Link zu entfernen)."
-            placeholder="https://beispiel.de"
+            title={t('editor.linkTitle')}
+            message={t('editor.linkText')}
+            placeholder="https://"
             defaultValue={linkPrompt?.defaultValue}
-            confirmText="Link setzen"
-            icon={LinkIcon}
+            confirmText={t('common.apply')}
             onConfirm={applyLink}
             onCancel={() => setLinkPrompt(null)}
         />

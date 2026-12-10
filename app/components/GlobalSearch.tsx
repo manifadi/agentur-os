@@ -1,357 +1,131 @@
-import React, { useState, useEffect, useRef } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { useRouter } from 'next/navigation';
-import { Search, Briefcase, Users, User, FileText, X, Layout, CheckSquare, ChevronRight, Plus, Clock } from 'lucide-react';
+import { useTranslation } from 'react-i18next';
+import { CheckSquare, Clock, FileText, Plus, Search } from 'lucide-react';
 import { useApp } from '../context/AppContext';
-import { Project, Client, Employee, Todo } from '../types';
-import { supabase } from '../supabaseClient';
 import { spaLinkClick } from '../lib/navlink';
+import { supabase } from '../supabaseClient';
 import ClientLogo from './UI/ClientLogo';
 
+interface Hit { key: string; href: string; title: string; sub?: string; icon: React.ReactNode; muted?: boolean }
+
+const MAX = 6;
+const iconBox = (Icon: typeof Search) => <span className="w-8 h-8 shrink-0 rounded-sm bg-subtle flex items-center justify-center text-text-muted"><Icon size={15} /></span>;
+
+/** Suche über Projekte, Kunden, Aufgaben und Protokolle. Öffnet mit ⌘K. */
 export default function GlobalSearch() {
+    const { t } = useTranslation();
     const router = useRouter();
-    const { projects, clients, employees, currentUser } = useApp();
+    const { projects, clients, currentUser } = useApp();
+    const [open, setOpen] = useState(false);
     const [query, setQuery] = useState('');
-    const [isOpen, setIsOpen] = useState(false);
+    const [remote, setRemote] = useState<{ todos: any[]; logs: any[] }>({ todos: [], logs: [] });
     const [loading, setLoading] = useState(false);
-    const [results, setResults] = useState<{
-        projects: Project[];
-        clients: Client[];
-        employees: Employee[];
-        todos: Todo[];
-        logs: any[];
-    }>({ projects: [], clients: [], employees: [], todos: [], logs: [] });
+    const [active, setActive] = useState(0);
+    const list = useRef<HTMLDivElement>(null);
+    const orgId = currentUser?.organization_id;
 
-    const wrapperRef = useRef<HTMLDivElement>(null);
-
-    // Close on click outside or escape
     useEffect(() => {
-        function handleKeydown(event: KeyboardEvent) {
-            if ((event.metaKey || event.ctrlKey) && event.key === 'k') {
-                event.preventDefault();
-                setIsOpen(prev => !prev);
-            }
-            if (event.key === 'Escape') {
-                setIsOpen(false);
-            }
-        }
-
-        function handleClickOutside(event: MouseEvent) {
-            if (wrapperRef.current && !wrapperRef.current.contains(event.target as Node)) {
-                setIsOpen(false);
-            }
-        }
-
-        const handleOpenSearch = () => setIsOpen(true);
-
-        document.addEventListener("keydown", handleKeydown);
-        document.addEventListener("mousedown", handleClickOutside);
-        window.addEventListener("agentur-os-open-search", handleOpenSearch);
-        return () => {
-            document.removeEventListener("keydown", handleKeydown);
-            document.removeEventListener("mousedown", handleClickOutside);
-            window.removeEventListener("agentur-os-open-search", handleOpenSearch);
+        const onKey = (e: KeyboardEvent) => {
+            if ((e.metaKey || e.ctrlKey) && e.key === 'k') { e.preventDefault(); setOpen(v => !v); }
         };
+        const onOpen = () => setOpen(true);
+        document.addEventListener('keydown', onKey);
+        window.addEventListener('agentur-os-open-search', onOpen);
+        return () => { document.removeEventListener('keydown', onKey); window.removeEventListener('agentur-os-open-search', onOpen); };
     }, []);
 
-    // Focus input when modal opens
-    const inputRef = useRef<HTMLInputElement>(null);
-    useEffect(() => {
-        if (isOpen) {
-            setTimeout(() => inputRef.current?.focus(), 50);
-        } else {
-            setQuery('');
-        }
-    }, [isOpen]);
+    useEffect(() => { if (!open) setQuery(''); }, [open]);
+    useEffect(() => { setActive(0); }, [query]);
 
-    // Search Logic
+    // Aufgaben und Protokolle liegen nicht im Kontext, daher die Abfrage.
     useEffect(() => {
-        if (!query.trim()) {
-            setResults({ projects: [], clients: [], employees: [], todos: [], logs: [] });
-            return;
-        }
-
+        setRemote({ todos: [], logs: [] });
+        // Diese Zeichen haben in der Filter-Syntax der Abfrage eine eigene Bedeutung.
+        const term = query.trim().replace(/[%,()"\\]/g, ' ').trim();
+        if (!term || !orgId) { setLoading(false); return; }
+        let stale = false;
+        setLoading(true);
         const timer = setTimeout(async () => {
-            setLoading(true);
-            const lowerQuery = query.toLowerCase();
-
-            // 1. Filter Clients
-            const matchedClients = clients.filter(c =>
-                c.name.toLowerCase().includes(lowerQuery)
-            );
-
-            // 2. Filter Projects (Title, JobNr, or Client name match)
-            const matchedProjects = projects.filter(p =>
-                p.title.toLowerCase().includes(lowerQuery) ||
-                p.job_number.toLowerCase().includes(lowerQuery) ||
-                matchedClients.some(c => c.id === p.client_id)
-            );
-
-            // 3. Filter Todos (assigned to current organization)
-            const matchedTodos = (currentUser?.organization_id) ? (
-                // We'd ideally fetch todos across internal/client projects or globally
-                // If AppContext has all todos, we can filter them here.
-                // For now, let's assume we can search by title in what we have.
-                [] // Placeholder for more complex cross-project todo search if needed
-            ) : [];
-
-            // 4. Fetch Logs and Todos from Supabase
-            let matchedLogs: any[] = [];
-            let fetchedTodos: Todo[] = [];
-
-            if (currentUser?.organization_id) {
-                const [logsRes, todosRes] = await Promise.all([
-                    supabase
-                        .from('project_logs')
-                        .select('*, projects(title)')
-                        .eq('organization_id', currentUser.organization_id)
-                        .or(`title.ilike.%${query}%,content.ilike.%${query}%`)
-                        .limit(10),
-                    supabase
-                        .from('todos')
-                        .select('*, projects(title)')
-                        .eq('organization_id', currentUser.organization_id)
-                        .ilike('title', `%${query}%`)
-                        .limit(10)
-                ]);
-
-                if (logsRes.data) matchedLogs = logsRes.data;
-                if (todosRes.data) fetchedTodos = todosRes.data.map(t => ({
-                    ...t,
-                    project_title: t.projects?.title
-                }));
-            }
-
-            setResults({
-                projects: matchedProjects,
-                clients: matchedClients,
-                employees: [],
-                todos: fetchedTodos,
-                logs: matchedLogs
-            });
+            const [logs, todos] = await Promise.all([
+                supabase.from('project_logs').select('id, title, project_id, projects(title)').eq('organization_id', orgId).or(`title.ilike.%${term}%,content.ilike.%${term}%`).limit(MAX),
+                supabase.from('todos').select('id, title, is_done, project_id, projects(title)').eq('organization_id', orgId).ilike('title', `%${term}%`).limit(MAX),
+            ]);
+            if (stale) return;
+            setRemote({ todos: todos.data ?? [], logs: logs.data ?? [] });
             setLoading(false);
         }, 300);
+        return () => { stale = true; clearTimeout(timer); };
+    }, [query, orgId]);
 
-        return () => clearTimeout(timer);
-    }, [query, projects, clients, currentUser]);
+    const groups = useMemo<{ label?: string; hits: Hit[] }[]>(() => {
+        const q = query.trim().toLowerCase();
+        if (!q) return [{ hits: [
+            { key: 'new', href: '/uebersicht?action=create', title: t('search.newProject'), icon: iconBox(Plus) },
+            { key: 'time', href: '/zeiterfassung', title: t('search.bookTime'), icon: iconBox(Clock) },
+            { key: 'tasks', href: '/aufgaben', title: t('search.myTasks'), icon: iconBox(CheckSquare) },
+        ] }];
+        const foundClients = clients.filter(c => c.name.toLowerCase().includes(q));
+        const clientIds = new Set(foundClients.map(c => c.id));
+        const hit = (p: typeof projects[number]) => p.title.toLowerCase().includes(q) || !!p.job_number?.toLowerCase().includes(q);
+        const foundProjects = [...projects.filter(hit), ...projects.filter(p => !hit(p) && clientIds.has(p.client_id))];
+        return [
+            { label: t('nav.clients'), hits: foundClients.slice(0, MAX).map(c => ({ key: c.id, href: `/clients/${c.id}`, title: c.name, icon: <ClientLogo src={c.logo_url} name={c.name} size={32} /> })) },
+            { label: t('projects.title'), hits: foundProjects.slice(0, MAX).map(p => {
+                const client = clients.find(c => c.id === p.client_id);
+                return { key: p.id, href: `/projekte/${p.id}`, title: p.title, sub: [client?.name, p.job_number].filter(Boolean).join(' · '), icon: <ClientLogo src={client?.logo_url} name={client?.name} size={32} /> };
+            }) },
+            { label: t('tasks.title'), hits: remote.todos.map(x => ({ key: x.id, href: x.project_id ? `/projekte/${x.project_id}?highlight_task_id=${x.id}` : `/aufgaben?task_id=${x.id}`, title: x.title, sub: x.project_id ? x.projects?.title : t('tasks.private'), icon: iconBox(CheckSquare), muted: x.is_done })) },
+            { label: t('project.tab.protokolle'), hits: remote.logs.map(x => ({ key: x.id, href: `/projekte/${x.project_id}`, title: x.title, sub: x.projects?.title, icon: iconBox(FileText) })) },
+        ].filter(g => g.hits.length);
+    }, [query, clients, projects, remote, t]);
 
-    const handleSelect = (path: string) => {
-        setIsOpen(false);
-        setQuery('');
-        router.push(path);
+    const flat = groups.flatMap(g => g.hits);
+    useEffect(() => { list.current?.querySelector('[data-active="true"]')?.scrollIntoView({ block: 'nearest' }); }, [active]);
+
+    if (!open) return null;
+    const go = (href: string) => { setOpen(false); router.push(href); };
+
+    const onKeyDown = (e: React.KeyboardEvent) => {
+        if (e.key === 'ArrowDown') { e.preventDefault(); setActive(i => Math.min(i + 1, flat.length - 1)); }
+        else if (e.key === 'ArrowUp') { e.preventDefault(); setActive(i => Math.max(i - 1, 0)); }
+        else if (e.key === 'Enter' && flat[active]) { e.preventDefault(); go(flat[active].href); }
+        else if (e.key === 'Escape') { e.preventDefault(); setOpen(false); }
     };
 
-    if (!isOpen) return null;
-
-    return (
-        <div className="fixed inset-0 z-[100] flex items-start justify-center pt-[15vh] px-4 backdrop-blur-sm bg-black/40 animate-in fade-in duration-200">
-            <div
-                className="relative w-full max-w-2xl bg-surface rounded-3xl shadow-2xl border border-default overflow-hidden animate-in zoom-in-95 duration-200"
-                ref={wrapperRef}
-            >
-                {/* Search Input Area */}
-                <div className="relative border-b border-default p-4 flex items-center gap-4 bg-surface">
-                    <Search className="text-text-muted" size={24} strokeWidth={2.5} />
-                    <input
-                        ref={inputRef}
-                        type="text"
-                        className="flex-1 bg-transparent border-none text-xl outline-none placeholder:text-text-placeholder text-text-primary font-medium py-2"
-                        placeholder="Suche nach Projekten, Kunden, Aufgaben..."
-                        value={query}
-                        onChange={(e) => setQuery(e.target.value)}
-                    />
-                    <div className="flex items-center gap-2">
-                        {loading && <div className="w-5 h-5 border-2 border-accent-subtle border-t-accent rounded-full animate-spin" />}
-                        <div className="bg-subtle border border-default text-[10px] font-bold text-text-muted px-2 py-1 rounded-lg shadow-sm tracking-widest uppercase">ESC</div>
-                    </div>
+    return createPortal(
+        <div className="fixed inset-0 z-[150] flex items-start justify-center pt-[14vh] px-4 bg-black/40 animate-in fade-in duration-150" onMouseDown={e => { if (e.target === e.currentTarget) setOpen(false); }}>
+            <div role="dialog" aria-modal="true" aria-label={t('nav.search')} onKeyDown={onKeyDown} className="w-full max-w-[600px] rounded-2xl bg-surface border border-default shadow-2xl overflow-hidden">
+                <div className="flex items-center gap-3 px-6 h-16 border-b border-default">
+                    <Search size={18} className="text-text-muted shrink-0" />
+                    <input autoFocus value={query} onChange={e => setQuery(e.target.value)} placeholder={t('search.placeholder')} aria-label={t('search.placeholder')} className="flex-1 min-w-0 bg-transparent border-none outline-none focus:ring-0 p-0 text-[16px] text-text-primary placeholder:text-text-placeholder" />
                 </div>
-
-                {/* Results Area */}
-                <div className="max-h-[60vh] overflow-y-auto p-2 scrollbar-none">
-                    {query ? (
-                        <div className="space-y-4 pb-4">
-                            {/* CLIENTS */}
-                            {results.clients.length > 0 && (
-                                <section>
-                                    <div className="px-3 py-2 text-[10px] font-bold text-text-muted uppercase tracking-widest flex items-center gap-2">
-                                        <Briefcase size={12} /> Kunden
-                                    </div>
-                                    <div className="grid grid-cols-1 gap-1">
-                                        {results.clients.map(c => (
-                                            <a
-                                                key={c.id}
-                                                href={`/clients/${c.id}`}
-                                                onClick={(e) => spaLinkClick(e, () => handleSelect(`/clients/${c.id}`))}
-                                                className="flex items-center gap-4 p-3 hover:bg-hover rounded-2xl group transition-all text-left cursor-pointer"
-                                            >
-                                                <ClientLogo src={c.logo_url} name={c.name} size={40} rounded="rounded-full" />
-                                                <div className="flex-1 min-w-0">
-                                                    <div className="font-bold text-text-primary group-hover:text-accent transition truncate">{c.name}</div>
-                                                    <div className="text-[10px] text-text-muted truncate tracking-wide">KUNDE • {c.address || 'Keine Adresse'}</div>
-                                                </div>
-                                                <ChevronRight size={16} className="text-text-muted/50 group-hover:text-accent opacity-0 group-hover:opacity-100 transition-all -translate-x-2 group-hover:translate-x-0" />
-                                            </a>
-                                        ))}
-                                    </div>
-                                </section>
-                            )}
-
-                            {/* PROJECTS */}
-                            {results.projects.length > 0 && (
-                                <section>
-                                    <div className="px-3 py-2 text-[10px] font-bold text-text-muted uppercase tracking-widest flex items-center gap-2">
-                                        <Layout size={12} /> Projekte
-                                    </div>
-                                    <div className="grid grid-cols-1 gap-1">
-                                        {results.projects.map(p => (
-                                            <a
-                                                key={p.id}
-                                                href={`/projekte/${p.id}`}
-                                                onClick={(e) => spaLinkClick(e, () => handleSelect(`/projekte/${p.id}`))}
-                                                className="flex items-center gap-4 p-3 hover:bg-hover rounded-2xl group transition-all text-left cursor-pointer"
-                                            >
-                                                <div className="w-10 h-10 rounded-xl bg-accent-subtle/50 flex items-center justify-center text-accent border border-accent/20 group-hover:bg-accent group-hover:text-accent-text transition-all shadow-sm">
-                                                    <Layout size={20} />
-                                                </div>
-                                                <div className="flex-1 min-w-0">
-                                                    <div className="font-bold text-text-primary group-hover:text-accent transition truncate">{p.title}</div>
-                                                    <div className="text-[10px] text-text-muted truncate tracking-widest font-mono">{p.job_number} • {p.status}</div>
-                                                </div>
-                                                <ChevronRight size={16} className="text-text-muted/50 group-hover:text-accent opacity-0 group-hover:opacity-100 transition-all -translate-x-2 group-hover:translate-x-0" />
-                                            </a>
-                                        ))}
-                                    </div>
-                                </section>
-                            )}
-
-                            {/* TODOS */}
-                            {results.todos.length > 0 && (
-                                <section>
-                                    <div className="px-3 py-2 text-[10px] font-bold text-text-muted uppercase tracking-widest flex items-center gap-2">
-                                        <CheckSquare size={12} /> Aufgaben
-                                    </div>
-                                    <div className="grid grid-cols-1 gap-1">
-                                        {results.todos.map(t => (
-                                            <a
-                                                key={t.id}
-                                                href={t.project_id ? `/projekte/${t.project_id}?highlight_task_id=${t.id}` : `/aufgaben?task_id=${t.id}`}
-                                                onClick={(e) => spaLinkClick(e, () => handleSelect(t.project_id ? `/projekte/${t.project_id}?highlight_task_id=${t.id}` : `/aufgaben?task_id=${t.id}`))}
-                                                className="flex items-center gap-4 p-3 hover:bg-hover rounded-2xl group transition-all text-left cursor-pointer"
-                                            >
-                                                <div className={`w-10 h-10 rounded-xl flex items-center justify-center border transition-all shadow-sm ${t.is_done ? 'bg-green-500/10 text-green-500 border-green-500/20' : 'bg-orange-500/10 text-orange-500 border-orange-500/20'}`}>
-                                                    <CheckSquare size={20} />
-                                                </div>
-                                                <div className="flex-1 min-w-0">
-                                                    <div className={`font-bold transition truncate ${t.is_done ? 'text-text-muted line-through' : 'text-text-primary group-hover:text-accent'}`}>{t.title}</div>
-                                                    <div className="text-[10px] text-text-muted truncate tracking-widest uppercase">
-                                                        {t.project_title || 'Private Aufgabe'}
-                                                    </div>
-                                                </div>
-                                                <ChevronRight size={16} className="text-text-muted/50 group-hover:text-accent opacity-0 group-hover:opacity-100 transition-all -translate-x-2 group-hover:translate-x-0" />
-                                            </a>
-                                        ))}
-                                    </div>
-                                </section>
-                            )}
-
-                            {/* LOGS */}
-                            {results.logs.length > 0 && (
-                                <section>
-                                    <div className="px-3 py-2 text-[10px] font-bold text-text-muted uppercase tracking-widest flex items-center gap-2">
-                                        <FileText size={12} /> Logbucheinträge
-                                    </div>
-                                    <div className="grid grid-cols-1 gap-1">
-                                        {results.logs.map(l => (
-                                            <a
-                                                key={l.id}
-                                                href={`/projekte/${l.project_id}`}
-                                                onClick={(e) => spaLinkClick(e, () => handleSelect(`/projekte/${l.project_id}`))}
-                                                className="flex flex-col gap-1 p-3 hover:bg-hover rounded-2xl group transition-all text-left cursor-pointer"
-                                            >
-                                                <div className="flex justify-between items-center">
-                                                    <div className="font-bold text-text-primary group-hover:text-accent transition truncate">{l.title}</div>
-                                                    <div className="text-[10px] text-text-muted tracking-wider uppercase font-bold">{new Date(l.entry_date).toLocaleDateString()}</div>
-                                                </div>
-                                                <div className="text-xs text-text-secondary line-clamp-2">{l.content}</div>
-                                                <div className="text-[10px] text-accent font-bold uppercase tracking-widest mt-1">PROJEKT • {l.projects?.title}</div>
-                                            </a>
-                                        ))}
-                                    </div>
-                                </section>
-                            )}
-
-                            {/* Fallback Empty */}
-                            {results.projects.length === 0 && results.clients.length === 0 && results.todos.length === 0 && results.logs.length === 0 && !loading && (
-                                <div className="py-12 text-center">
-                                    <div className="text-text-muted mb-2"><Search size={40} className="mx-auto" /></div>
-                                    <p className="text-text-secondary font-medium">Keine Ergebnisse für "{query}"</p>
-                                </div>
-                            )}
+                <div ref={list} className="max-h-[56vh] overflow-y-auto p-3">
+                    {groups.map((group, g) => (
+                        <div key={group.label ?? g} className={g ? 'mt-3' : ''}>
+                            {group.label && <div className="section-header-label px-3 py-2">{group.label}</div>}
+                            {group.hits.map(h => {
+                                const index = flat.indexOf(h);
+                                return (
+                                    <a
+                                        key={h.key} href={h.href} data-active={index === active} onMouseMove={() => setActive(index)} onClick={e => spaLinkClick(e, () => go(h.href))}
+                                        className={`flex items-center gap-3 min-h-[48px] px-3 py-1.5 rounded-sm ${index === active ? 'bg-hover' : ''}`}
+                                    >
+                                        {h.icon}
+                                        <span className="min-w-0">
+                                            <span className={`block truncate text-[14px] ${h.muted ? 'text-text-muted line-through' : 'font-medium text-text-primary'}`}>{h.title}</span>
+                                            {h.sub && <span className="block truncate text-[12px] text-text-muted">{h.sub}</span>}
+                                        </span>
+                                    </a>
+                                );
+                            })}
                         </div>
-                    ) : (
-                        <div className="py-8 scrollbar-none">
-                            <div className="px-3 py-2 text-[10px] font-bold text-text-muted uppercase tracking-widest mb-2">Vorschläge</div>
-                            <div className="grid grid-cols-1 gap-1">
-                                <a
-                                    href="/uebersicht?action=create"
-                                    onClick={(e) => spaLinkClick(e, () => handleSelect('/uebersicht?action=create'))}
-                                    className="flex items-center gap-4 p-3 hover:bg-hover rounded-2xl group transition-all text-left cursor-pointer"
-                                >
-                                    <div className="w-10 h-10 rounded-xl bg-text-primary text-surface flex items-center justify-center shadow-default group-hover:scale-110 transition-transform">
-                                        <Plus size={20} />
-                                    </div>
-                                    <div className="flex-1">
-                                        <div className="font-bold text-text-primary group-hover:text-accent transition">Neues Projekt erstellen</div>
-                                        <div className="text-[10px] text-text-muted uppercase tracking-widest">Schnellaktion</div>
-                                    </div>
-                                    <ChevronRight size={16} className="text-text-muted/50 group-hover:text-accent" />
-                                </a>
-                                <a
-                                    href="/zeiterfassung"
-                                    onClick={(e) => spaLinkClick(e, () => handleSelect('/zeiterfassung'))}
-                                    className="flex items-center gap-4 p-3 hover:bg-hover rounded-2xl group transition-all text-left cursor-pointer"
-                                >
-                                    <div className="w-10 h-10 rounded-xl bg-accent text-accent-text flex items-center justify-center shadow-default group-hover:scale-110 transition-transform">
-                                        <Clock size={20} />
-                                    </div>
-                                    <div className="flex-1">
-                                        <div className="font-bold text-text-primary group-hover:text-accent transition">Zeit erfassen</div>
-                                        <div className="text-[10px] text-text-muted uppercase tracking-widest">Stundeneintrag hinzufügen</div>
-                                    </div>
-                                    <ChevronRight size={16} className="text-text-muted/50 group-hover:text-accent" />
-                                </a>
-                                <a
-                                    href="/aufgaben"
-                                    onClick={(e) => spaLinkClick(e, () => handleSelect('/aufgaben'))}
-                                    className="flex items-center gap-4 p-3 hover:bg-hover rounded-2xl group transition-all text-left cursor-pointer"
-                                >
-                                    <div className="w-10 h-10 rounded-xl bg-orange-500 text-white flex items-center justify-center shadow-default group-hover:scale-110 transition-transform">
-                                        <CheckSquare size={20} />
-                                    </div>
-                                    <div className="flex-1">
-                                        <div className="font-bold text-text-primary group-hover:text-accent transition">Meine Aufgaben</div>
-                                        <div className="text-[10px] text-text-muted uppercase tracking-widest">To-Do Liste öffnen</div>
-                                    </div>
-                                    <ChevronRight size={16} className="text-text-muted/50 group-hover:text-accent" />
-                                </a>
-                            </div>
-
-                            <div className="mt-8 flex items-center justify-center gap-6">
-                                <div className="flex items-center gap-2 text-[10px] text-text-muted font-bold uppercase tracking-widest">
-                                    <span className="bg-subtle px-2 py-1 rounded-lg border border-default">Enter</span> wählen
-                                </div>
-                                <div className="flex items-center gap-2 text-[10px] text-text-muted font-bold uppercase tracking-widest">
-                                    <span className="bg-subtle px-2 py-1 rounded-lg border border-default">ESC</span> schließen
-                                </div>
-                            </div>
-                        </div>
-                    )}
-                </div>
-
-                {/* Footer Tip */}
-                <div className="bg-subtle p-4 border-t border-default flex justify-center">
-                    <p className="text-[10px] text-text-muted font-bold uppercase tracking-[0.2em]">Vela • Spotlight Search</p>
+                    ))}
+                    {!flat.length && <p className="py-12 text-center text-[13px] text-text-muted">{t(loading ? 'common.loading' : 'search.empty')}</p>}
                 </div>
             </div>
-        </div>
+        </div>,
+        document.body,
     );
 }

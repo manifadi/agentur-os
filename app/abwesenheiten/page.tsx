@@ -3,7 +3,7 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { toast } from 'sonner';
-import { Plus, X } from 'lucide-react';
+import { X } from 'lucide-react';
 import { useApp } from '../context/AppContext';
 import { supabase } from '../supabaseClient';
 import AbsenceModal from '../components/Absences/AbsenceModal';
@@ -107,7 +107,7 @@ export default function AbwesenheitenPage() {
                         prevTitle={t('absences.prevMonth')} nextTitle={t('absences.nextMonth')}
                     />
                 </div>
-                <button onClick={() => setNewFrom(isoLocal(now))} className="btn-create"><Plus size={15} /> {t('absences.new')}</button>
+                <button onClick={() => setNewFrom(isoLocal(now))} className={pending.length ? 'btn-secondary' : 'btn-dark'}>{t('absences.new')}</button>
             </header>
 
             {pending.length > 0 && (
@@ -127,7 +127,7 @@ export default function AbwesenheitenPage() {
                                 </div>
                                 <div className="flex gap-2">
                                     <button disabled={deciding === r.id} onClick={() => decide(r, 'rejected')} className="btn-secondary">{t('absences.reject')}</button>
-                                    <button disabled={deciding === r.id} onClick={() => decide(r, 'approved')} className="btn-dark h-10">{t('absences.approve')}</button>
+                                    <button disabled={deciding === r.id} onClick={() => decide(r, 'approved')} className="btn-dark h-9">{t('absences.approve')}</button>
                                 </div>
                             </div>
                         );
@@ -185,7 +185,7 @@ function Account({ me, mine, year, country, state }: { me: Employee; mine: Absen
         <section className="card p-7">
             <h2 className="ds-title">{t('absences.account', { year })}</h2>
             <p className="flex items-baseline gap-3 mt-5">
-                <span className={`text-[44px] leading-none font-bold tracking-tight tabular-nums ${b.remainingDays < 0 ? 'text-danger-text' : 'text-text-primary'}`}>{fmt(b.remainingDays)}</span>
+                <span className={`ds-display tabular-nums ${b.remainingDays < 0 ? '!text-danger-text' : ''}`}>{fmt(b.remainingDays)}</span>
                 <span className="text-[14px] text-text-muted">{t('absences.ofDays', { total: fmt(b.totalDays) })}</span>
             </p>
             <div className="flex h-2 mt-6 rounded-full overflow-hidden bg-hover">

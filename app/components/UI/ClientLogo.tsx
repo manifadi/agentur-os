@@ -11,16 +11,18 @@ interface Props {
     rounded?: string;
     /** Fallback ohne Logo: Initialen (Default) oder Building-Icon. */
     fallback?: 'initials' | 'icon';
+    /** Bild füllt die Fläche (Ränder werden beschnitten) statt ganz sichtbar zu sein. */
+    cover?: boolean;
     className?: string;
 }
 
 /**
  * Einheitliche Kundenlogo-Darstellung: rundes Kästchen mit IMMER weißem
  * Hintergrund (auch im Dark Mode — bewusst nicht umschaltend), damit dunkle/
- * farbige Logos sichtbar bleiben. Das Logo liegt via object-contain im
- * Vordergrund. Ohne Logo: Initialen/Icon auf subtilem Grund.
+ * farbige Logos sichtbar bleiben. Das Logo ist ganz sichtbar, mit `cover`
+ * füllt es die Fläche. Ohne Logo: Initialen/Icon auf subtilem Grund.
  */
-export default function ClientLogo({ src, name, size = 28, rounded = 'rounded-lg', fallback = 'initials', className = '' }: Props) {
+export default function ClientLogo({ src, name, size = 28, rounded = 'rounded-sm', fallback = 'initials', cover = false, className = '' }: Props) {
     const pad = Math.max(2, Math.round(size * 0.08));
     return (
         <div
@@ -33,7 +35,7 @@ export default function ClientLogo({ src, name, size = 28, rounded = 'rounded-lg
             }}
         >
             {src ? (
-                <img src={src} alt={name || ''} className="w-full h-full object-contain" style={{ padding: pad }} />
+                <img src={src} alt={name || ''} className={`w-full h-full ${cover ? 'object-cover' : 'object-contain'}`} style={cover ? undefined : { padding: pad }} />
             ) : fallback === 'icon' ? (
                 <Building2 size={Math.round(size * 0.5)} style={{ color: 'var(--text-muted)' }} />
             ) : (

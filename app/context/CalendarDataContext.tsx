@@ -3,6 +3,7 @@ import React, {
     createContext, useCallback, useContext, useEffect, useMemo, useRef, useState,
 } from 'react';
 import { toast } from 'sonner';
+import i18n from '../i18n/config';
 import { supabase } from '../supabaseClient';
 import {
     CalendarEvent, ExternalCalendar, ParsedExternalEvent, HiddenCalendarEvent, Employee,
@@ -401,7 +402,7 @@ export function CalendarDataProvider({ currentUser, organizationId, children }: 
         } catch (e: any) {
             // Rollback
             hiddenTable.setData(prev => prev.filter(h => h.id !== tmpId));
-            toast.error(`Ausblenden fehlgeschlagen: ${e.message || 'Unbekannt'}`);
+            toast.error(`${i18n.t('calendar.hideError')} ${e.message ?? ''}`);
         }
     }, [hiddenTable, currentUser?.id, organizationId]);
 

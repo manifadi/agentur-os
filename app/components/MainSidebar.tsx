@@ -72,7 +72,7 @@ export default function MainSidebar({
     currentView, isSidebarExpanded: expanded, setIsSidebarExpanded, agencySettings, onLogout, activeUser,
 }: MainSidebarProps) {
     const { t } = useTranslation();
-    const { projects, personalTodos, employees } = useApp();
+    const { projects, personalTodos } = useApp();
     const switcherRef = useRef<HTMLButtonElement>(null);
     const [switcherOpen, setSwitcherOpen] = useState(false);
     const [confirmLogout, setConfirmLogout] = useState(false);
@@ -123,10 +123,7 @@ export default function MainSidebar({
                     </span>
                     {expanded && (
                         <>
-                            <span className="flex-1 min-w-0 text-left">
-                                <span className="block text-[13px] font-semibold truncate leading-tight text-text-primary">{company}</span>
-                                <span className="block text-[11px] truncate text-text-muted">{t('nav.members', { count: employees.length })}</span>
-                            </span>
+                            <span className="flex-1 min-w-0 text-left text-[14px] font-semibold truncate text-text-primary">{company}</span>
                             <ChevronsUpDown size={14} className="shrink-0 text-text-muted" />
                         </>
                     )}
@@ -189,10 +186,7 @@ export default function MainSidebar({
                 <div className={`flex items-center gap-2 pt-1 ${expanded ? 'px-1' : 'flex-col'}`}>
                     <UserAvatar src={activeUser?.avatar_url} name={activeUser?.name} initials={activeUser?.initials} size="sm" />
                     {expanded && (
-                        <div className="flex-1 min-w-0">
-                            <div className="text-[13px] font-semibold truncate leading-tight text-text-primary">{activeUser?.name || t('common.user')}</div>
-                            {activeUser?.job_title && <div className="text-[11px] truncate text-text-muted">{activeUser.job_title}</div>}
-                        </div>
+                        <div className="flex-1 min-w-0 text-[14px] font-semibold truncate text-text-primary">{activeUser?.name || t('common.user')}</div>
                     )}
                     <button onClick={() => setIsSidebarExpanded(!expanded)} className="side-icon-btn" title={toggleLabel} aria-label={toggleLabel}>
                         {expanded ? <PanelLeftClose size={15} /> : <PanelLeftOpen size={15} />}

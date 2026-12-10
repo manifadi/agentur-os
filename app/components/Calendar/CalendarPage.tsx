@@ -3,7 +3,7 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useRouter } from 'next/navigation';
 import { useTranslation } from 'react-i18next';
 import { toast } from 'sonner';
-import { Plus, X } from 'lucide-react';
+import { X } from 'lucide-react';
 import { useApp } from '../../context/AppContext';
 import { useCalendarData, type SyncError } from '../../context/CalendarDataContext';
 import { useLocalStorage } from '../../hooks/useLocalStorage';
@@ -207,7 +207,7 @@ export default function CalendarPage({ me, employees }: { me: Employee; employee
                         prevTitle={t('calendar.prev')} nextTitle={t('calendar.next')}
                     />
                 </div>
-                <button type="button" onClick={() => create()} className="btn-create"><Plus size={15} /> {t('calendar.event')}</button>
+                <button type="button" onClick={() => create()} className="btn-dark">{t('calendar.event')}</button>
             </header>
 
             <div className="mb-5">

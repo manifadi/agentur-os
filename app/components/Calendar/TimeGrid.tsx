@@ -32,13 +32,13 @@ export default function TimeGrid({ days, items, holidays, actions, onSlot, onDay
     const shownLanes = allLanes ? lanes : Math.min(lanes, MAX_LANES);
     const hidden = bars.filter(b => b.lane >= shownLanes).length;
     const cols = { gridTemplateColumns: `56px repeat(${days.length}, minmax(${days.length > 1 ? 96 : 0}px, 1fr))` };
-    const bg = (d: Date) => isoLocal(d) === todayIso && days.length > 1 ? 'color-mix(in srgb, var(--brand) 4%, transparent)' : undefined;
+    const bg = (d: Date) => isoLocal(d) === todayIso && days.length > 1 ? 'color-mix(in srgb, var(--bg-hover) 50%, transparent)' : undefined;
 
     return (
         <div ref={scroll} className="h-full overflow-auto custom-scrollbar">
             <div className="min-w-full w-max grid" style={cols}>
                 {/* Kopf und Ganztagszeile bleiben beim Scrollen stehen */}
-                <div className="sticky top-0 z-30 col-span-full grid grid-cols-subgrid bg-surface border-b border-default">
+                <div className="sticky top-0 z-30 col-span-full grid grid-cols-[subgrid] bg-surface border-b border-default">
                     <span className="sticky left-0 bg-surface z-10" />
                     {days.map(d => {
                         const today = isoLocal(d) === todayIso;
@@ -52,11 +52,11 @@ export default function TimeGrid({ days, items, holidays, actions, onSlot, onDay
                                 >
                                     {d.toLocaleDateString(i18n.language, { weekday: days.length > 1 ? 'short' : 'long' })} {d.getDate()}
                                 </button>
-                                {holiday && <span className="block mt-1 px-1 text-[11px] truncate text-text-muted">{holiday}</span>}
+                                {holiday && <span className="block mt-1 px-1 text-[12px] truncate text-text-muted">{holiday}</span>}
                             </div>
                         );
                     })}
-                    <div className="col-span-full relative grid grid-cols-subgrid border-t border-default" style={{ height: shownLanes * BANNER + 12 + (hidden || allLanes && lanes > MAX_LANES ? 22 : 0) }}>
+                    <div className="col-span-full relative grid grid-cols-[subgrid] border-t border-default" style={{ height: shownLanes * BANNER + 12 + (hidden || allLanes && lanes > MAX_LANES ? 22 : 0) }}>
                         <span className="sticky left-0 z-10 bg-surface" />
                         {days.map(d => (
                             <button key={isoLocal(d)} type="button" tabIndex={-1} onClick={() => onSlot(d, true)} aria-label={t('calendar.newAllDay')} className="border-l border-default hover:bg-hover/50 transition-colors" style={{ background: bg(d) }} />
@@ -65,7 +65,7 @@ export default function TimeGrid({ days, items, holidays, actions, onSlot, onDay
                             {bars.filter(b => b.lane < shownLanes).map(b => (
                                 <EventChip
                                     key={b.item.id} item={b.item} actions={actions}
-                                    className="absolute h-6 px-2.5 rounded-lg text-[12px] font-medium pointer-events-auto"
+                                    className="absolute h-6 px-2.5 rounded-sm text-[12px] font-medium pointer-events-auto"
                                     style={{ left: `calc(${(b.from / days.length) * 100}% + 4px)`, width: `calc(${((b.to - b.from + 1) / days.length) * 100}% - 8px)`, top: 6 + b.lane * BANNER }}
                                 />
                             ))}
@@ -80,7 +80,7 @@ export default function TimeGrid({ days, items, holidays, actions, onSlot, onDay
 
                 <div className="sticky left-0 z-20 bg-surface relative" style={{ height: 24 * HOUR }}>
                     {Array.from({ length: 23 }, (_, i) => i + 1).map(h => (
-                        <span key={h} className="absolute right-3 -translate-y-1/2 text-[11px] tabular-nums text-text-muted" style={{ top: h * HOUR }}>{String(h).padStart(2, '0')}</span>
+                        <span key={h} className="absolute right-3 -translate-y-1/2 text-[12px] tabular-nums text-text-muted" style={{ top: h * HOUR }}>{String(h).padStart(2, '0')}</span>
                     ))}
                 </div>
                 {days.map(d => {
@@ -102,7 +102,7 @@ export default function TimeGrid({ days, items, holidays, actions, onSlot, onDay
                                 return (
                                     <EventChip
                                         key={item.id} item={item} actions={actions}
-                                        className={`absolute z-10 px-2.5 rounded-lg text-[12px] leading-tight flex flex-col ${height < 40 ? 'justify-center' : 'py-2'}`}
+                                        className={`absolute z-10 px-2.5 rounded-sm text-[12px] leading-tight flex flex-col ${height < 40 ? 'justify-center' : 'py-2'}`}
                                         style={{ top: from + 1, height, left: `calc(${(col / totalCols) * 100}% + 3px)`, width: `calc(${100 / totalCols}% - 6px)` }}
                                     >
                                         <span className={`font-semibold shrink-0 ${height > 70 ? 'line-clamp-2' : 'truncate'}`}>{item.title}</span>

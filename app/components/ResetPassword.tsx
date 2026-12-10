@@ -77,7 +77,7 @@ export default function ResetPassword({ mode = 'reset' }: ResetPasswordProps) {
     if (link === 'invalid') {
         return (
             <AuthCard title={t('auth.linkInvalidTitle')} subtitle={t('auth.linkInvalidText')}>
-                <a href="/" className="btn-dark w-full h-11">{t('auth.backToLogin')}</a>
+                <a href="/" className="btn-dark w-full h-9">{t('auth.backToLogin')}</a>
             </AuthCard>
         );
     }
@@ -100,7 +100,7 @@ export default function ResetPassword({ mode = 'reset' }: ResetPasswordProps) {
                     label={t('auth.repeatPassword')} type="password" name="repeat-password" autoComplete="new-password" required
                     error={error} value={repeat} onChange={e => { setRepeat(e.target.value); setError(''); }}
                 />
-                <button type="submit" disabled={busy} className="btn-dark w-full h-11">{t(busy ? 'auth.saving' : 'auth.savePassword')}</button>
+                <button type="submit" disabled={busy} className="btn-dark w-full h-9">{t(busy ? 'auth.saving' : 'auth.savePassword')}</button>
             </form>
         </AuthCard>
     );

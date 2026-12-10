@@ -6,10 +6,8 @@ import I18nProvider from './i18n/I18nProvider';
 export const metadata: Metadata = {
   title: 'Vela',
   description: 'Das Betriebssystem für Kreativagenturen — Projekte, Zeiterfassung, Kalkulation und Ressourcen in einem Werkzeug.',
-  icons: {
-    icon: '/vela-logo.svg',
-    apple: '/vela-logo.png',
-  },
+  // Icons: app/favicon.ico, icon.svg und apple-icon.png werden von Next automatisch eingebunden.
+  manifest: '/manifest.json',
 };
 
 export default function RootLayout({

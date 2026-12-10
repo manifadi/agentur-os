@@ -68,18 +68,18 @@ export default function CalendarFilters({ me, employees, calendars, teamIds, sho
                     button={<>{t('calendar.team')} <span className="text-text-muted tabular-nums">{team.filter(e => teamIds.includes(e.id)).length}/{team.length}</span><ChevronDown size={14} /></>}
                 >
                     <div onClick={e => e.stopPropagation()} className="max-h-[340px] overflow-y-auto custom-scrollbar">
-                        <button type="button" onClick={() => onTeam(allOn ? [] : team.map(e => e.id))} className="w-full px-3 py-2.5 rounded-xl text-left text-[13px] text-text-muted hover:bg-hover">{t(allOn ? 'calendar.none' : 'calendar.all')}</button>
+                        <button type="button" onClick={() => onTeam(allOn ? [] : team.map(e => e.id))} className="w-full px-3 py-2.5 rounded-sm text-left text-[13px] text-text-muted hover:bg-hover">{t(allOn ? 'calendar.none' : 'calendar.all')}</button>
                         {team.map(e => {
                             const on = teamIds.includes(e.id);
                             return (
-                                <button key={e.id} type="button" role="menuitemcheckbox" aria-checked={on} onClick={() => onTeam(on ? teamIds.filter(x => x !== e.id) : [...teamIds, e.id])} className="w-full flex items-center gap-2.5 px-3 py-2.5 rounded-xl text-left text-[13px] text-text-primary hover:bg-hover transition-colors">
+                                <button key={e.id} type="button" role="menuitemcheckbox" aria-checked={on} onClick={() => onTeam(on ? teamIds.filter(x => x !== e.id) : [...teamIds, e.id])} className="w-full flex items-center gap-2.5 px-3 py-2.5 rounded-sm text-left text-[13px] text-text-primary hover:bg-hover transition-colors">
                                     <span className="w-2.5 h-2.5 shrink-0 rounded-full" style={{ background: employeeColor(e.id) }} />
                                     <span className="flex-1 truncate">{e.name}</span>
                                     {on && <Check size={15} className="text-text-muted" />}
                                 </button>
                             );
                         })}
-                        <p className="px-3 pt-2 pb-1.5 text-[11px] text-text-muted">{t('calendar.teamHint')}</p>
+                        <p className="px-3 pt-2 pb-1.5 text-[12px] text-text-muted">{t('calendar.teamHint')}</p>
                     </div>
                 </PopMenu>
             )}
@@ -98,7 +98,7 @@ export default function CalendarFilters({ me, employees, calendars, teamIds, sho
                                     <div key={c.id} className="px-1.5 py-2">
                                         <div className="flex items-center gap-2 text-[13px] text-text-primary">
                                             <span className="flex-1 truncate">{nameOf(c)}</span>
-                                            {!c.is_writable && <span className="text-[11px] text-text-muted">{t('calendar.readOnly')}</span>}
+                                            {!c.is_writable && <span className="text-[12px] text-text-muted">{t('calendar.readOnly')}</span>}
                                             <button type="button" onClick={() => setRemoving([c])} aria-label={t('calendar.remove')} title={t('calendar.remove')} className="p-1 text-text-muted hover:text-danger-text"><Trash2 size={14} /></button>
                                         </div>
                                         <div className="flex gap-1.5 mt-1.5">

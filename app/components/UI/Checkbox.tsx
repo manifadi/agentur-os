@@ -22,7 +22,7 @@ export default function Checkbox({
         <span
             aria-hidden="true"
             style={{ width: size, height: size }}
-            className={`inline-flex items-center justify-center rounded-md border shrink-0 transition-colors ${checked ? 'bg-accent border-accent text-accent-text' : 'bg-surface border-strong'} ${className}`}
+            className={`inline-flex items-center justify-center rounded-[5px] border shrink-0 transition-colors ${checked ? 'bg-action border-action text-action-text' : 'bg-surface border-strong'} ${className}`}
         >
             {checked && <Check size={Math.round(size * 0.72)} strokeWidth={3} />}
         </span>

@@ -1,17 +1,20 @@
 import React, { useState, useEffect, useRef } from 'react';
-import { Project, AgencySettings, OrganizationTemplate, ClientContact, ProjectInvoice, ProjectPosition, Employee } from '../../types';
+import { Project, AgencySettings, OrganizationTemplate, ClientContact, ProjectInvoice, Employee } from '../../types';
 import { billedNet, billedPercent, openNet, totalNet } from '../../utils/projectFinance';
 import { supabase } from '../../supabaseClient';
-import { fillPlaceholders, buildGreeting, applyGreeting, PLACEHOLDER_HINT } from '../../utils/placeholders';
-import { FileText, Eye, X, Plus, User, History, Download, Trash2, AlertCircle, Receipt, Edit3, Lock, Send, RotateCcw, ShieldCheck } from 'lucide-react';
-import { PDFDownloadLink, PDFViewer, pdf } from '@react-pdf/renderer';
+import { fillPlaceholders, buildGreeting, applyGreeting } from '../../utils/placeholders';
+import { useTranslation } from 'react-i18next';
+import { ChevronDown, Download, Eye, Pencil, RotateCcw, Send, Trash2 } from 'lucide-react';
+import { PDFViewer, pdf } from '@react-pdf/renderer';
 import InvoicePDF from '../Contracts/InvoicePDF';
 import ContactModal from '../Modals/ContactModal';
 import ConfirmModal from '../Modals/ConfirmModal';
 import PDFValidationModal from '../Modals/PDFValidationModal';
-import TemplateSelect from '../UI/TemplateSelect';
+import ViewSwitcher from '../UI/ViewSwitcher';
+import { Field } from '../UI/Dialog';
+import { BudgetBar } from './ProjectList';
 import { validateInvoicePdf, PdfFieldIssue } from '../../lib/pdfValidation';
-import { SelectRow, Field, SectionDivider, Disclosure, Segmented } from './documentTabShared';
+import { ContactField, DocText, PdfPreview, SummaryCard, eur } from './documentTabShared';
 import { toast } from 'sonner';
 
 interface ProjectInvoiceTabProps {
@@ -57,16 +60,16 @@ function readInvoiceDraft(projectId: string): Partial<InvoiceDraft> | null {
 }
 
 export default function ProjectInvoiceTab({ project, agencySettings, templates, employees, onUpdateProject }: ProjectInvoiceTabProps) {
+    const { t, i18n } = useTranslation();
     // Einmalig beim Mounten lesen (lazy Initializer), nicht bei jedem Render.
     const [initialDraft] = useState(() => readInvoiceDraft(project.id));
     const [invoices, setInvoices] = useState<ProjectInvoice[]>([]);
-    const [loading, setLoading] = useState(true);
-    const [showPDFPreview, setShowPDFPreview] = useState(false);
+    const [loaded, setLoaded] = useState(false);
+    // Vorschau: 'form' zeigt die aktuellen Eingaben, sonst einen gespeicherten Entwurf.
+    const [preview, setPreview] = useState<'form' | ProjectInvoice | null>(null);
     const [validationIssues, setValidationIssues] = useState<PdfFieldIssue[]>([]);
     const [showValidationModal, setShowValidationModal] = useState(false);
-    const [activeInvoice, setActiveInvoice] = useState<Partial<ProjectInvoice> | null>(null);
     const [invoiceToDelete, setInvoiceToDelete] = useState<string | null>(null);
-    const [isConfirmingDelete, setIsConfirmingDelete] = useState(false);
     const [busyId, setBusyId] = useState<string | null>(null); // läuft gerade Festschreiben/Storno
     const [stornoTarget, setStornoTarget] = useState<ProjectInvoice | null>(null);
     // Beauftragungs-Sperre: ohne Auftrag darf keine Rechnung entstehen.
@@ -137,16 +140,16 @@ export default function ProjectInvoiceTab({ project, agencySettings, templates, 
     }, [invoiceContactId, contacts]);
 
     const fetchInvoices = async () => {
-        setLoading(true);
-        const { data } = await supabase
+        const { data, error } = await supabase
             .from('project_invoices')
             .select('*')
             .eq('project_id', project.id)
             .order('created_at', { ascending: false });
+        if (error) toast.error(t('invoices.loadError'));
         if (data) setInvoices(data);
         // Ohne bestehende Rechnung ist „neu anlegen" die einzig sinnvolle Aktion.
-        if (!data || data.length === 0) setShowForm(true);
-        setLoading(false);
+        if (!error && !data?.length) setShowForm(true);
+        setLoaded(true);
     };
 
     const fetchContacts = async () => {
@@ -196,13 +199,13 @@ export default function ProjectInvoiceTab({ project, agencySettings, templates, 
         if (!isCommissioned) { setCommissionPrompt('create'); return; }
         // Leistungszeitraum: von darf nicht nach bis liegen.
         if (serviceDateFrom && serviceDateTo && serviceDateFrom > serviceDateTo) {
-            toast.error('Das Leistungsdatum „von" darf nicht nach „bis" liegen.');
+            toast.error(t('invoice.periodError'));
             return;
         }
         const totals = calculateTotals();
         // Einzelpositionen rechnen mit Prozenten. Nach einer gekürzten Kalkulation kann das mehr ergeben, als offen ist.
         if (billingType === 'positions' && totals.net > openNet(allPositions, otherInvoices) + 0.01) {
-            toast.warning('Diese Rechnung ist höher als der offene Betrag des Projekts.');
+            toast.warning(t('invoice.tooHigh'));
         }
         const fraction = customPercentage ? (parseFloat(customPercentage) / 100) : billingFraction;
         const invoiceData: any = {
@@ -241,27 +244,27 @@ export default function ProjectInvoiceTab({ project, agencySettings, templates, 
         }
 
         if (result?.error) {
-            toast.error('Fehler beim Speichern: ' + result.error.message);
+            toast.error(`${t('invoice.saveError')} ${result.error.message}`);
         } else {
             fetchInvoices();
             resetDraft();
             // Nach dem Speichern zurück zur Liste — die neue Rechnung ist dort
             // sofort sichtbar, statt hinter dem noch offenen Formular zu liegen.
             setShowForm(false);
-            toast.success(status === 'final' ? 'Rechnung finalisiert.' : 'Rechnung gespeichert.');
+            toast.success(t('invoice.saved'));
         }
     };
 
     // Vor der Vorschau/dem Export auf Pflichtangaben (§ 11 UStG) prüfen.
     const openInvoicePreview = () => {
-        const t = calculateTotals();
+        const sums = calculateTotals();
         const issues = validateInvoicePdf({
             agency: agencySettings,
             client: project.clients || null,
             invoice: {
-                total_net: t.net,
-                total_tax: t.tax,
-                total_gross: t.gross,
+                total_net: sums.net,
+                total_tax: sums.tax,
+                total_gross: sums.gross,
                 service_date_from: serviceDateFrom || null,
                 service_date_to: serviceDateTo || null,
                 outro_text: outroText,
@@ -277,7 +280,7 @@ export default function ProjectInvoiceTab({ project, agencySettings, templates, 
             setValidationIssues(issues);
             setShowValidationModal(true);
         } else {
-            setShowPDFPreview(true);
+            setPreview('form');
         }
     };
 
@@ -292,7 +295,8 @@ export default function ProjectInvoiceTab({ project, agencySettings, templates, 
             billingFraction === 1 &&
             customPercentage === '' &&
             selectedPositions.length === 0 &&
-            introText === '' &&
+            // Die automatisch gesetzte Anrede allein ist noch keine Arbeit.
+            (introText === '' || introText === buildGreeting(recipientContact)) &&
             outroText === '' &&
             purchaseOrderNumber === '' &&
             documentDate === '' &&
@@ -312,7 +316,7 @@ export default function ProjectInvoiceTab({ project, agencySettings, templates, 
             }
         } catch { /* z.B. Private Mode / Quota — Entwurf ist nur Komfort */ }
     }, [
-        project.id, project.invoice_contact_id, defaultSignerId,
+        project.id, project.invoice_contact_id, defaultSignerId, recipientContact,
         billingType, billingFraction, customPercentage, selectedPositions,
         introText, outroText, purchaseOrderNumber, documentDate,
         serviceDateFrom, serviceDateTo, invoiceContactId, signerEmployeeId,
@@ -367,17 +371,11 @@ export default function ProjectInvoiceTab({ project, agencySettings, templates, 
         window.scrollTo({ top: 0, behavior: 'smooth' });
     };
 
-    const handleDeleteInvoice = async (id: string) => {
-        setInvoiceToDelete(id);
-        setIsConfirmingDelete(true);
-    };
-
     const confirmDeleteInvoice = async () => {
         if (!invoiceToDelete) return;
         const { error } = await supabase.from('project_invoices').delete().eq('id', invoiceToDelete);
-        if (error) toast.error('Fehler beim Löschen: ' + error.message);
-        else { toast.success('Rechnung gelöscht.'); fetchInvoices(); }
-        setIsConfirmingDelete(false);
+        if (error) toast.error(`${t('invoice.deleteError')} ${error.message}`);
+        else fetchInvoices();
         setInvoiceToDelete(null);
     };
 
@@ -417,7 +415,7 @@ export default function ProjectInvoiceTab({ project, agencySettings, templates, 
         setBusyId(inv.id);
         try {
             const { data, error } = await supabase.rpc('finalize_invoice', { p_invoice_id: inv.id, p_pdf_url: null });
-            if (error) { toast.error('Festschreiben fehlgeschlagen: ' + error.message); return; }
+            if (error) { toast.error(`${t('invoice.finalizeError')} ${error.message}`); return; }
             const finalized = (data as ProjectInvoice) || inv;
 
             let archived = false;
@@ -431,17 +429,15 @@ export default function ProjectInvoiceTab({ project, agencySettings, templates, 
                 }
             } catch { /* PDF-Archiv optional — Festschreiben gilt trotzdem */ }
 
-            toast.success(archived
-                ? `Festgeschrieben als ${finalized.sequential_number} & archiviert.`
-                : `Festgeschrieben als ${finalized.sequential_number} (PDF-Archiv übersprungen).`);
+            (archived ? toast.success : toast.warning)(t(archived ? 'invoice.finalized' : 'invoice.finalizedNoPdf', { number: finalized.sequential_number }));
             fetchInvoices();
         } finally { setBusyId(null); }
     };
 
     const markSent = async (inv: ProjectInvoice) => {
         const { error } = await supabase.rpc('mark_invoice_sent', { p_invoice_id: inv.id });
-        if (error) { toast.error('Fehler: ' + error.message); return; }
-        toast.success('Als gesendet markiert.'); fetchInvoices();
+        if (error) { toast.error(`${t('invoice.saveError')} ${error.message}`); return; }
+        fetchInvoices();
     };
 
     const performStorno = async () => {
@@ -449,15 +445,15 @@ export default function ProjectInvoiceTab({ project, agencySettings, templates, 
         setStornoTarget(null); setBusyId(inv.id);
         try {
             const { error } = await supabase.rpc('cancel_invoice', { p_invoice_id: inv.id, p_pdf_url: null });
-            if (error) { toast.error('Storno fehlgeschlagen: ' + error.message); return; }
-            toast.success('Storniert — Stornorechnung erstellt.'); fetchInvoices();
+            if (error) { toast.error(`${t('invoice.reverseError')} ${error.message}`); return; }
+            toast.success(t('invoice.reversed')); fetchInvoices();
         } finally { setBusyId(null); }
     };
 
     const openFrozenPdf = async (inv: ProjectInvoice) => {
-        if (!inv.pdf_url) { toast.error('Kein archiviertes PDF vorhanden.'); return; }
+        if (!inv.pdf_url) { return; }
         const { data, error } = await supabase.storage.from('invoices').createSignedUrl(inv.pdf_url, 3600);
-        if (error || !data?.signedUrl) { toast.error('PDF konnte nicht geöffnet werden.'); return; }
+        if (error || !data?.signedUrl) { toast.error(t('invoices.pdfError')); return; }
         window.open(data.signedUrl, '_blank');
     };
 
@@ -473,611 +469,298 @@ export default function ProjectInvoiceTab({ project, agencySettings, templates, 
             });
             if (ok === false) return; // Fehler-Toast kommt vom Aufrufer
             setCommissionPrompt(null);
-            toast.success('Projekt ist jetzt beauftragt — Rechnung kann nun erstellt werden.');
+            toast.success(t('invoice.commissioned'));
         } finally {
             setCommissionBusy(false);
         }
     };
 
-    const INVOICE_STATUS_META: Record<string, { label: string; cls: string }> = {
-        draft:    { label: 'Entwurf',         cls: 'bg-warning-subtle text-warning-text' },
-        final:    { label: 'Festgeschrieben',  cls: 'bg-info-subtle text-info-text' },
-        sent:     { label: 'Gesendet',         cls: 'bg-success-subtle text-success-text' },
-        canceled: { label: 'Storniert',        cls: 'bg-danger-subtle text-danger-text' },
-    };
-
     const stats = calculateProjectStats();
     const totals = calculateTotals();
     const billedPct = stats.totalGross > 0 ? Math.round((stats.billedGross / stats.totalGross) * 100) : 0;
+    const BADGE: Record<string, string> = { draft: 'badge-warning', final: 'badge-info', sent: 'badge-success', canceled: 'badge-default' };
+    const head = 'h-11 px-3 text-[11px] font-semibold uppercase tracking-[0.03em] text-text-muted whitespace-nowrap';
+    const closeForm = () => { resetDraft(); if (invoices.length) setShowForm(false); };
+
+    const previewInvoice = (): Partial<ProjectInvoice> => {
+        const fraction = customPercentage ? parseFloat(customPercentage) / 100 : billingFraction;
+        return {
+            invoice_number: project.job_number,
+            billing_type: billingType,
+            billing_fraction: fraction,
+            billed_data: {
+                items: billingType === 'positions' ? selectedPositions.map(sp => {
+                    const pos = allPositions.find(p => p.id === sp.position_id);
+                    return { ...sp, amount: pos ? pos.unit_price * pos.quantity * (sp.percentage / 100) : 0 };
+                }) : undefined,
+                title: billingType === 'full' ? 'Gesamtabrechnung' : billingType === 'fraction' ? `Teilabrechnung (${Math.round(fraction * 100)}%)` : 'Einzelaufstellung',
+            },
+            total_net: totals.net,
+            total_tax: totals.tax,
+            total_gross: totals.gross,
+            intro_text: introText,
+            outro_text: outroText,
+            purchase_order_number: purchaseOrderNumber.trim() || null,
+            document_date: documentDate || null,
+            service_date_from: serviceDateFrom || null,
+            service_date_to: serviceDateTo || null,
+            signer_employee_id: signerEmployeeId || null,
+            invoice_date: new Date().toISOString(),
+        };
+    };
+    const previewed = preview === 'form' ? previewInvoice() : preview;
+    const previewContact = preview === 'form' ? recipientContact : contacts.find(c => c.id === preview?.invoice_contact_id);
 
     return (
-        <div className="space-y-5 pb-16 animate-in fade-in slide-in-from-bottom-2 duration-300">
-
-            {/* ─ Beauftragungs-Sperre ─────────────────────────────── */}
+        <div className="space-y-6">
             {!isCommissioned && (
-                <div className="rounded-2xl border border-warning-border bg-warning-subtle px-4 py-3.5 flex flex-wrap items-center gap-x-3 gap-y-2">
-                    <AlertCircle size={16} className="text-warning-text shrink-0" />
-                    <div className="min-w-0 flex-1">
-                        <span className="text-[13px] font-bold text-warning-text">Projekt ist nicht beauftragt.</span>{' '}
-                        <span className="text-[13px] text-warning-text/85">
-                            Ohne Auftrag fehlt der Rechnung der Rechtsgrund — Erstellen und Festschreiben sind gesperrt.
-                        </span>
-                    </div>
-                    <button
-                        onClick={() => setCommissionPrompt('create')}
-                        className="inline-flex items-center gap-1.5 bg-surface border border-warning-border text-warning-text px-3 py-1.5 rounded-lg text-[12px] font-bold hover:brightness-95 transition shrink-0"
-                    >
-                        <ShieldCheck size={13} /> Beauftragung bestätigen
-                    </button>
+                <div className="flex flex-wrap items-center justify-between gap-x-6 gap-y-3 px-7 py-4 rounded-2xl bg-warning-subtle text-warning-text text-[13px]">
+                    <span><span className="font-semibold">{t('invoice.notCommissioned')}</span> {t('invoice.notCommissionedText')}</span>
+                    <button type="button" onClick={() => setCommissionPrompt('create')} className="btn-secondary">{t('invoice.confirmOrder')}</button>
                 </div>
             )}
 
-            {/* ─ Finanz-Strip ─────────────────────────────────────── */}
-            <div className="card">
-                <div className="grid grid-cols-1 sm:grid-cols-3 divide-y sm:divide-y-0 sm:divide-x divide-[var(--border-default)]">
-                    <div className="px-5 py-4">
-                        <div className="text-[10px] font-bold uppercase tracking-wider text-text-muted mb-1.5">Gesamtvolumen</div>
-                        <div className="text-[20px] font-bold text-text-primary leading-none tabular-nums">
-                            {stats.totalGross.toLocaleString('de-DE', { maximumFractionDigits: 0 })} €
-                        </div>
-                        <div className="text-[11px] text-text-muted mt-1">{stats.totalNet.toLocaleString('de-DE', { maximumFractionDigits: 0 })} € netto</div>
-                    </div>
-                    <div className="px-5 py-4">
-                        <div className="text-[10px] font-bold uppercase tracking-wider text-text-muted mb-1.5">Abgerechnet</div>
-                        <div className="text-[20px] font-bold text-success leading-none tabular-nums">
-                            {stats.billedGross.toLocaleString('de-DE', { maximumFractionDigits: 0 })} €
-                        </div>
-                        <div className="flex items-center gap-2 mt-2">
-                            <div className="flex-1 h-1 bg-subtle rounded-full overflow-hidden">
-                                <div className="h-full bg-success rounded-full transition-all duration-700" style={{ width: `${billedPct}%` }} />
-                            </div>
-                            <span className="text-[10px] font-bold text-text-muted tabular-nums">{billedPct}%</span>
-                        </div>
-                    </div>
-                    <div className="px-5 py-4">
-                        <div className="text-[10px] font-bold uppercase tracking-wider text-text-muted mb-1.5">Offen</div>
-                        <div className="text-[20px] font-bold text-accent leading-none tabular-nums">
-                            {stats.remainingGross.toLocaleString('de-DE', { maximumFractionDigits: 0 })} €
-                        </div>
-                        <div className="text-[11px] text-text-muted mt-1">{stats.remainingNet.toLocaleString('de-DE', { maximumFractionDigits: 0 })} € netto</div>
-                    </div>
-                </div>
-            </div>
-
-            {/* ─ Neue Rechnung ─────────────────────────────────────── */}
-            {showForm && (
-            <div className="card">
-                <div className="card-header">
-                    <div className="card-header-title">
-                        <span className="card-header-icon"><Receipt size={15} /></span>
-                        <h3 className="text-[14px] font-semibold text-text-primary">
-                            {editingInvoiceId ? 'Entwurf bearbeiten' : 'Neue Rechnung'}
-                        </h3>
-                    </div>
-                    <button
-                        onClick={() => { resetDraft(); if (invoices.length > 0) setShowForm(false); }}
-                        className="btn-ghost px-3 py-1.5 rounded-lg text-[12px]"
-                    >
-                        {editingInvoiceId ? 'Bearbeitung abbrechen' : 'Schließen'}
-                    </button>
-                </div>
-
-                <div className="card-body space-y-5">
-                    {/* Empfänger & Unterzeichner */}
-                    <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
-                        <div className="flex items-end gap-2">
-                            <div className="flex-1 min-w-0">
-                                <SelectRow
-                                    icon={User}
-                                    label="Rechnungsempfänger"
-                                    value={invoiceContactId}
-                                    onChange={setInvoiceContactId}
-                                    placeholder="Standard (Kundendaten)"
-                                    options={contacts.map(c => ({ value: c.id, label: c.name }))}
+            <div className="grid grid-cols-1 xl:grid-cols-[minmax(0,1fr)_340px] gap-6 items-start">
+                <div className="space-y-6 min-w-0">
+                    {showForm && (
+                        <section className="card p-7 space-y-6 !overflow-visible">
+                            <div className="flex flex-wrap items-center gap-3">
+                                <ViewSwitcher<'full' | 'fraction' | 'positions'>
+                                    options={(['full', 'fraction', 'positions'] as const).map(v => ({ value: v, label: t(`invoice.type.${v}`) }))}
+                                    value={billingType}
+                                    onChange={v => {
+                                        setBillingType(v);
+                                        if (v !== 'fraction') setBillingFraction(1);
+                                        if (v !== 'positions') setSelectedPositions([]);
+                                    }}
                                 />
+                                {billingType === 'fraction' && (
+                                    <div className="flex flex-wrap items-center gap-2">
+                                        {[0.5, 0.33, 0.25].map(f => (
+                                            <button key={f} type="button" aria-pressed={billingFraction === f && !customPercentage} onClick={() => { setBillingFraction(f); setCustomPercentage(''); }} className={`filter-pill ${billingFraction === f && !customPercentage ? 'active' : ''}`}>{Math.round(f * 100)} %</button>
+                                        ))}
+                                        <input
+                                            type="number" min="0" max="100" placeholder="%" aria-label={t('invoice.ownPercent')} value={customPercentage} className="input-field !w-20 tabular-nums"
+                                            onChange={e => { setCustomPercentage(e.target.value); setBillingFraction(0); }}
+                                        />
+                                        <span className="text-[13px] text-text-muted">{t('invoice.ofRest')}</span>
+                                    </div>
+                                )}
                             </div>
-                            <button
-                                onClick={() => setIsAddingContact(true)}
-                                title="Neuen Empfänger anlegen"
-                                className="w-[46px] h-[46px] rounded-xl border border-dashed border-default bg-subtle text-text-muted hover:text-accent hover:border-accent hover:bg-accent-subtle/40 transition-all flex items-center justify-center shrink-0"
-                            >
-                                <Plus size={16} />
-                            </button>
-                        </div>
-                        <div>
-                            <SelectRow
-                                icon={User}
-                                label="Unterzeichner (im PDF)"
-                                value={signerEmployeeId}
-                                onChange={setSignerEmployeeId}
-                                placeholder="Keine Ansprechperson"
-                                options={employees.map(e => ({ value: e.id, label: e.name }))}
-                            />
-                            {signer && (
-                                <div className="text-[11px] text-text-muted mt-1.5 truncate px-1">
-                                    {signer.email || 'Keine E-Mail'} · {signer.phone || 'Kein Telefon'}
+
+                            {billingType === 'positions' && (
+                                <div className="overflow-x-auto -mx-7">
+                                    <table className="w-full min-w-[620px] text-left text-[13px]">
+                                        <thead>
+                                            <tr className="border-y border-default">
+                                                <th className={`${head} pl-7`}>{t('invoice.service')}</th>
+                                                <th className={`${head} text-right`}>{t('invoice.estimated')}</th>
+                                                <th className={`${head} text-right`}>{t('invoice.billed')}</th>
+                                                <th className={`${head} text-right`}>{t('invoice.share')}</th>
+                                                <th className={`${head} pr-7 text-right`}>{t('invoice.now')}</th>
+                                            </tr>
+                                        </thead>
+                                        <tbody>
+                                            {allPositions.map(pos => {
+                                                const done = getAlreadyBilledPercentage(pos.id);
+                                                const pct = selectedPositions.find(sp => sp.position_id === pos.id)?.percentage || 0;
+                                                const total = pos.unit_price * pos.quantity;
+                                                return (
+                                                    <tr key={pos.id} className="h-14 border-b border-subtle last:border-0">
+                                                        <td className="pl-7 pr-3 text-[14px] font-semibold text-text-primary">{pos.title}</td>
+                                                        <td className="px-3 text-right tabular-nums whitespace-nowrap text-text-secondary">{eur(total)}</td>
+                                                        <td className="px-3 text-right tabular-nums whitespace-nowrap text-text-muted">{done} %</td>
+                                                        <td className="px-3 w-28">
+                                                            <div className="relative">
+                                                                <input
+                                                                    type="number" min="0" max={100 - done} disabled={done >= 100} value={pct} aria-label={`${pos.title}: ${t('invoice.share')}`} className="input-field !pr-7 text-right tabular-nums disabled:opacity-50"
+                                                                    onChange={e => {
+                                                                        const val = Math.min(100 - done, Math.max(0, parseInt(e.target.value) || 0));
+                                                                        setSelectedPositions(prev => prev.some(p => p.position_id === pos.id)
+                                                                            ? prev.map(p => p.position_id === pos.id ? { ...p, percentage: val } : p)
+                                                                            : [...prev, { position_id: pos.id, percentage: val }]);
+                                                                    }}
+                                                                />
+                                                                <span className="absolute right-3 top-1/2 -translate-y-1/2 text-text-muted pointer-events-none">%</span>
+                                                            </div>
+                                                        </td>
+                                                        <td className="pl-3 pr-7 text-right tabular-nums whitespace-nowrap font-semibold text-text-primary">{eur(total * (pct / 100))}</td>
+                                                    </tr>
+                                                );
+                                            })}
+                                        </tbody>
+                                    </table>
                                 </div>
                             )}
-                        </div>
-                    </div>
 
-                    {/* Leistungszeitraum — Pflichtangabe nach § 11 UStG */}
-                    <Field
-                        label="Leistungszeitraum"
-                        hint="Pflichtangabe nach § 11 UStG — auch wenn er dem Rechnungsdatum entspricht."
-                    >
-                        <div className="flex items-center gap-2">
-                            <input
-                                type="date"
-                                value={serviceDateFrom}
-                                max={serviceDateTo || undefined}
-                                onChange={(e) => setServiceDateFrom(e.target.value)}
-                                aria-label="Leistungsdatum von"
-                                className="input-field"
-                            />
-                            <span className="text-text-muted text-[13px] shrink-0">bis</span>
-                            <input
-                                type="date"
-                                value={serviceDateTo}
-                                min={serviceDateFrom || undefined}
-                                onChange={(e) => setServiceDateTo(e.target.value)}
-                                aria-label="Leistungsdatum bis"
-                                className="input-field"
-                            />
-                        </div>
-                    </Field>
-
-                    {/* Selten gebrauchte Felder ausgeblendet halten */}
-                    <Disclosure label="Weitere Angaben (Bestellnummer, Belegdatum)">
-                        <div className="grid grid-cols-1 lg:grid-cols-2 gap-4 pt-1">
-                            <Field label="Bestellnummer" optional hint="Erscheint im PDF-Kopf nur, wenn ausgefüllt.">
-                                <input
-                                    type="text"
-                                    value={purchaseOrderNumber}
-                                    onChange={(e) => setPurchaseOrderNumber(e.target.value)}
-                                    placeholder="z.B. PO-Nr. des Kunden"
-                                    className="input-field"
-                                />
-                            </Field>
-                            <Field label="Belegdatum" optional hint="Überschreibt das automatische Erstellungsdatum.">
-                                <input
-                                    type="date"
-                                    value={documentDate}
-                                    onChange={(e) => setDocumentDate(e.target.value)}
-                                    className="input-field"
-                                />
-                            </Field>
-                        </div>
-                    </Disclosure>
-
-                    {/* Abrechnung */}
-                    <SectionDivider label="Abrechnung" />
-                    <Segmented
-                        value={billingType}
-                        onChange={(v) => {
-                            setBillingType(v);
-                            if (v !== 'fraction') setBillingFraction(1);
-                            if (v !== 'positions') setSelectedPositions([]);
-                        }}
-                        options={[
-                            { value: 'full', label: 'Gesamt', hint: '100% des verbleibenden Volumens.' },
-                            { value: 'fraction', label: 'Teilbetrag', hint: 'Einen Bruchteil des Restbetrags abrechnen.' },
-                            { value: 'positions', label: 'Positionen', hint: 'Einzelne Leistungen gezielt abrechnen.' },
-                        ]}
-                    />
-
-                    {/* Fraction options */}
-                    {billingType === 'fraction' && (
-                        <div className="animate-in fade-in slide-in-from-top-1 duration-150 flex flex-wrap items-center gap-2">
-                            {[1, 0.5, 0.33, 0.25].map(f => (
-                                <button
-                                    key={f}
-                                    onClick={() => { setBillingFraction(f); setCustomPercentage(''); }}
-                                    className={`px-3.5 py-1.5 rounded-lg text-[13px] font-semibold border transition-all ${billingFraction === f && !customPercentage
-                                        ? 'bg-accent text-surface border-accent'
-                                        : 'bg-subtle text-text-secondary border-default hover:bg-hover'
-                                        }`}
-                                >
-                                    {f === 1 ? '100%' : (f === 0.5 ? '50%' : (f === 0.33 ? '33%' : '25%'))}
-                                </button>
-                            ))}
-                            <div className="relative">
-                                <input
-                                    type="number"
-                                    placeholder="Eigener"
-                                    value={customPercentage}
-                                    onChange={(e) => { setCustomPercentage(e.target.value); setBillingFraction(0); }}
-                                    className={`input-field w-28 pr-7 ${customPercentage ? 'border-accent' : ''}`}
-                                />
-                                <span className="absolute right-3 top-1/2 -translate-y-1/2 text-text-muted text-[11px] font-bold pointer-events-none">%</span>
-                            </div>
-                            <span className="text-[11px] text-text-muted">vom Restbetrag</span>
-                        </div>
-                    )}
-
-                    {/* Positions table */}
-                    {billingType === 'positions' && (
-                        <div className="animate-in fade-in slide-in-from-top-1 duration-150">
-                            <div className="border border-default rounded-xl overflow-hidden overflow-x-auto">
-                                <table className="w-full text-sm text-left">
-                                    <thead className="bg-subtle">
-                                        <tr>
-                                            <th className="px-4 py-2.5 text-[10px] font-bold text-text-muted uppercase tracking-wider">Position</th>
-                                            <th className="px-4 py-2.5 text-[10px] font-bold text-text-muted uppercase tracking-wider">Gesamt</th>
-                                            <th className="px-4 py-2.5 text-[10px] font-bold text-text-muted uppercase tracking-wider">Abgerechnet</th>
-                                            <th className="px-4 py-2.5 text-[10px] font-bold text-text-muted uppercase tracking-wider w-28">Anteil %</th>
-                                            <th className="px-4 py-2.5 text-[10px] font-bold text-text-muted uppercase tracking-wider text-right">Betrag</th>
-                                        </tr>
-                                    </thead>
-                                    <tbody className="divide-y divide-default bg-surface">
-                                        {(project.sections?.flatMap(s => s.positions || []) || project.positions || []).map(pos => {
-                                            const alreadyBilledPercent = getAlreadyBilledPercentage(pos.id);
-                                            const selection = selectedPositions.find(sp => sp.position_id === pos.id);
-                                            const currentPercent = selection?.percentage || 0;
-                                            const totalAmount = pos.unit_price * pos.quantity;
-                                            const currentAmount = totalAmount * (currentPercent / 100);
-                                            return (
-                                                <tr key={pos.id} className="hover:bg-hover transition-colors">
-                                                    <td className="px-4 py-3">
-                                                        <div className="font-semibold text-text-primary">{pos.title}</div>
-                                                        <div className="text-xs text-text-muted mt-0.5">{pos.quantity} {pos.unit} × {pos.unit_price.toLocaleString('de-DE')} €</div>
-                                                    </td>
-                                                    <td className="px-4 py-3 font-medium text-text-primary">{totalAmount.toLocaleString('de-DE')} €</td>
-                                                    <td className="px-4 py-3">
-                                                        <div className="flex items-center gap-2">
-                                                            <div className="flex-1 h-1.5 bg-subtle rounded-full overflow-hidden">
-                                                                <div className="h-full bg-accent rounded-full" style={{ width: `${Math.min(100, alreadyBilledPercent)}%` }} />
-                                                            </div>
-                                                            <span className="text-xs font-bold text-text-muted w-8">{alreadyBilledPercent}%</span>
-                                                        </div>
-                                                    </td>
-                                                    <td className="px-4 py-3">
-                                                        <div className="flex items-center gap-1.5">
-                                                            <input
-                                                                type="number" min="0" max={100 - alreadyBilledPercent}
-                                                                value={currentPercent}
-                                                                onChange={(e) => {
-                                                                    const val = Math.min(100 - alreadyBilledPercent, Math.max(0, parseInt(e.target.value) || 0));
-                                                                    setSelectedPositions(prev => {
-                                                                        const existing = prev.find(p => p.position_id === pos.id);
-                                                                        if (existing) return prev.map(p => p.position_id === pos.id ? { ...p, percentage: val } : p);
-                                                                        return [...prev, { position_id: pos.id, percentage: val }];
-                                                                    });
-                                                                }}
-                                                                className="w-14 p-1.5 border border-default bg-subtle text-text-primary rounded-lg text-center font-bold focus:ring-2 focus:ring-accent/20 outline-none"
-                                                            />
-                                                            <span className="text-text-muted text-xs">%</span>
-                                                        </div>
-                                                    </td>
-                                                    <td className="px-4 py-3 text-right font-bold text-text-primary">
-                                                        {currentAmount.toLocaleString('de-DE', { minimumFractionDigits: 2 })} €
-                                                    </td>
-                                                </tr>
-                                            );
-                                        })}
-                                    </tbody>
-                                </table>
-                            </div>
-                        </div>
-                    )}
-
-                    {/* Texte */}
-                    <SectionDivider label="Texte" />
-                    <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
-                        <div>
-                            <div className="flex items-center justify-between mb-1.5">
-                                <label className="text-[10px] font-bold text-text-muted uppercase tracking-wider">Einleitungstext</label>
-                                <TemplateSelect
-                                    templates={templates}
-                                    onSelect={(content) => setIntroText(fillPlaceholders(content, recipientContact, project.clients || null))}
-                                />
-                            </div>
-                            <textarea
-                                value={introText}
-                                onChange={(e) => setIntroText(e.target.value)}
-                                placeholder="Z.B. Sehr geehrte Damen und Herren, anbei erhalten Sie die Rechnung…"
-                                className="input-field h-28 resize-none leading-relaxed"
-                            />
-                            <div className="text-[11px] text-text-muted mt-1.5 truncate" title={`Platzhalter werden mit den Empfänger-Daten gefüllt: ${PLACEHOLDER_HINT}`}>
-                                Platzhalter: <span className="font-mono">{PLACEHOLDER_HINT}</span>
-                            </div>
-                        </div>
-                        <div>
-                            <div className="flex items-center justify-between mb-1.5">
-                                <label className="text-[10px] font-bold text-text-muted uppercase tracking-wider">Schlusstext</label>
-                                <TemplateSelect
-                                    templates={templates}
-                                    onSelect={(content) => setOutroText(fillPlaceholders(content, recipientContact, project.clients || null))}
-                                />
-                            </div>
-                            <textarea
-                                value={outroText}
-                                onChange={(e) => setOutroText(e.target.value)}
-                                placeholder="Z.B. Wir bitten um Überweisung innerhalb von 14 Tagen…"
-                                className="input-field h-28 resize-none leading-relaxed"
-                            />
-                            <div className="text-[11px] text-text-muted mt-1.5 truncate">
-                                Zahlungsziel hier angeben — sonst gerät der Kunde nicht in Verzug.
-                            </div>
-                        </div>
-                    </div>
-                </div>
-
-                {/* Footer / Action bar */}
-                <div className="card-footer !justify-between flex-wrap gap-3">
-                    <div className="min-w-0">
-                        <div className="flex items-baseline gap-2">
-                            <span className="text-[18px] font-bold text-text-primary tabular-nums">{totals.gross.toLocaleString('de-DE', { minimumFractionDigits: 2 })} €</span>
-                            <span className="text-[11px] text-text-muted">inkl. {taxRatePct}% USt.</span>
-                        </div>
-                        <div className="text-[11px] text-text-muted mt-0.5">
-                            Danach offen: {Math.max(0, stats.remainingGross - totals.gross).toLocaleString('de-DE', { minimumFractionDigits: 2 })} €
-                        </div>
-                    </div>
-                    <div className="flex gap-2 shrink-0">
-                        <button
-                            onClick={openInvoicePreview}
-                            className="btn-secondary inline-flex items-center gap-2 px-4 py-2 rounded-xl text-[13px]"
-                        >
-                            <Eye size={14} /> Vorschau
-                        </button>
-                        <button
-                            onClick={() => handleSaveInvoice('draft')}
-                            title={isCommissioned ? undefined : 'Projekt ist nicht beauftragt — Beauftragung zuerst bestätigen.'}
-                            className={`inline-flex items-center justify-center gap-2 px-4 py-2 rounded-xl text-[13px] font-semibold transition ${
-                                isCommissioned
-                                    ? 'btn-primary'
-                                    : 'bg-[var(--bg-subtle)] border border-default text-text-muted hover:bg-hover'
-                            }`}
-                        >
-                            {isCommissioned ? <Receipt size={14} /> : <Lock size={14} />} Rechnung erstellen
-                        </button>
-                    </div>
-                </div>
-            </div>
-            )}
-
-            {/* ─ Rechnungs-Historie ─────────────────────────────────── */}
-            <div className="card">
-                <div className="card-header">
-                    <div className="card-header-title">
-                        <History size={15} className="text-text-muted" />
-                        <h3 className="text-[14px] font-semibold text-text-primary">Rechnungen</h3>
-                        {invoices.length > 0 && <span className="badge badge-default">{invoices.length}</span>}
-                    </div>
-                    {!showForm && (
-                        <button
-                            onClick={() => { resetDraft(); setShowForm(true); }}
-                            className="btn-primary inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg text-[12px]"
-                        >
-                            <Plus size={14} /> Neue Rechnung
-                        </button>
-                    )}
-                </div>
-
-                {invoices.length === 0 ? (
-                    <div className="empty-state">
-                        <div className="empty-state-icon"><Receipt size={20} /></div>
-                        <p className="empty-state-title">Noch keine Rechnungen</p>
-                        <p className="empty-state-subtitle">Erstelle oben deine erste Rechnung für dieses Projekt.</p>
-                    </div>
-                ) : (
-                    <div className="divide-y divide-default">
-                        {invoices.map((inv) => {
-                            const meta = INVOICE_STATUS_META[inv.status] || INVOICE_STATUS_META.draft;
-                            const isDraft = inv.status === 'draft';
-                            const isStorno = !!inv.cancels_invoice_id;
-                            const canStorno = inv.status === 'final' || inv.status === 'sent';
-                            const num = inv.sequential_number || inv.invoice_number;
-                            const busy = busyId === inv.id;
-                            return (
-                                <div key={inv.id} className="flex items-center justify-between px-5 py-3.5 hover:bg-hover transition-colors group">
-                                    <div className="flex items-center gap-3 min-w-0">
-                                        <div className={`w-9 h-9 rounded-xl flex items-center justify-center shrink-0 ${meta.cls}`}>
-                                            {isDraft ? <FileText size={16} /> : <Lock size={15} />}
-                                        </div>
-                                        <div className="min-w-0">
-                                            <div className="flex items-center gap-2 mb-0.5 flex-wrap">
-                                                <span className="list-item-title">{num} – {inv.billed_data.title}</span>
-                                                <span className={`badge ${meta.cls}`}>{meta.label}</span>
-                                                {isStorno && <span className="badge badge-danger">Storno</span>}
-                                            </div>
-                                            <div className="list-item-subtitle">
-                                                {new Date(inv.invoice_date).toLocaleDateString('de-DE', { day: '2-digit', month: 'short', year: 'numeric' })}
-                                                {' · '}<span className="font-semibold text-text-secondary tabular-nums">{inv.total_gross.toLocaleString('de-DE', { minimumFractionDigits: 2 })} €</span>
-                                            </div>
-                                        </div>
+                            <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
+                                <ContactField label={t('invoice.recipient')} contacts={contacts} value={invoiceContactId} onChange={setInvoiceContactId} onAdd={() => setIsAddingContact(true)} />
+                                <Field label={t('invoice.signer')}>
+                                    <select className="input-field" value={signerEmployeeId} onChange={e => setSignerEmployeeId(e.target.value)}>
+                                        <option value="">{t('invoice.noSigner')}</option>
+                                        {employees.map(e => <option key={e.id} value={e.id}>{e.name}</option>)}
+                                    </select>
+                                </Field>
+                                <div className="min-w-0">
+                                    <span className="block mb-2 text-[12px] font-medium text-text-muted">{t('invoice.period')}</span>
+                                    <div className="flex items-center gap-2">
+                                        <input type="date" value={serviceDateFrom} max={serviceDateTo || undefined} onChange={e => setServiceDateFrom(e.target.value)} aria-label={t('invoice.periodFrom')} className="input-field min-w-0" />
+                                        <span className="text-text-muted">–</span>
+                                        <input type="date" value={serviceDateTo} min={serviceDateFrom || undefined} onChange={e => setServiceDateTo(e.target.value)} aria-label={t('invoice.periodTo')} className="input-field min-w-0" />
                                     </div>
-                                    <div className="flex items-center gap-1">
-                                        {isDraft ? (
-                                            <>
-                                                <button onClick={() => handleEditInvoice(inv)} className="p-2 text-accent hover:bg-accent/10 rounded-lg transition-colors opacity-0 group-hover:opacity-100" title="Bearbeiten">
-                                                    <Edit3 size={15} />
-                                                </button>
-                                                <button
-                                                    onClick={() => {
-                                                        setBillingType(inv.billing_type);
-                                                        setBillingFraction(inv.billing_fraction || 1);
-                                                        setSelectedPositions(inv.billed_data.items?.map(i => ({ position_id: i.position_id, percentage: i.percentage })) || []);
-                                                        setIntroText(inv.intro_text || '');
-                                                        setOutroText(inv.outro_text || '');
-                                                        setInvoiceContactId(inv.invoice_contact_id || '');
-                                                        setSignerEmployeeId(inv.signer_employee_id || defaultSignerId);
-                                                        setShowPDFPreview(true);
-                                                    }}
-                                                    className="p-2 text-text-muted hover:text-text-primary hover:bg-hover rounded-lg transition-colors opacity-0 group-hover:opacity-100" title="Vorschau"
-                                                >
-                                                    <Eye size={15} />
-                                                </button>
-                                                <button onClick={() => handleDeleteInvoice(inv.id)} className="p-2 text-text-muted hover:text-danger hover:bg-danger-subtle rounded-lg transition-colors opacity-0 group-hover:opacity-100" title="Löschen">
-                                                    <Trash2 size={15} />
-                                                </button>
-                                                <button
-                                                    onClick={() => finalizeInvoice(inv)}
-                                                    disabled={busy}
-                                                    className={`ml-1 inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-[12px] font-bold transition disabled:opacity-50 ${
-                                                        isCommissioned
-                                                            ? 'bg-accent text-accent-text hover:brightness-110'
-                                                            : 'bg-text-placeholder/40 text-surface hover:brightness-95'
-                                                    }`}
-                                                    title={isCommissioned
-                                                        ? 'Rechtssicher festschreiben (danach unveränderbar)'
-                                                        : 'Projekt ist nicht beauftragt — Beauftragung zuerst bestätigen.'}
-                                                >
-                                                    {isCommissioned ? <ShieldCheck size={14} /> : <Lock size={14} />} {busy ? 'Läuft…' : 'Festschreiben'}
-                                                </button>
-                                            </>
-                                        ) : (
-                                            <>
-                                                {inv.pdf_url && (
-                                                    <button onClick={() => openFrozenPdf(inv)} className="p-2 text-text-muted hover:text-accent hover:bg-accent/10 rounded-lg transition-colors" title="Archiviertes PDF öffnen">
-                                                        <Download size={15} />
-                                                    </button>
-                                                )}
-                                                {inv.status === 'final' && (
-                                                    <button onClick={() => markSent(inv)} disabled={busy} className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-[12px] font-bold bg-subtle border border-default text-text-primary hover:border-accent hover:text-accent transition disabled:opacity-50" title="Als an den Kunden gesendet markieren">
-                                                        <Send size={13} /> Gesendet
-                                                    </button>
-                                                )}
-                                                {canStorno && (
-                                                    <button onClick={() => setStornoTarget(inv)} disabled={busy} className="p-2 text-text-muted hover:text-danger hover:bg-danger-subtle rounded-lg transition-colors" title="Stornieren (erzeugt Stornorechnung)">
-                                                        <RotateCcw size={15} />
-                                                    </button>
-                                                )}
-                                            </>
-                                        )}
-                                    </div>
+                                    <span className="block mt-1.5 text-[12px] text-text-muted">{t('invoice.periodHint')}</span>
                                 </div>
-                            );
-                        })}
-                    </div>
+                            </div>
+
+                            <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
+                                <DocText type="intro" label={t('docs.intro')} value={introText} onChange={setIntroText} templates={templates} onTemplate={c => setIntroText(fillPlaceholders(c, recipientContact, project.clients || null))} />
+                                <DocText type="outro" label={t('docs.outro')} hint={t('invoice.outroHint')} value={outroText} onChange={setOutroText} templates={templates} onTemplate={c => setOutroText(fillPlaceholders(c, recipientContact, project.clients || null))} />
+                            </div>
+
+                            <details className="group/more" open={!!(purchaseOrderNumber || documentDate) || undefined}>
+                                <summary className="inline-flex items-center gap-1.5 text-[13px] font-semibold text-text-primary cursor-pointer list-none [&::-webkit-details-marker]:hidden">
+                                    {t('invoice.more')}<ChevronDown size={14} className="transition-transform group-open/more:rotate-180" />
+                                </summary>
+                                <div className="grid grid-cols-1 lg:grid-cols-2 gap-6 mt-4">
+                                    <Field label={t('invoice.poNumber')}><input value={purchaseOrderNumber} onChange={e => setPurchaseOrderNumber(e.target.value)} className="input-field" /></Field>
+                                    <Field label={t('invoice.docDate')} hint={t('invoice.docDateHint')}><input type="date" value={documentDate} onChange={e => setDocumentDate(e.target.value)} className="input-field" /></Field>
+                                </div>
+                            </details>
+                        </section>
+                    )}
+
+                    {invoices.length > 0 && (
+                        <section className="card overflow-x-auto">
+                            <table className="w-full min-w-[680px] text-left text-[13px]">
+                                <thead>
+                                    <tr className="border-b border-default">
+                                        <th className={`${head} !h-[52px] pl-7`}>{t('invoices.number')}</th>
+                                        <th className={head}>{t('invoices.date')}</th>
+                                        <th className={head}>{t('invoices.status')}</th>
+                                        <th className={`${head} text-right`}>{t('invoices.gross')}</th>
+                                        <th />
+                                    </tr>
+                                </thead>
+                                <tbody>
+                                    {invoices.map(inv => {
+                                        const num = inv.sequential_number || inv.invoice_number;
+                                        const busy = busyId === inv.id;
+                                        const icon = (label: string, Icon: typeof Eye, onClick: () => void) => (
+                                            <button type="button" onClick={onClick} disabled={busy} title={label} aria-label={`${num}: ${label}`} className="side-icon-btn !w-8 !h-8 disabled:opacity-50"><Icon size={15} /></button>
+                                        );
+                                        return (
+                                            <tr key={inv.id} className="group h-14 border-b border-subtle last:border-0">
+                                                <td className="pl-7 pr-3">
+                                                    <span className="block text-[14px] font-semibold tabular-nums text-text-primary whitespace-nowrap">{num}</span>
+                                                    <span className="block text-[12px] text-text-muted">{inv.billed_data.title}</span>
+                                                </td>
+                                                <td className="px-3 tabular-nums whitespace-nowrap text-text-secondary">{new Date(inv.invoice_date).toLocaleDateString(i18n.language, { day: '2-digit', month: '2-digit', year: 'numeric' })}</td>
+                                                <td className="px-3">
+                                                    {inv.cancels_invoice_id
+                                                        ? <span className="badge badge-default">{t('invoices.reversal')}</span>
+                                                        : <span className={`badge ${BADGE[inv.status]}`}>{t(`invoice.state.${inv.status}`)}</span>}
+                                                </td>
+                                                <td className="px-3 text-right tabular-nums whitespace-nowrap text-[14px] font-semibold text-text-primary">{eur(inv.total_gross)}</td>
+                                                <td className="pr-5">
+                                                    <span className="flex items-center justify-end">
+                                                        <span className="flex opacity-0 group-hover:opacity-100 focus-within:opacity-100 transition-opacity">
+                                                            {inv.status === 'draft' ? <>
+                                                                {icon(t('common.edit'), Pencil, () => handleEditInvoice(inv))}
+                                                                {icon(t('docs.preview'), Eye, () => setPreview(inv))}
+                                                                {icon(t('common.delete'), Trash2, () => setInvoiceToDelete(inv.id))}
+                                                            </> : <>
+                                                                {inv.pdf_url && icon(t('invoices.openPdf'), Download, () => openFrozenPdf(inv))}
+                                                                {inv.status === 'final' && icon(t('invoice.markSent'), Send, () => markSent(inv))}
+                                                                {(inv.status === 'final' || inv.status === 'sent') && icon(t('invoice.reverse'), RotateCcw, () => setStornoTarget(inv))}
+                                                            </>}
+                                                        </span>
+                                                        {inv.status === 'draft' && <button type="button" onClick={() => finalizeInvoice(inv)} disabled={busy} title={t('invoice.finalizeHint')} className="btn-secondary ml-2 !min-h-[32px] !py-1 !px-3">{t('invoice.finalize')}</button>}
+                                                    </span>
+                                                </td>
+                                            </tr>
+                                        );
+                                    })}
+                                </tbody>
+                            </table>
+                        </section>
+                    )}
+                </div>
+
+                {showForm ? (
+                    <SummaryCard
+                        title={t(editingInvoiceId ? 'invoice.editDraft' : 'invoice.amount')}
+                        amount={totals.gross}
+                        sub={t('docs.inclTax', { rate: taxRatePct })}
+                        facts={[[t('docs.net'), eur(totals.net)], [t('docs.tax'), eur(totals.tax)], [t('invoice.openAfter'), eur(Math.max(0, stats.remainingGross - totals.gross))]]}
+                    >
+                        <button type="button" onClick={openInvoicePreview} className="btn-secondary w-full">{t('docs.preview')}</button>
+                        <button type="button" onClick={() => handleSaveInvoice('draft')} className="btn-dark w-full">{t(editingInvoiceId ? 'common.save' : 'invoice.create')}</button>
+                        {(invoices.length > 0 || editingInvoiceId) && <button type="button" onClick={closeForm} className="btn-ghost w-full min-h-[36px]">{t('common.cancel')}</button>}
+                    </SummaryCard>
+                ) : loaded && (
+                    <SummaryCard
+                        title={t('invoice.open')}
+                        amount={stats.remainingGross}
+                        sub={t('docs.inclTax', { rate: taxRatePct })}
+                        facts={[[t('invoice.orderValue'), eur(stats.totalGross)], [t('invoice.billed'), `${eur(stats.billedGross)} · ${billedPct} %`]]}
+                    >
+                        <BudgetBar pct={billedPct} className="!mb-5" />
+                        <button type="button" onClick={() => { resetDraft(); setShowForm(true); }} className="btn-dark w-full">{t('invoice.create')}</button>
+                    </SummaryCard>
                 )}
             </div>
 
-            {/* Contact Modal */}
             <ContactModal
                 isOpen={isAddingContact}
                 onClose={() => setIsAddingContact(false)}
-                onSave={async (data) => {
+                onSave={async data => {
                     const { error } = await supabase.from('client_contacts').insert([{ ...data, client_id: project.client_id, organization_id: project.organization_id }]);
-                    if (!error) { toast.success('Kontakt hinzugefügt.'); fetchContacts(); setIsAddingContact(false); }
-                    else toast.error('Fehler: ' + error.message);
+                    if (error) throw error;
+                    fetchContacts();
                 }}
             />
 
-            {/* PDF Preview Modal */}
-            {showPDFPreview && (
-                <div className="fixed inset-0 bg-black/60 backdrop-blur-sm z-[100] flex items-center justify-center p-0 lg:p-4 animate-in fade-in duration-200 !mt-0">
-                    <div className="bg-surface lg:rounded-2xl w-full max-w-6xl h-full lg:h-[94vh] flex flex-col shadow-2xl overflow-hidden border border-default">
-                        <div className="p-4 border-b border-default flex justify-between items-center bg-surface">
-                            <div className="flex items-center gap-2">
-                                <Receipt size={18} className="text-accent" />
-                                <h2 className="font-bold text-text-primary">Rechnungs-Vorschau</h2>
-                            </div>
-                            <button onClick={() => setShowPDFPreview(false)} className="p-2 hover:bg-hover rounded-xl transition">
-                                <X size={18} className="text-text-muted" />
-                            </button>
-                        </div>
-                        <div className="flex-1 bg-gray-500 overflow-hidden">
-                            <PDFViewer width="100%" height="100%" className="border-none">
-                                <InvoicePDF
-                                    project={{ ...project, invoice_contact: recipientContact || undefined }}
-                                    invoice={{
-                                        invoice_number: project.job_number,
-                                        billing_type: billingType,
-                                        billing_fraction: billingFraction,
-                                        billed_data: {
-                                            items: billingType === 'positions' ? selectedPositions.map(sp => {
-                                                const allPositions = project.sections?.flatMap(s => s.positions || []) || project.positions || [];
-                                                const pos = allPositions.find(p => p.id === sp.position_id);
-                                                return { ...sp, amount: pos ? (pos.unit_price * pos.quantity * (sp.percentage / 100)) : 0 };
-                                            }) : undefined,
-                                            title: billingType === 'full' ? 'Gesamtabrechnung' : (billingType === 'fraction' ? `Teilabrechnung (${Math.round(billingFraction * 100)}%)` : 'Einzelaufstellung')
-                                        },
-                                        total_net: calculateTotals().net,
-                                        total_tax: calculateTotals().tax,
-                                        total_gross: calculateTotals().gross,
-                                        intro_text: introText,
-                                        outro_text: outroText,
-                                        purchase_order_number: purchaseOrderNumber.trim() || null,
-                                        document_date: documentDate || null,
-                                        service_date_from: serviceDateFrom || null,
-                                        service_date_to: serviceDateTo || null,
-                                        signer_employee_id: signerEmployeeId || null,
-                                        invoice_date: new Date().toISOString()
-                                    }}
-                                    agency={agencySettings}
-                                    client={project.clients || null}
-                                    signer={signer}
-                                />
-                            </PDFViewer>
-                        </div>
-                        <div className="p-4 border-t border-default flex justify-end gap-3 bg-surface">
-                            <button onClick={() => setShowPDFPreview(false)} className="px-5 py-2 border border-default rounded-xl text-sm font-bold text-text-primary hover:bg-hover transition">
-                                Schließen
-                            </button>
-                            <button onClick={() => { setShowPDFPreview(false); handleSaveInvoice('draft'); }} className="px-5 py-2 bg-accent text-surface rounded-xl text-sm font-bold hover:brightness-110 shadow-lg shadow-accent/20">
-                                Entwurf speichern
-                            </button>
-                        </div>
-                    </div>
-                </div>
+            {previewed && (
+                <PdfPreview
+                    title={t('invoice.title')} onClose={() => setPreview(null)}
+                    footer={preview === 'form'
+                        ? <button type="button" onClick={() => { setPreview(null); handleSaveInvoice('draft'); }} className="btn-dark">{t(editingInvoiceId ? 'common.save' : 'invoice.create')}</button>
+                        : <button type="button" onClick={() => setPreview(null)} className="btn-secondary">{t('common.close')}</button>}
+                >
+                    <PDFViewer width="100%" height="100%" className="border-none">
+                        <InvoicePDF
+                            project={{ ...project, invoice_contact: previewContact || undefined }}
+                            invoice={previewed}
+                            agency={agencySettings}
+                            client={project.clients || null}
+                            signer={preview === 'form' ? signer : employees.find(e => e.id === previewed.signer_employee_id) || null}
+                        />
+                    </PDFViewer>
+                </PdfPreview>
             )}
 
-            <ConfirmModal
-                isOpen={isConfirmingDelete}
-                title="Rechnung löschen"
-                message="Möchtest du diese Rechnung wirklich dauerhaft löschen? Dieser Vorgang kann nicht rückgängig gemacht werden."
-                confirmText="Löschen"
-                onConfirm={confirmDeleteInvoice}
-                onCancel={() => { setIsConfirmingDelete(false); setInvoiceToDelete(null); }}
-                type="danger"
-            />
-
+            <ConfirmModal isOpen={!!invoiceToDelete} title={t('invoice.deleteTitle')} message={t('invoice.deleteText')} confirmText={t('common.delete')} onConfirm={confirmDeleteInvoice} onCancel={() => setInvoiceToDelete(null)} />
             <PDFValidationModal
-                isOpen={showValidationModal}
-                docType="Rechnung"
-                issues={validationIssues}
-                onIgnore={() => { setShowValidationModal(false); setShowPDFPreview(true); }}
+                isOpen={showValidationModal} docType="Rechnung" issues={validationIssues}
+                onIgnore={() => { setShowValidationModal(false); setPreview('form'); }}
                 onCancel={() => setShowValidationModal(false)}
             />
-
             {/* Pflichtangaben-Check unmittelbar vor dem Festschreiben */}
             <PDFValidationModal
-                isOpen={!!finalizeTarget}
-                docType="Rechnung"
-                issues={validationIssues}
-                intro="Festschreiben vergibt die endgültige Rechnungsnummer — danach ist die Rechnung unveränderbar und nur per Storno korrigierbar. Folgende Pflichtangaben nach § 11 UStG fehlen noch; ohne sie kann dem Kunden der Vorsteuerabzug verwehrt werden."
-                ignoreLabel="Trotzdem festschreiben"
-                onIgnore={() => { const t = finalizeTarget; setFinalizeTarget(null); if (t) finalizeInvoice(t, true); }}
+                isOpen={!!finalizeTarget} docType="Rechnung" issues={validationIssues}
+                intro={t('invoice.finalizeCheck')}
+                ignoreLabel={t('invoice.finalizeAnyway')}
+                onIgnore={() => { const target = finalizeTarget; setFinalizeTarget(null); if (target) finalizeInvoice(target, true); }}
                 onCancel={() => setFinalizeTarget(null)}
             />
-
+            <ConfirmModal isOpen={!!stornoTarget} title={t('invoice.reverseTitle')} message={t('invoice.reverseText')} confirmText={t('invoice.reverse')} onConfirm={performStorno} onCancel={() => setStornoTarget(null)} />
+            {/* Schaltet nur das Projekt um, erstellt nichts. */}
             <ConfirmModal
-                isOpen={!!stornoTarget}
-                title="Rechnung stornieren"
-                message="Die festgeschriebene Rechnung bleibt unverändert erhalten; es wird eine verknüpfte Stornorechnung (negative Beträge) mit eigener Nummer erzeugt. Fortfahren?"
-                confirmText="Stornieren"
-                onConfirm={performStorno}
-                onCancel={() => setStornoTarget(null)}
-                type="danger"
-            />
-
-            {/* Beauftragungs-Abfrage — schaltet nur das Projekt um, erstellt nichts. */}
-            <ConfirmModal
-                isOpen={!!commissionPrompt}
-                title="Ist dieses Projekt beauftragt?"
-                message={
-                    commissionPrompt === 'finalize'
-                        ? 'Festschreiben vergibt eine lückenlose Rechnungsnummer — ab dann ist die Rechnung unveränderbar und nur per Storno korrigierbar. Das setzt einen erteilten Auftrag voraus. Bestätige nur, wenn der Auftrag tatsächlich vorliegt; die Rechnung wird dabei noch nicht festgeschrieben.'
-                        : 'Ohne erteilten Auftrag fehlt der Rechnung der Rechtsgrund. Bestätige nur, wenn der Auftrag tatsächlich vorliegt — das Projekt wird dann auf „beauftragt" gestellt. Die Rechnung wird dabei bewusst noch nicht erstellt; du löst sie danach selbst aus.'
-                }
-                confirmText="Ja, ist beauftragt"
-                cancelText="Nein, nicht beauftragt"
-                onConfirm={confirmCommissioned}
-                onCancel={() => setCommissionPrompt(null)}
-                isLoading={commissionBusy}
-                type="warning"
+                isOpen={!!commissionPrompt} type="warning" isLoading={commissionBusy}
+                title={t('invoice.orderTitle')}
+                message={t(commissionPrompt === 'finalize' ? 'invoice.orderTextFinalize' : 'invoice.orderText')}
+                confirmText={t('invoice.orderYes')} cancelText={t('invoice.orderNo')}
+                onConfirm={confirmCommissioned} onCancel={() => setCommissionPrompt(null)}
             />
         </div>
     );

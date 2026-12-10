@@ -3,7 +3,6 @@
 import React, { useEffect, useState } from 'react';
 import { supabase } from '../../supabaseClient';
 import { ImpersonationSession } from '../../types';
-import { Eye, X, Loader2 } from 'lucide-react';
 import { toast } from 'sonner';
 
 export default function ImpersonationBanner() {
@@ -31,7 +30,6 @@ export default function ImpersonationBanner() {
             setStopping(false);
             return;
         }
-        toast.success('Impersonation beendet.');
         window.location.href = '/admin';
     };
 
@@ -40,34 +38,9 @@ export default function ImpersonationBanner() {
     const expiresIn = Math.max(0, Math.round((new Date(session.expires_at).getTime() - Date.now()) / 60_000));
 
     return (
-        <div
-            className="fixed top-0 left-0 right-0 z-[200] flex items-center justify-between gap-4 px-4 py-2 text-[12px] font-semibold"
-            style={{
-                background: 'var(--color-warning-subtle)',
-                color: 'var(--color-warning-text)',
-                borderBottom: '1px solid var(--color-warning-border)',
-                backdropFilter: 'blur(8px)',
-                WebkitBackdropFilter: 'blur(8px)',
-            }}
-        >
-            <div className="flex items-center gap-2 min-w-0">
-                <Eye size={14} className="shrink-0" />
-                <span className="truncate">
-                    Impersonation aktiv — du siehst gerade <strong>{session.target_org_name}</strong> als Support.
-                    {expiresIn > 0 && <span className="opacity-70 ml-1.5">(läuft in {expiresIn} Min ab)</span>}
-                </span>
-            </div>
-            <button
-                onClick={stop}
-                disabled={stopping}
-                className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md transition disabled:opacity-60"
-                style={{ background: 'rgba(0,0,0,0.06)' }}
-                onMouseEnter={e => (e.currentTarget.style.background = 'rgba(0,0,0,0.12)')}
-                onMouseLeave={e => (e.currentTarget.style.background = 'rgba(0,0,0,0.06)')}
-            >
-                {stopping ? <Loader2 size={12} className="animate-spin" /> : <X size={12} />}
-                Beenden
-            </button>
+        <div className="fixed top-0 left-0 right-0 z-[130] flex items-center justify-center gap-4 h-10 px-4 text-[13px]" style={{ background: 'var(--color-warning-subtle)', color: 'var(--color-warning-text)', borderBottom: '1px solid var(--color-warning-border)' }}>
+            <span className="truncate">Support-Zugriff auf <strong className="font-semibold">{session.target_org_name}</strong>{expiresIn > 0 && `, noch ${expiresIn} Min.`}</span>
+            <button type="button" onClick={stop} disabled={stopping} className="font-semibold underline underline-offset-2 disabled:opacity-50">Beenden</button>
         </div>
     );
 }

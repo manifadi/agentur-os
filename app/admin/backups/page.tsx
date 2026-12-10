@@ -4,19 +4,15 @@ import React, { useMemo, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { supabase } from '../../supabaseClient';
 import { toast } from 'sonner';
-import {
-    Archive, Search, Download, ArrowUp, Trash, Check, Loader2, ShieldAlert,
-} from 'lucide-react';
-import {
-    SectionHeader, Card, EmptyState, INPUT_CLS,
-} from '../../components/SuperAdmin/AdminUI';
+import { ArchiveRestore, Download, Trash2 } from 'lucide-react';
+import { Card, EmptyState, HEAD, Loading, OrgCell, SearchField, SectionHeader } from '../../components/SuperAdmin/AdminUI';
 import ConfirmModal from '../../components/Modals/ConfirmModal';
 import { useSuperAdmin, AgencyBackup } from '../../components/SuperAdmin/SuperAdminContext';
 
 const REASON_LABEL: Record<string, string> = {
     pre_delete: 'Vor Löschung',
     manual:     'Manuell',
-    pre_restore: 'Vor Restore',
+    pre_restore: 'Vor Wiederherstellung',
 };
 
 function fmtBytes(b: number): string {
@@ -65,7 +61,7 @@ export default function BackupsPage() {
         setWorking(b.id);
         const { data, error } = await supabase.rpc('restore_agency_backup_from_db', { p_backup_id: b.id });
         setWorking(null);
-        if (error) { toast.error('Restore fehlgeschlagen: ' + error.message); return; }
+        if (error) { toast.error('Wiederherstellen fehlgeschlagen: ' + error.message); return; }
 
         toast.success(`"${b.org_name}" wurde wiederhergestellt.`);
         const orgId = (data as any).org_id;
@@ -84,139 +80,55 @@ export default function BackupsPage() {
     };
 
     return (
-        <div className="space-y-6">
-            <SectionHeader
-                title="Backups"
-                subtitle={`${backups.length} Backup${backups.length === 1 ? '' : 's'} im System. Vor jedem Löschen wird automatisch eines erstellt.`}
-            />
-
+        <>
+            <SectionHeader title="Backups" action={<SearchField value={query} onChange={setQuery} placeholder="Agentur suchen" />} />
             <Card padded={false}>
-                <div className="p-3">
-                    <div className="relative">
-                        <Search size={14} className="absolute left-3 top-1/2 -translate-y-1/2 text-text-muted" />
-                        <input
-                            type="text"
-                            placeholder="Suche nach Agentur-Name, Akteur, Grund…"
-                            value={query}
-                            onChange={e => setQuery(e.target.value)}
-                            className={INPUT_CLS + ' pl-9'}
-                        />
+                {loading ? <Loading /> : !filtered.length ? (
+                    <EmptyState title={backups.length ? 'Nichts gefunden' : 'Noch keine Backups'} subtitle={backups.length ? undefined : 'Vor jedem Löschen einer Agentur entsteht automatisch eines.'} />
+                ) : (
+                    <div className="overflow-x-auto">
+                        <table className="w-full min-w-[820px] text-[13px]">
+                            <thead>
+                                <tr className="border-b border-default">
+                                    <th className={`${HEAD} !pl-7`}>Agentur</th>
+                                    <th className={HEAD}>Grund</th>
+                                    <th className={HEAD}>Erstellt</th>
+                                    <th className={HEAD}>Inhalt</th>
+                                    <th className={`${HEAD} !text-right`}>Größe</th>
+                                    <th className="w-[130px]" />
+                                </tr>
+                            </thead>
+                            <tbody>
+                                {filtered.map(b => {
+                                    const busy = working === b.id;
+                                    return (
+                                        <tr key={b.id} className="group h-14 border-b border-subtle last:border-0 hover:bg-hover">
+                                            <td className="pl-7 pr-3"><OrgCell name={b.org_name} sub={b.org_still_exists ? undefined : 'Agentur gelöscht'} /></td>
+                                            <td className="px-3 text-text-secondary">{REASON_LABEL[b.reason] || b.reason}</td>
+                                            <td className="px-3 whitespace-nowrap tabular-nums text-text-secondary" title={b.created_by_email || undefined}>{new Date(b.created_at).toLocaleString('de-DE', { dateStyle: 'short', timeStyle: 'short' })}</td>
+                                            <td className="px-3 whitespace-nowrap text-text-muted">{b.employee_count} Personen · {b.project_count} Projekte</td>
+                                            <td className="px-3 text-right whitespace-nowrap tabular-nums text-text-muted">{fmtBytes(b.size_bytes)}</td>
+                                            <td className="pr-5">
+                                                <div className="flex justify-end opacity-0 group-hover:opacity-100 focus-within:opacity-100 transition-opacity">
+                                                    <button type="button" onClick={() => handleDownload(b)} disabled={busy} className="side-icon-btn !w-8 !h-8 disabled:opacity-40" title="Herunterladen" aria-label="Herunterladen"><Download size={15} /></button>
+                                                    {!b.org_still_exists && <button type="button" onClick={() => setConfirmRestore(b)} disabled={busy} className="side-icon-btn !w-8 !h-8 disabled:opacity-40" title="Wiederherstellen" aria-label="Wiederherstellen"><ArchiveRestore size={15} /></button>}
+                                                    <button type="button" onClick={() => setConfirmDelete(b)} disabled={busy} className="side-icon-btn !w-8 !h-8 disabled:opacity-40" title="Löschen" aria-label="Löschen"><Trash2 size={15} /></button>
+                                                </div>
+                                            </td>
+                                        </tr>
+                                    );
+                                })}
+                            </tbody>
+                        </table>
                     </div>
-                </div>
+                )}
             </Card>
-
-            {loading ? (
-                <div className="text-sm text-text-muted italic py-12 text-center">Lade Backups…</div>
-            ) : filtered.length === 0 ? (
-                <Card>
-                    <EmptyState
-                        icon={Archive}
-                        title={backups.length === 0 ? 'Noch keine Backups' : 'Keine Treffer'}
-                        subtitle={backups.length === 0
-                            ? 'Backups werden automatisch erstellt, wenn du eine Agentur löschst oder einen Export auslöst.'
-                            : 'Versuche eine andere Suche.'}
-                    />
-                </Card>
-            ) : (
-                <Card padded={false}>
-                    <table className="w-full">
-                        <thead>
-                            <tr style={{ borderBottom: '1px solid var(--border-default)' }}>
-                                <th className="text-left px-5 py-3"><span className="ds-caption">Agentur</span></th>
-                                <th className="text-left px-5 py-3"><span className="ds-caption">Grund</span></th>
-                                <th className="text-left px-5 py-3"><span className="ds-caption">Erstellt</span></th>
-                                <th className="text-right px-5 py-3"><span className="ds-caption">Inhalt</span></th>
-                                <th className="text-right px-5 py-3"><span className="ds-caption">Größe</span></th>
-                                <th className="text-right px-5 py-3"></th>
-                            </tr>
-                        </thead>
-                        <tbody>
-                            {filtered.map(b => {
-                                const busy = working === b.id;
-                                return (
-                                    <tr key={b.id} style={{ borderBottom: '1px solid var(--border-subtle)' }}
-                                        className="hover:bg-hover transition">
-                                        <td className="px-5 py-4">
-                                            <div className="flex items-center gap-3">
-                                                <div className="w-9 h-9 rounded-lg flex items-center justify-center font-bold text-xs shrink-0"
-                                                    style={{ background: 'var(--bg-subtle)', color: 'var(--text-secondary)', border: '1px solid var(--border-default)' }}>
-                                                    {b.org_name.slice(0, 2).toUpperCase()}
-                                                </div>
-                                                <div>
-                                                    <div className="text-sm font-semibold text-text-primary">{b.org_name}</div>
-                                                    <div className="text-[11px] text-text-muted">
-                                                        {b.org_plan} ·{' '}
-                                                        {b.org_still_exists
-                                                            ? <span style={{ color: 'var(--color-success-text)' }}>Existiert noch</span>
-                                                            : <span style={{ color: 'var(--color-warning-text)' }}>Gelöscht</span>}
-                                                    </div>
-                                                </div>
-                                            </div>
-                                        </td>
-                                        <td className="px-5 py-4">
-                                            <span className="badge badge-default">{REASON_LABEL[b.reason] || b.reason}</span>
-                                        </td>
-                                        <td className="px-5 py-4">
-                                            <div className="text-xs text-text-secondary">
-                                                {new Date(b.created_at).toLocaleString('de-DE')}
-                                            </div>
-                                            {b.created_by_email && (
-                                                <div className="text-[11px] text-text-muted">{b.created_by_email}</div>
-                                            )}
-                                        </td>
-                                        <td className="px-5 py-4 text-right text-xs">
-                                            <span className="text-text-secondary">{b.employee_count} MA</span>
-                                            <span className="text-text-muted"> · </span>
-                                            <span className="text-text-secondary">{b.project_count} Projekte</span>
-                                        </td>
-                                        <td className="px-5 py-4 text-right text-xs text-text-muted">
-                                            {fmtBytes(b.size_bytes)}
-                                        </td>
-                                        <td className="px-5 py-4">
-                                            <div className="flex items-center justify-end gap-1">
-                                                <button
-                                                    onClick={() => handleDownload(b)}
-                                                    disabled={busy}
-                                                    className="btn-ghost p-2"
-                                                    title="Als JSON herunterladen"
-                                                >
-                                                    {busy ? <Loader2 size={14} className="animate-spin" /> : <Download size={14} />}
-                                                </button>
-                                                <button
-                                                    onClick={() => setConfirmRestore(b)}
-                                                    disabled={busy || b.org_still_exists}
-                                                    className="btn-ghost p-2"
-                                                    title={b.org_still_exists
-                                                        ? 'Agentur existiert noch — Restore nicht möglich'
-                                                        : 'Agentur wiederherstellen'}
-                                                    style={{ color: b.org_still_exists ? undefined : 'var(--color-success-text)' }}
-                                                >
-                                                    <ArrowUp size={14} />
-                                                </button>
-                                                <button
-                                                    onClick={() => setConfirmDelete(b)}
-                                                    disabled={busy}
-                                                    className="btn-ghost p-2"
-                                                    style={{ color: 'var(--color-danger-text)' }}
-                                                    title="Backup löschen"
-                                                >
-                                                    <Trash size={14} />
-                                                </button>
-                                            </div>
-                                        </td>
-                                    </tr>
-                                );
-                            })}
-                        </tbody>
-                    </table>
-                </Card>
-            )}
 
             {confirmRestore && (
                 <ConfirmModal
                     isOpen={true}
                     title={`"${confirmRestore.org_name}" wiederherstellen?`}
-                    message={`Aus dem Backup vom ${new Date(confirmRestore.created_at).toLocaleString('de-DE')} werden ${confirmRestore.employee_count} Mitarbeiter und ${confirmRestore.project_count} Projekte wiederhergestellt. Mitarbeiter müssen sich beim ersten Login per Magic-Link neu verknüpfen.`}
+                    message={`Aus dem Backup vom ${new Date(confirmRestore.created_at).toLocaleString('de-DE')} werden ${confirmRestore.employee_count} Mitarbeiter und ${confirmRestore.project_count} Projekte wiederhergestellt. Alle Personen melden sich danach einmal per Login-Link neu an.`}
                     onConfirm={handleRestore}
                     onCancel={() => setConfirmRestore(null)}
                     type="info"
@@ -228,13 +140,13 @@ export default function BackupsPage() {
                 <ConfirmModal
                     isOpen={true}
                     title="Backup löschen?"
-                    message={`Das Backup von "${confirmDelete.org_name}" (${fmtBytes(confirmDelete.size_bytes)}) wird unwiderruflich entfernt. Diese Aktion kann nicht rückgängig gemacht werden.`}
+                    message={`Das Backup von "${confirmDelete.org_name}" (${fmtBytes(confirmDelete.size_bytes)}) wird unwiderruflich entfernt.`}
                     onConfirm={handleDelete}
                     onCancel={() => setConfirmDelete(null)}
                     type="danger"
                     confirmText="Endgültig löschen"
                 />
             )}
-        </div>
+        </>
     );
 }

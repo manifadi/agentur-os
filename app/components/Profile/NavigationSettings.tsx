@@ -1,9 +1,17 @@
 'use client';
 import React, { useState, useEffect } from 'react';
-import { ChevronUp, ChevronDown, Eye, EyeOff, Check } from 'lucide-react';
+import { useTranslation } from 'react-i18next';
+import { ChevronUp, ChevronDown } from 'lucide-react';
 import { Employee, SidebarItemId, ALL_SIDEBAR_ITEMS, DEFAULT_SIDEBAR_ITEMS, visibleSidebarItems } from '../../types';
 import { supabase } from '../../supabaseClient';
 import { toast } from 'sonner';
+import { SaveButton, SettingsSection, Switch } from './settingsUi';
+
+const LABEL: Record<SidebarItemId, string> = {
+    dashboard: 'nav.dashboard', projects_overview: 'nav.projects', clients: 'nav.clients', global_tasks: 'nav.tasks',
+    resource_planning: 'nav.resources', time_tracking: 'nav.timeTracking', kalender: 'nav.calendar', absences: 'nav.absences',
+    reporting: 'nav.reporting', invoices_register: 'nav.invoicesRegister',
+};
 
 interface Props {
     currentUser: Employee;
@@ -11,6 +19,7 @@ interface Props {
 }
 
 export default function NavigationSettings({ currentUser, onUpdate }: Props) {
+    const { t } = useTranslation();
     // Aktuelle Sidebar-Items + nicht-aktive (für reorder-toggle)
     const initial = visibleSidebarItems(currentUser.dashboard_config);
     const [items, setItems] = useState<SidebarItemId[]>(initial);
@@ -23,17 +32,9 @@ export default function NavigationSettings({ currentUser, onUpdate }: Props) {
 
     const hiddenItems = ALL_SIDEBAR_ITEMS.filter(i => !items.includes(i.id));
 
-    const moveUp = (idx: number) => {
-        if (idx === 0) return;
+    const move = (idx: number, by: -1 | 1) => {
         const copy = [...items];
-        [copy[idx - 1], copy[idx]] = [copy[idx], copy[idx - 1]];
-        setItems(copy);
-    };
-
-    const moveDown = (idx: number) => {
-        if (idx === items.length - 1) return;
-        const copy = [...items];
-        [copy[idx + 1], copy[idx]] = [copy[idx], copy[idx + 1]];
+        [copy[idx + by], copy[idx]] = [copy[idx], copy[idx + by]];
         setItems(copy);
     };
 
@@ -57,7 +58,7 @@ export default function NavigationSettings({ currentUser, onUpdate }: Props) {
             .eq('id', currentUser.id);
         setSaving(false);
         if (error) {
-            toast.error(`Speichern fehlgeschlagen: ${error.message}`);
+            toast.error(t('settings.saveError'));
             return;
         }
         setSavedFlash(true);
@@ -65,96 +66,28 @@ export default function NavigationSettings({ currentUser, onUpdate }: Props) {
         onUpdate();
     };
 
-    const handleReset = () => {
-        setItems(DEFAULT_SIDEBAR_ITEMS);
-    };
-
     return (
-        <div className="space-y-5">
-            <div>
-                <h3 className="text-sm font-bold mb-1" style={{ color: 'var(--text-primary)' }}>Sichtbare Einträge</h3>
-                <p className="text-xs mb-3" style={{ color: 'var(--text-muted)' }}>
-                    Reihenfolge mit Pfeilen ändern. Klick auf Auge ausblenden.
-                </p>
-                <div className="space-y-1.5">
-                    {items.map((id, idx) => {
-                        const meta = ALL_SIDEBAR_ITEMS.find(i => i.id === id);
-                        if (!meta) return null;
-                        return (
-                            <div key={id} className="flex items-center gap-2 p-3 rounded-xl"
-                                style={{ background: 'var(--bg-card)', border: '1px solid var(--border-default)' }}
-                            >
-                                <span className="text-xs font-bold tabular-nums w-5" style={{ color: 'var(--text-muted)' }}>{idx + 1}.</span>
-                                <span className="text-sm font-semibold flex-1" style={{ color: 'var(--text-primary)' }}>{meta.label}</span>
-                                <button onClick={() => moveUp(idx)} disabled={idx === 0}
-                                    className="p-1.5 rounded-lg disabled:opacity-30"
-                                    style={{ color: 'var(--text-muted)' }}
-                                    title="nach oben"
-                                >
-                                    <ChevronUp size={14} />
-                                </button>
-                                <button onClick={() => moveDown(idx)} disabled={idx === items.length - 1}
-                                    className="p-1.5 rounded-lg disabled:opacity-30"
-                                    style={{ color: 'var(--text-muted)' }}
-                                    title="nach unten"
-                                >
-                                    <ChevronDown size={14} />
-                                </button>
-                                <button onClick={() => toggleItem(id)}
-                                    className="p-1.5 rounded-lg"
-                                    style={{ color: 'var(--text-muted)' }}
-                                    title="ausblenden"
-                                >
-                                    <Eye size={14} />
-                                </button>
-                            </div>
-                        );
-                    })}
-                </div>
-            </div>
-
-            {hiddenItems.length > 0 && (
-                <div>
-                    <h3 className="text-sm font-bold mb-1" style={{ color: 'var(--text-primary)' }}>Verfügbar (ausgeblendet)</h3>
-                    <p className="text-xs mb-3" style={{ color: 'var(--text-muted)' }}>
-                        Klick auf Auge um in der Sidebar einzublenden.
-                    </p>
-                    <div className="space-y-1.5">
-                        {hiddenItems.map(meta => (
-                            <div key={meta.id} className="flex items-center gap-2 p-3 rounded-xl opacity-60"
-                                style={{ background: 'var(--bg-subtle)', border: '1px dashed var(--border-default)' }}
-                            >
-                                <span className="text-sm flex-1" style={{ color: 'var(--text-muted)' }}>{meta.label}</span>
-                                <button onClick={() => toggleItem(meta.id)}
-                                    className="p-1.5 rounded-lg"
-                                    style={{ color: 'var(--accent)' }}
-                                    title="einblenden"
-                                >
-                                    <EyeOff size={14} />
-                                </button>
-                            </div>
-                        ))}
+        <SettingsSection title={t('settings.navigation')}>
+            {[...items, ...hiddenItems.map(i => i.id)].map((id, idx) => {
+                const on = idx < items.length;
+                const label = t(LABEL[id]);
+                return (
+                    <div key={id} className="group flex items-center gap-2 min-h-[52px] border-t border-subtle first:border-0">
+                        <span className={`flex-1 text-[14px] ${on ? 'text-text-primary' : 'text-text-muted'}`}>{label}</span>
+                        {on && (
+                            <span className="flex opacity-0 group-hover:opacity-100 focus-within:opacity-100 transition-opacity">
+                                <button type="button" onClick={() => move(idx, -1)} disabled={idx === 0} className="side-icon-btn !w-8 !h-8 disabled:opacity-30" aria-label={`${label}: ${t('settings.up')}`} title={t('settings.up')}><ChevronUp size={16} /></button>
+                                <button type="button" onClick={() => move(idx, 1)} disabled={idx === items.length - 1} className="side-icon-btn !w-8 !h-8 disabled:opacity-30" aria-label={`${label}: ${t('settings.down')}`} title={t('settings.down')}><ChevronDown size={16} /></button>
+                            </span>
+                        )}
+                        <Switch checked={on} onChange={() => toggleItem(id)} label={label} />
                     </div>
-                </div>
-            )}
-
-            <div className="flex items-center justify-between pt-3" style={{ borderTop: '1px solid var(--border-subtle)' }}>
-                <button onClick={handleReset}
-                    className="text-xs font-bold uppercase tracking-wider"
-                    style={{ color: 'var(--text-muted)' }}
-                >
-                    Auf Standard zurücksetzen
-                </button>
-                <button onClick={handleSave} disabled={saving}
-                    className="px-4 py-2 rounded-xl text-sm font-bold disabled:opacity-50 flex items-center gap-1.5"
-                    style={{
-                        background: savedFlash ? 'var(--color-success)' : 'var(--accent)',
-                        color: 'var(--accent-text)',
-                    }}
-                >
-                    {savedFlash ? <><Check size={13} /> Gespeichert</> : saving ? '...' : 'Speichern'}
-                </button>
+                );
+            })}
+            <div className="flex items-center justify-end gap-2 mt-6">
+                <button type="button" onClick={() => setItems(DEFAULT_SIDEBAR_ITEMS)} className="btn-ghost px-4">{t('settings.resetDefault')}</button>
+                <SaveButton onClick={handleSave} loading={saving} saved={savedFlash} />
             </div>
-        </div>
+        </SettingsSection>
     );
 }

@@ -90,7 +90,7 @@ export default function ProjectReportingTab({ jobNumber, entries: unsorted, posi
                                     <div
                                         key={w.monday} tabIndex={0} role="img"
                                         aria-label={t('project.weekHours', { week: kw, hours: fmtHours(w.hours) })}
-                                        className="group relative flex-1 flex flex-col items-center rounded-xl outline-none hover:bg-subtle focus-visible:bg-subtle"
+                                        className="group relative flex-1 flex flex-col items-center rounded-sm outline-none hover:bg-subtle focus-visible:bg-subtle"
                                     >
                                         <span className="flex-1 w-full flex flex-col items-center justify-end">
                                             <span className="h-5 text-[12px] tabular-nums text-text-primary opacity-0 group-hover:opacity-100 group-focus-visible:opacity-100">{fmtHours(w.hours)} h</span>
@@ -98,13 +98,13 @@ export default function ProjectReportingTab({ jobNumber, entries: unsorted, posi
                                                 <span className="block w-full max-w-[24px] rounded-t" style={{ height: `${(w.hours / peak) * 100}%`, background: 'var(--text-primary)' }} />
                                             </span>
                                         </span>
-                                        <span className="w-full pt-2 pb-1 text-center text-[11px] text-text-muted tabular-nums whitespace-nowrap" style={{ borderTop: '1px solid var(--border-default)' }}>{kw}</span>
+                                        <span className="w-full pt-2 pb-1 text-center text-[12px] text-text-muted tabular-nums whitespace-nowrap" style={{ borderTop: '1px solid var(--border-default)' }}>{kw}</span>
                                     </div>
                                 );
                             })}
                         </div>
                     )}
-                    {weeks.length > 0 && <p className="mt-1 text-[11px] text-text-muted">{t('project.weekAxis')}</p>}
+                    {weeks.length > 0 && <p className="mt-1 text-[12px] text-text-muted">{t('project.weekAxis')}</p>}
                 </section>
 
                 <section className="card p-7">
@@ -119,7 +119,7 @@ export default function ProjectReportingTab({ jobNumber, entries: unsorted, posi
                         {budget > 0 && line(t('project.calculated'), fmtEur(budget))}
                     </dl>
                     {budget > 0 && (
-                        <p className={`mt-5 px-4 py-3 rounded-xl text-[13px] ${expected > budget ? 'bg-danger-subtle text-danger-text' : 'bg-success-subtle text-success-text'}`}>
+                        <p className={`mt-5 px-4 py-3 rounded-sm text-[13px] ${expected > budget ? 'bg-danger-subtle text-danger-text' : 'bg-success-subtle text-success-text'}`}>
                             {t(expected > budget ? 'project.over' : 'project.within', { amount: fmtEur(Math.abs(budget - expected)) })}
                         </p>
                     )}

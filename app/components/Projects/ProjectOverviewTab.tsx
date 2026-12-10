@@ -75,7 +75,7 @@ export default function ProjectOverviewTab({ project, client, employees, positio
                     {pct !== null ? (
                         <>
                             <div className="flex flex-wrap items-baseline justify-between gap-3 mb-4">
-                                <span className={`text-[28px] font-semibold leading-none tabular-nums ${pct > 100 ? 'text-danger-text' : 'text-text-primary'}`}>
+                                <span className={`ds-display tabular-nums ${pct > 100 ? '!text-danger-text' : ''}`}>
                                     {pct} % <span className="text-[14px] font-normal text-text-muted">{t('project.used')}</span>
                                 </span>
                                 <span className="text-[13px] text-text-muted tabular-nums">{t('project.ofBudget', { used: fmtEur(cost), total: fmtEur(budget) })}</span>
@@ -156,7 +156,7 @@ export default function ProjectOverviewTab({ project, client, employees, positio
                         <ul className="space-y-1 -mx-2">
                             {next.map(x => (
                                 <li key={x.id}>
-                                    <button onClick={() => onTask(x)} className="w-full text-left px-2 py-2 rounded-xl hover:bg-hover transition-colors">
+                                    <button onClick={() => onTask(x)} className="w-full text-left px-2 py-2 rounded-sm hover:bg-hover transition-colors">
                                         <span className="block text-[13px] text-text-primary">{x.title}</span>
                                         <span className="block text-[12px] text-text-muted mt-0.5">
                                             {x.deadline && <span className={getDeadlineColorClass(x.deadline)}>{date(x.deadline)}</span>}

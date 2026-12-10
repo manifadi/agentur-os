@@ -6,10 +6,8 @@ import Link from 'next/link';
 import { supabase } from '../../../supabaseClient';
 import { OrganizationPlan } from '../../../types';
 import { toast } from 'sonner';
-import { ArrowLeft, ArrowRight, Building2, UserPlus, Check, Loader2 } from 'lucide-react';
-import {
-    SectionHeader, Card, Field, INPUT_CLS, PrimaryButton, SecondaryButton,
-} from '../../../components/SuperAdmin/AdminUI';
+import Checkbox from '../../../components/UI/Checkbox';
+import { Card, Field, GhostButton, PrimaryButton, SectionHeader } from '../../../components/SuperAdmin/AdminUI';
 
 const PLANS: { value: OrganizationPlan; label: string; sub: string; defaults: { max_employees: number | null; max_projects: number | null } }[] = [
     { value: 'trial',    label: 'Trial',    sub: '30 Tage kostenlos',     defaults: { max_employees: 5,  max_projects: 10 } },
@@ -106,7 +104,7 @@ export default function NewAgencyWizard() {
 
         if (sendOwnerInvite && ownerEmail.trim()) {
             const inviteErr = await sendInvite(ownerEmail.trim(), ownerName.trim() || ownerEmail.split('@')[0], 'admin');
-            if (inviteErr) toast.warning('Agentur angelegt, aber Owner-Mail fehlgeschlagen: ' + inviteErr);
+            if (inviteErr) toast.warning('Agentur angelegt, aber Login-Link nicht verschickt: ' + inviteErr);
         }
 
         const extras = extraEmails.split(/[,\n]/).map(e => e.trim()).filter(e => e.includes('@'));
@@ -118,7 +116,8 @@ export default function NewAgencyWizard() {
                 p_email:  email,
                 p_role:   'user',
             });
-            if (!empErr) await sendInvite(email, email.split('@')[0], 'user');
+            const mailErr = empErr ? empErr.message : await sendInvite(email, email.split('@')[0], 'user');
+            if (mailErr) toast.warning(`${email}: Einladung fehlgeschlagen (${mailErr})`);
         }
 
         toast.success(`Agentur "${name}" erfolgreich angelegt.`);
@@ -126,168 +125,39 @@ export default function NewAgencyWizard() {
     };
 
     return (
-        <div className="max-w-2xl mx-auto space-y-5">
-            <Link
-                href="/admin/agencies"
-                className="inline-flex items-center gap-2 text-sm text-text-muted hover:text-text-primary transition font-medium"
-            >
-                <ArrowLeft size={14} /> Zurück
-            </Link>
-
-            <SectionHeader
-                title="Neue Agentur anlegen"
-                subtitle={`Schritt ${step} von 2 — ${step === 1 ? 'Stammdaten' : 'Owner & Einladungen'}`}
-            />
-
-            {/* Progress */}
-            <div className="flex gap-2">
-                <div className="h-1 flex-1 rounded-full transition-all" style={{ background: 'var(--accent)' }} />
-                <div className="h-1 flex-1 rounded-full transition-all" style={{ background: step >= 2 ? 'var(--accent)' : 'var(--bg-subtle)' }} />
-            </div>
-
-            {/* Step 1 — Stammdaten */}
-            {step === 1 && (
-                <Card>
-                    <div className="flex items-center gap-2.5 pb-4 mb-5" style={{ borderBottom: '1px solid var(--border-default)' }}>
-                        <div className="card-header-icon"><Building2 size={14} /></div>
-                        <span className="text-sm font-bold text-text-primary">Stammdaten</span>
-                    </div>
-
-                    <div className="space-y-5">
-                        <Field label="Agentur-Name *">
-                            <input type="text" value={name} onChange={e => handleNameChange(e.target.value)}
-                                placeholder="z.B. Pilotagentur GmbH" className={INPUT_CLS} />
-                        </Field>
-
-                        <Field label="Slug" hint="für spätere Subdomain: meine-agentur.agentur-os.de">
-                            <input type="text" value={slug}
-                                onChange={e => { setSlug(slugify(e.target.value)); setSlugTouched(true); }}
-                                placeholder="pilotagentur" className={INPUT_CLS + ' font-mono'} />
-                        </Field>
-
-                        <Field label="Branche">
-                            <select value={industry} onChange={e => setIndustry(e.target.value)} className={INPUT_CLS}>
-                                {INDUSTRIES.map(i => <option key={i} value={i}>{i}</option>)}
-                            </select>
-                        </Field>
-
-                        <div>
-                            <label className="block text-xs font-bold uppercase tracking-wide mb-1.5 text-text-muted">Plan</label>
-                            <div className="grid grid-cols-2 gap-2.5">
-                                {PLANS.map(p => (
-                                    <button
-                                        key={p.value}
-                                        type="button"
-                                        onClick={() => handlePlanChange(p.value)}
-                                        className="text-left p-3.5 rounded-xl transition"
-                                        style={plan === p.value ? {
-                                            border: '1.5px solid var(--accent)',
-                                            background: 'var(--accent-subtle)',
-                                        } : {
-                                            border: '1.5px solid var(--border-default)',
-                                            background: 'var(--bg-subtle)',
-                                        }}
-                                    >
-                                        <div className="font-semibold text-sm text-text-primary mb-0.5">{p.label}</div>
-                                        <div className="text-[11px] text-text-muted">{p.sub}</div>
-                                    </button>
-                                ))}
-                            </div>
+        <div className="max-w-[680px] mx-auto">
+            <SectionHeader title="Agentur anlegen" action={<span className="text-[13px] text-text-muted">Schritt {step} von 2</span>} />
+            <form onSubmit={e => { e.preventDefault(); if (step === 1) { if (step1Valid) setStep(2); } else if (step2Valid && !submitting) handleSubmit(); }}>
+                <Card className="space-y-5">
+                    {step === 1 ? <>
+                        <Field label="Name"><input autoFocus className="input-field" value={name} onChange={e => handleNameChange(e.target.value)} /></Field>
+                        <div className="grid grid-cols-2 gap-5">
+                            <Field label="Kürzel"><input className="input-field" value={slug} onChange={e => { setSlug(slugify(e.target.value)); setSlugTouched(true); }} /></Field>
+                            <Field label="Branche"><select className="input-field" value={industry} onChange={e => setIndustry(e.target.value)}>{INDUSTRIES.map(i => <option key={i}>{i}</option>)}</select></Field>
+                            <Field label="Plan" hint={PLANS.find(p => p.value === plan)?.sub}><select className="input-field" value={plan} onChange={e => handlePlanChange(e.target.value as OrganizationPlan)}>{PLANS.map(p => <option key={p.value} value={p.value}>{p.label}</option>)}</select></Field>
+                            {plan === 'trial' && <Field label="Dauer in Tagen"><input type="number" min={1} max={365} className="input-field" value={trialDays} onChange={e => setTrialDays(e.target.value)} /></Field>}
                         </div>
-
-                        {plan === 'trial' && (
-                            <Field label="Trial-Tage" hint="Wie lange läuft der Test?">
-                                <input type="number" min={1} max={365} value={trialDays}
-                                    onChange={e => setTrialDays(e.target.value)}
-                                    className={INPUT_CLS + ' max-w-[120px]'} />
-                            </Field>
-                        )}
-
-                        <div className="grid grid-cols-2 gap-4">
-                            <Field label="Max. Mitarbeiter" hint="leer = unbegrenzt">
-                                <input type="number" min={1} value={maxEmp}
-                                    onChange={e => setMaxEmp(e.target.value)}
-                                    placeholder="unbegrenzt" className={INPUT_CLS} />
-                            </Field>
-                            <Field label="Max. Projekte" hint="leer = unbegrenzt">
-                                <input type="number" min={1} value={maxProj}
-                                    onChange={e => setMaxProj(e.target.value)}
-                                    placeholder="unbegrenzt" className={INPUT_CLS} />
-                            </Field>
+                        <div className="grid grid-cols-2 gap-5">
+                            <Field label="Max. Personen"><input type="number" min={1} placeholder="unbegrenzt" className="input-field" value={maxEmp} onChange={e => setMaxEmp(e.target.value)} /></Field>
+                            <Field label="Max. Projekte"><input type="number" min={1} placeholder="unbegrenzt" className="input-field" value={maxProj} onChange={e => setMaxProj(e.target.value)} /></Field>
                         </div>
-
-                        <Field label="Interne Notiz" hint="Nur Super-Admin sieht das">
-                            <textarea value={notes} onChange={e => setNotes(e.target.value)} rows={3}
-                                placeholder="z.B. 'Pilot-Kunde Anfang Juni — Feedback-Calls jeden Freitag'"
-                                className={INPUT_CLS} />
-                        </Field>
-                    </div>
-
-                    <div className="flex justify-end pt-5 mt-5" style={{ borderTop: '1px solid var(--border-default)' }}>
-                        <PrimaryButton onClick={() => setStep(2)} disabled={!step1Valid}>
-                            Weiter <ArrowRight size={14} />
-                        </PrimaryButton>
-                    </div>
+                        <Field label="Interne Notiz (optional)"><textarea rows={3} className="input-field resize-y" value={notes} onChange={e => setNotes(e.target.value)} /></Field>
+                    </> : <>
+                        <div className="grid grid-cols-2 gap-5">
+                            <Field label="Name der verantwortlichen Person"><input autoFocus className="input-field" value={ownerName} onChange={e => setOwnerName(e.target.value)} /></Field>
+                            <Field label="E-Mail"><input type="email" className="input-field" value={ownerEmail} onChange={e => setOwnerEmail(e.target.value)} /></Field>
+                        </div>
+                        <button type="button" role="checkbox" aria-checked={sendOwnerInvite} onClick={() => setSendOwnerInvite(v => !v)} className="flex items-center gap-3 text-[13px] text-text-primary"><Checkbox checked={sendOwnerInvite} size={18} /> Login-Link sofort per E-Mail senden</button>
+                        <Field label="Weitere Personen (optional)" hint="Eine E-Mail-Adresse pro Zeile"><textarea rows={4} className="input-field resize-y" value={extraEmails} onChange={e => setExtraEmails(e.target.value)} /></Field>
+                    </>}
                 </Card>
-            )}
-
-            {/* Step 2 — Owner */}
-            {step === 2 && (
-                <Card>
-                    <div className="flex items-center gap-2.5 pb-4 mb-5" style={{ borderBottom: '1px solid var(--border-default)' }}>
-                        <div className="card-header-icon"><UserPlus size={14} /></div>
-                        <span className="text-sm font-bold text-text-primary">Owner-Account</span>
-                    </div>
-
-                    <div className="space-y-5">
-                        <div className="grid grid-cols-2 gap-4">
-                            <Field label="Owner Name">
-                                <input type="text" value={ownerName} onChange={e => setOwnerName(e.target.value)}
-                                    placeholder="Max Muster" className={INPUT_CLS} />
-                            </Field>
-                            <Field label="Owner E-Mail *">
-                                <input type="email" value={ownerEmail} onChange={e => setOwnerEmail(e.target.value)}
-                                    placeholder="max@agentur.de" className={INPUT_CLS} />
-                            </Field>
-                        </div>
-
-                        <label className="flex items-start gap-3 p-3.5 rounded-xl cursor-pointer transition"
-                            style={{ background: 'var(--bg-subtle)', border: '1px solid var(--border-default)' }}>
-                            <input
-                                type="checkbox"
-                                checked={sendOwnerInvite}
-                                onChange={e => setSendOwnerInvite(e.target.checked)}
-                                className="mt-0.5 accent-text-primary"
-                            />
-                            <div>
-                                <div className="font-semibold text-sm text-text-primary">Magic-Link-Einladung an Owner senden</div>
-                                <div className="text-xs text-text-muted mt-0.5">
-                                    Owner kann sich beim ersten Login direkt per Mail-Link anmelden, ohne Passwort.
-                                </div>
-                            </div>
-                        </label>
-
-                        <div style={{ borderTop: '1px solid var(--border-default)' }} className="pt-5">
-                            <Field label="Weitere Mitarbeiter (optional)" hint="Eine E-Mail pro Zeile oder kommagetrennt — alle werden als 'Mitarbeiter' angelegt.">
-                                <textarea value={extraEmails} onChange={e => setExtraEmails(e.target.value)} rows={4}
-                                    placeholder={'kollege1@agentur.de\nkollege2@agentur.de'}
-                                    className={INPUT_CLS} />
-                            </Field>
-                        </div>
-                    </div>
-
-                    <div className="flex justify-between items-center pt-5 mt-5" style={{ borderTop: '1px solid var(--border-default)' }}>
-                        <SecondaryButton onClick={() => setStep(1)} disabled={submitting}>
-                            <ArrowLeft size={14} /> Zurück
-                        </SecondaryButton>
-
-                        <PrimaryButton onClick={handleSubmit} disabled={!step2Valid || submitting}>
-                            {submitting ? <Loader2 size={14} className="animate-spin" /> : <Check size={14} />}
-                            {submitting ? 'Lege an…' : 'Agentur anlegen'}
-                        </PrimaryButton>
-                    </div>
-                </Card>
-            )}
+                <div className="flex justify-end gap-2 mt-5">
+                    {step === 1
+                        ? <Link href="/admin/agencies" className="btn-ghost px-4">Abbrechen</Link>
+                        : <GhostButton onClick={() => setStep(1)} disabled={submitting}>Zurück</GhostButton>}
+                    <PrimaryButton type="submit" disabled={step === 1 ? !step1Valid : !step2Valid || submitting}>{step === 1 ? 'Weiter' : 'Agentur anlegen'}</PrimaryButton>
+                </div>
+            </form>
         </div>
     );
 }

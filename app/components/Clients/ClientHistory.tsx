@@ -39,7 +39,7 @@ function LogForm({ initial, onSave, onCancel }: { initial?: ClientLog; onSave: (
                     <RichTextEditor value={content} onChange={setContent} placeholder={t('clients.noteDetails')} minHeight={70} compact />
                     <div className="flex justify-end gap-2">
                         <button type="button" onClick={cancel} className="btn-ghost">{t('common.cancel')}</button>
-                        <button type="submit" disabled={saving || !title.trim()} className="btn-dark h-10">{t('common.save')}</button>
+                        <button type="submit" disabled={saving || !title.trim()} className="btn-dark h-9">{t('common.save')}</button>
                     </div>
                 </>
             )}

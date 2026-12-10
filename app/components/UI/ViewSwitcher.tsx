@@ -27,13 +27,13 @@ interface ViewSwitcherProps<T extends string> {
 export default function ViewSwitcher<T extends string>({
     options, value, onChange, size = 'md', className = '',
 }: ViewSwitcherProps<T>) {
-    const padding = size === 'sm' ? 'px-2.5 py-1' : 'px-3 py-1.5';
-    const fontSize = size === 'sm' ? 'text-[11px]' : 'text-[12px]';
+    const padding = size === 'sm' ? 'px-2.5 h-6' : 'px-3 h-7';
+    const fontSize = size === 'sm' ? 'text-[12px]' : 'text-[13px]';
 
     return (
         <div
-            className={`inline-flex p-1 gap-0.5 rounded-xl ${className}`}
-            style={{ background: 'var(--bg-subtle)', border: '1px solid var(--border-default)' }}
+            className={`inline-flex p-[3px] gap-0.5 rounded-sm ${className}`}
+            style={{ background: 'var(--bg-hover)', border: '1px solid transparent' }}
             role="tablist"
         >
             {options.map(opt => {
@@ -47,12 +47,11 @@ export default function ViewSwitcher<T extends string>({
                         aria-selected={active}
                         title={opt.title}
                         onClick={() => onChange(opt.value)}
-                        className={`inline-flex items-center gap-1.5 ${padding} rounded-lg ${fontSize} font-semibold transition-all duration-150 cursor-pointer whitespace-nowrap`}
+                        className={`inline-flex items-center gap-1.5 ${padding} rounded-[6px] ${fontSize} ${active ? 'font-medium' : ''} transition-all duration-150 cursor-pointer whitespace-nowrap`}
                         style={active ? {
                             background: 'var(--bg-surface)',
                             color: 'var(--text-primary)',
                             border: '1px solid var(--border-default)',
-                            boxShadow: 'var(--shadow-sm)',
                         } : {
                             color: 'var(--text-muted)',
                             background: 'transparent',

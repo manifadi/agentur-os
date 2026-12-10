@@ -1,12 +1,13 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { useTranslation } from 'react-i18next';
 import { toast } from 'sonner';
-import { X, CheckCircle2, Calendar, User, Image as ImageIcon, Plus, Globe, Lock, Trash2, Layout, Edit2, Check, GripVertical } from 'lucide-react';
+import { X, Calendar, User, Image as ImageIcon, Plus, Trash2, Layout, Edit2, Check, GripVertical } from 'lucide-react';
 import RichTextEditor from '../UI/RichTextEditor';
 import { Todo, Employee, Project } from '../../types';
 import { supabase } from '../../supabaseClient';
 import { uploadFileToSupabase } from '../../utils/supabaseUtils';
 import ConfirmModal from '../Modals/ConfirmModal';
+import SidePanel from '../UI/SidePanel';
 import UserAvatar from '../UI/UserAvatar';
 import { DndContext, closestCenter, KeyboardSensor, PointerSensor, useSensor, useSensors, DragEndEvent } from '@dnd-kit/core';
 import { arrayMove, SortableContext, sortableKeyboardCoordinates, verticalListSortingStrategy, useSortable } from '@dnd-kit/sortable';
@@ -276,30 +277,24 @@ export default function TaskDetailSidebar({ task, employees, projects, onClose, 
 
     return (
         <>
-            {/* Backdrop */}
-            <div
-                className="fixed inset-0 bg-black/20 z-[55] animate-in fade-in duration-300"
-                onClick={handleClose}
-            />
-
-            <div className="fixed inset-y-0 right-0 w-full md:w-[500px] bg-surface shadow-2xl z-[60] flex flex-col animate-in slide-in-from-right duration-300 border-l border-default">
+            <SidePanel label={task.title || t('tasks.titlePlaceholder')} onClose={handleClose} width={500}>
                 {/* Header */}
-                <div className="flex items-center justify-between p-4 border-b border-default">
+                <div className="flex items-center justify-between px-6 py-4 border-b border-default">
                     <button
                         onClick={handleToggleMainTaskWithDelay}
-                        className={`group/check flex items-center gap-2 px-3 py-1.5 rounded-xl border text-sm font-medium transition duration-200 ${task.is_done || pendingIds.has(task.id) ? 'bg-text-primary border-text-primary text-surface' : 'bg-surface border-default text-text-secondary hover:border-accent'}`}
+                        className={`group/check flex items-center gap-2 px-3 py-1.5 rounded-sm border text-sm font-medium transition duration-200 ${task.is_done || pendingIds.has(task.id) ? 'bg-text-primary border-text-primary text-surface' : 'bg-surface border-default text-text-secondary hover:border-accent'}`}
                     >
                         <div className={`w-5 h-5 rounded-full border flex items-center justify-center transition-all ${task.is_done || pendingIds.has(task.id) ? 'bg-surface/20 border-white/40' : 'border-default group-hover/check:border-accent'}`}>
                             <Check size={12} className={`transition-opacity ${task.is_done || pendingIds.has(task.id) ? 'opacity-100' : 'opacity-0'}`} />
                         </div>
                         {task.is_done || pendingIds.has(task.id) ? t('tasks.doneLabel') : t('tasks.markDone')}
                     </button>
-                    <div className="flex items-center gap-2">
-                        <button onClick={() => onDelete(task.id)} className="p-2 text-text-placeholder hover:text-danger transition-colors">
-                            <Trash2 size={20} />
+                    <div className="flex items-center -mr-2">
+                        <button onClick={() => onDelete(task.id)} className="side-icon-btn" aria-label={t('common.delete')} title={t('common.delete')}>
+                            <Trash2 size={16} />
                         </button>
-                        <button onClick={handleClose} className="p-2 text-text-placeholder hover:text-text-primary transition-colors">
-                            <X size={24} />
+                        <button onClick={handleClose} className="side-icon-btn" aria-label={t('common.close')} title={t('common.close')}>
+                            <X size={17} />
                         </button>
                     </div>
                 </div>
@@ -321,7 +316,7 @@ export default function TaskDetailSidebar({ task, employees, projects, onClose, 
                                             const { data } = await supabase.from('todos').select(`*, employees(id, initials, name, avatar_url)`).eq('id', crumb.id).single();
                                             if (data) onTaskClick?.(data as any);
                                         }}
-                                        className="truncate max-w-[120px] hover:text-accent transition"
+                                        className="truncate max-w-[120px] hover:text-text-primary transition"
                                     >
                                         {crumb.title}
                                     </button>
@@ -330,7 +325,7 @@ export default function TaskDetailSidebar({ task, employees, projects, onClose, 
                         </div>
 
                         <textarea
-                            className="w-full text-[22px] font-semibold border-none outline-none focus:ring-0 p-0 placeholder:text-text-placeholder text-text-primary bg-transparent resize-none leading-tight"
+                            className="w-full text-[20px] font-semibold border-none outline-none focus:ring-0 p-0 placeholder:text-text-placeholder text-text-primary bg-transparent resize-none leading-tight"
                             placeholder={t('tasks.titlePlaceholder')} aria-label={t('tasks.titlePlaceholder')}
                             rows={1}
                             value={title}
@@ -369,7 +364,7 @@ export default function TaskDetailSidebar({ task, employees, projects, onClose, 
                             <div className="text-sm text-text-muted flex items-center gap-2"><User size={16} /> {t('tasks.assignee')}</div>
                             <div className="col-span-2">
                                 <select
-                                    className="w-full p-2 border-none rounded-xl text-sm bg-transparent text-text-primary hover:bg-hover focus:ring-1 focus:ring-accent transition cursor-pointer"
+                                    className="w-full p-2 border-none rounded-sm text-sm bg-transparent text-text-primary hover:bg-hover focus:ring-1 focus:ring-accent transition cursor-pointer"
                                     value={assigneeId}
                                     onChange={(e) => {
                                         setAssigneeId(e.target.value);
@@ -387,7 +382,7 @@ export default function TaskDetailSidebar({ task, employees, projects, onClose, 
                             <div className="col-span-2">
                                 <input
                                     type="date"
-                                    className="w-full p-2 border-none rounded-xl text-sm bg-transparent text-text-primary hover:bg-hover focus:ring-1 focus:ring-accent transition cursor-pointer"
+                                    className="w-full p-2 border-none rounded-sm text-sm bg-transparent text-text-primary hover:bg-hover focus:ring-1 focus:ring-accent transition cursor-pointer"
                                     value={deadline}
                                     onChange={(e) => {
                                         setDeadline(e.target.value);
@@ -421,21 +416,21 @@ export default function TaskDetailSidebar({ task, employees, projects, onClose, 
                                 <div className="mt-3 flex flex-wrap gap-2">
                                     {imageUrls.map((url, i) => (
                                         <div key={i} className="relative w-20 h-20 group/img">
-                                            <img src={url} className="w-full h-full object-cover rounded-xl border border-default" />
+                                            <img src={url} className="w-full h-full object-cover rounded-sm border border-default" />
                                             <button
                                                 onClick={() => {
                                                     const updated = imageUrls.filter((_, idx) => idx !== i);
                                                     setImageUrls(updated);
                                                     handleUpdate({ image_urls: updated });
                                                 }}
-                                                className="absolute -top-1 -right-1 bg-danger text-white rounded-xl p-0.5 opacity-0 group-hover/img:opacity-100 transition shadow-sm"
+                                                className="absolute -top-1 -right-1 bg-danger text-white rounded-sm p-0.5 opacity-0 group-hover/img:opacity-100 transition"
                                             >
                                                 <X size={10} />
                                             </button>
                                         </div>
                                     ))}
                                     {uploading && (
-                                        <div className="w-20 h-20 flex items-center justify-center bg-hover rounded-xl animate-pulse">
+                                        <div className="w-20 h-20 flex items-center justify-center bg-hover rounded-sm animate-pulse">
                                             <ImageIcon size={20} className="text-text-placeholder" />
                                         </div>
                                     )}
@@ -445,12 +440,12 @@ export default function TaskDetailSidebar({ task, employees, projects, onClose, 
                             <div className="mt-2 flex items-center justify-between">
                                 <button
                                     onClick={() => fileInputRef.current?.click()}
-                                    className="inline-flex items-center gap-1.5 text-xs font-medium text-text-muted hover:text-text-primary px-2 py-1 rounded-lg hover:bg-hover transition"
+                                    className="inline-flex items-center gap-1.5 text-xs font-medium text-text-muted hover:text-text-primary px-2 py-1 rounded-sm hover:bg-hover transition"
                                     title={t('tasks.attachImage')}
                                 >
                                     <ImageIcon size={12} /> {t('tasks.attachImage')}
                                 </button>
-                                <p className="text-[11px] text-text-placeholder">{t('tasks.pasteHint')}</p>
+                                <p className="text-[12px] text-text-placeholder">{t('tasks.pasteHint')}</p>
                             </div>
                         </div>
                         <input type="file" ref={fileInputRef} className="hidden" multiple accept="image/*" onChange={(e) => e.target.files && handleUpload(e.target.files)} />
@@ -460,7 +455,7 @@ export default function TaskDetailSidebar({ task, employees, projects, onClose, 
                     <div className="space-y-4">
                         <div className="flex items-center justify-between">
                             <label className="text-[13px] font-semibold text-text-primary">{t('tasks.subtaskTitle')}</label>
-                            <button onClick={handleAddSubtask} className="text-xs text-accent font-bold hover:underline flex items-center gap-1">
+                            <button onClick={handleAddSubtask} className="text-xs text-text-primary font-semibold hover:underline flex items-center gap-1">
                                 <Plus size={12} /> {t('common.add')}
                             </button>
                         </div>
@@ -492,11 +487,11 @@ export default function TaskDetailSidebar({ task, employees, projects, onClose, 
                 </div>
 
                 {/* Footer / Status indication */}
-                <div className="p-4 border-t border-default bg-subtle/30 flex justify-between items-center">
-                    <span className="text-[10px] text-text-placeholder">{t('tasks.autosave')}</span>
-                    {isSaving && <div className="text-[10px] text-accent font-bold animate-pulse">{t('tasks.saving')}</div>}
+                <div className="px-6 py-3 border-t border-default flex justify-between items-center">
+                    <span className="text-[12px] text-text-placeholder">{t('tasks.autosave')}</span>
+                    {isSaving && <div className="text-[12px] text-text-primary font-semibold animate-pulse">{t('tasks.saving')}</div>}
                 </div>
-            </div>
+            </SidePanel>
 
             <ConfirmModal
                 isOpen={!!subtaskToDelete}
@@ -548,7 +543,7 @@ function SortableSubtask({
         <div
             ref={setNodeRef}
             style={style}
-            className={`flex items-center gap-2 p-2 hover:bg-subtle rounded-xl group/sub transition cursor-pointer relative ${isDragging ? 'shadow-lg bg-surface rotate-1' : ''}`}
+            className={`flex items-center gap-2 p-2 hover:bg-subtle rounded-sm group/sub transition cursor-pointer relative ${isDragging ? 'shadow-lg bg-surface rotate-1' : ''}`}
             onClick={() => onTaskClick?.(subtask)}
         >
             {/* Drag Handle */}
@@ -572,7 +567,7 @@ function SortableSubtask({
                 {editingSubtaskId === subtask.id ? (
                     <input
                         type="text"
-                        className={`w-full bg-surface border border-accent rounded px-1 text-sm focus:ring-1 focus:ring-accent p-0 ${subtask.is_done || pendingIds.has(subtask.id) ? 'text-text-placeholder line-through' : 'text-text-secondary'}`}
+                        className={`w-full bg-surface border border-accent rounded px-1 text-sm p-0 ${subtask.is_done || pendingIds.has(subtask.id) ? 'text-text-placeholder line-through' : 'text-text-secondary'}`}
                         value={subtask.title}
                         autoFocus
                         onClick={(e) => e.stopPropagation()}
@@ -604,14 +599,14 @@ function SortableSubtask({
                         e.stopPropagation();
                         setEditingSubtaskId(subtask.id);
                     }}
-                    className="p-1 text-text-placeholder hover:text-accent transition border rounded-md border-transparent hover:border-accent hover:bg-accent-subtle"
+                    className="p-1 text-text-placeholder hover:text-text-primary transition border rounded-sm border-transparent hover:border-accent hover:bg-hover"
                     title={t('common.edit')}
                 >
                     <Edit2 size={12} />
                 </button>
                 <button
                     onClick={(e) => handleDeleteSubtask(subtask.id, e)}
-                    className="p-1 text-text-placeholder hover:text-danger transition border rounded-md border-transparent hover:bg-danger-subtle"
+                    className="p-1 text-text-placeholder hover:text-danger transition border rounded-sm border-transparent hover:bg-danger-subtle"
                     title={t('common.delete')}
                 >
                     <Trash2 size={12} />

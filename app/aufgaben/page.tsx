@@ -3,7 +3,7 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { toast } from 'sonner';
-import { History, ListFilter, Plus, Search } from 'lucide-react';
+import { History, ListFilter, Search } from 'lucide-react';
 import { useApp } from '../context/AppContext';
 import { useLocalStorage } from '../hooks/useLocalStorage';
 import { usePageTitle } from '../hooks/usePageTitle';
@@ -116,12 +116,12 @@ export default function AufgabenPage() {
                     />
                     <button
                         onClick={() => setShowFilters(v => !v)} aria-expanded={showFilters} title={t('projects.filter')} aria-label={t('projects.filter')}
-                        className="btn-secondary bg-surface h-10 w-10 p-0 relative"
+                        className="btn-secondary h-9 w-9 p-0 relative"
                     >
                         <ListFilter size={15} />
                         {filterCount > 0 && <span className="absolute top-1.5 right-1.5 w-2 h-2 rounded-full bg-danger" />}
                     </button>
-                    <button onClick={focusCreate} className="btn-create"><Plus size={15} /> {t('tasks.task')}</button>
+                    <button onClick={focusCreate} className="btn-dark">{t('tasks.create')}</button>
                 </div>
             </header>
 

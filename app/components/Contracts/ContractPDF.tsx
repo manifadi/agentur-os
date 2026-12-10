@@ -1,6 +1,6 @@
 import React from 'react';
 import { Page, Text, View, Document, StyleSheet, Image } from '@react-pdf/renderer';
-import { Project, AgencySettings, Client, Employee } from '../../types';
+import { Project, AgencySettings, Client } from '../../types';
 import { fillPlaceholders } from '../../utils/placeholders';
 
 const styles = StyleSheet.create({
@@ -193,7 +193,8 @@ export default function ContractPDF({ project, agency, client, intro, outro }: C
     } else {
         totalNet = project.positions?.reduce((sum, p) => sum + (getRate(p) * getAmount(p)), 0) || 0;
     }
-    const tax = totalNet * 0.20;
+    const taxRate = agency?.default_tax_rate ?? 20;
+    const tax = totalNet * (taxRate / 100);
     const totalGross = totalNet + tax;
 
     const pm = project.employees;
@@ -342,7 +343,7 @@ export default function ContractPDF({ project, agency, client, intro, outro }: C
                         <Text style={styles.totalValue}>{fmt(totalNet)}</Text>
                     </View>
                     <View style={styles.totalRow}>
-                        <Text style={styles.totalLabel}>zzgl. 20% USt.</Text>
+                        <Text style={styles.totalLabel}>zzgl. {taxRate}% USt.</Text>
                         <Text style={styles.totalValue}>{fmt(tax)}</Text>
                     </View>
                     <View style={[styles.totalRow, { borderTopWidth: 1, borderTopColor: '#000', marginTop: 4, paddingTop: 4 }]}>

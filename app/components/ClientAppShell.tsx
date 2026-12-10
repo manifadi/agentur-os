@@ -26,22 +26,13 @@ import {
     removeAccount as removeAccountFromVault, subscribeAccounts,
 } from '../utils/accountVault';
 
-// Zurück-Button-Label je Modul-Pfad (kontextsensitiv).
-function moduleLabel(path: string): string {
-    if (path.startsWith('/dashboard')) return 'Zurück zum Dashboard';
-    if (path.startsWith('/uebersicht')) return 'Zurück zur Projektliste';
-    if (path.startsWith('/aufgaben')) return 'Zurück zu den Aufgaben';
-    if (path.startsWith('/ressourcen')) return 'Zurück zum Ressourcenplan';
-    if (path.startsWith('/zeiterfassung')) return 'Zurück zur Zeiterfassung';
-    if (path.startsWith('/kalender')) return 'Zurück zum Kalender';
-    if (path.startsWith('/reporting')) return 'Zurück zum Reporting';
-    if (path.startsWith('/rechnungen')) return 'Zurück zum Rechnungsausgang';
-    if (path.startsWith('/abwesenheiten')) return 'Zurück zu den Abwesenheiten';
-    if (path.startsWith('/einstellungen')) return 'Zurück zu den Einstellungen';
-    if (path.startsWith('/clients/')) return 'Zurück zum Kunden';
-    if (path.startsWith('/admin')) return 'Zurück zum Admin-Panel';
-    return 'Zurück zur Projektliste';
-}
+// Textschlüssel des Moduls, aus dem man kommt: der Rücksprung in der Detailansicht heißt wie der Menüpunkt.
+const MODULES: [string, string][] = [
+    ['/dashboard', 'nav.dashboard'], ['/aufgaben', 'nav.tasks'], ['/ressourcen', 'nav.resources'], ['/zeiterfassung', 'nav.timeTracking'],
+    ['/kalender', 'nav.calendar'], ['/reporting', 'nav.reporting'], ['/rechnungen', 'nav.invoicesRegister'], ['/abwesenheiten', 'nav.absences'],
+    ['/einstellungen', 'nav.settings'], ['/clients/', 'nav.clients'],
+];
+const moduleLabel = (path: string) => MODULES.find(([prefix]) => path.startsWith(prefix))?.[1] ?? 'nav.projects';
 
 export default function ClientAppShell({ children }: { children: React.ReactNode }) {
     const pathname = usePathname();
@@ -67,7 +58,7 @@ export default function ClientAppShell({ children }: { children: React.ReactNode
     const [agencySettings, setAgencySettings] = useState<any>(null);
     const [orgFeatures, setOrgFeatures] = useState<OrganizationFeature[]>([]);
     const [showWelcome, setShowWelcome] = useState(false);
-    const [previousModule, setPreviousModule] = useState<{ path: string; label: string }>({ path: '/uebersicht', label: 'Zurück zur Projektliste' });
+    const [previousModule, setPreviousModule] = useState<{ path: string; label: string }>({ path: '/uebersicht', label: 'nav.projects' });
 
     // Multi-Account / Agentur-Switcher (verschiedene E-Mails, separate Sessions im Vault)
     const [accounts, setAccounts] = useState<StoredAccount[]>([]);
@@ -277,7 +268,7 @@ export default function ClientAppShell({ children }: { children: React.ReactNode
             employee_id: empId,
             clock_in: new Date().toISOString(),
         }]);
-        if (error) { toast.error('Einstempeln fehlgeschlagen.'); return false; }
+        if (error) { toast.error(i18n.t('clock.inError')); return false; }
         await fetchAttendanceToday(empId);
         return true;
     }, [orgId, currentUser?.id, attendanceToday, fetchAttendanceToday]);
@@ -289,7 +280,7 @@ export default function ClientAppShell({ children }: { children: React.ReactNode
         const { error } = await supabase.from('attendance_entries')
             .update({ clock_out: new Date().toISOString() })
             .eq('id', open.id);
-        if (error) { toast.error('Ausstempeln fehlgeschlagen.'); return false; }
+        if (error) { toast.error(i18n.t('clock.outError')); return false; }
         await fetchAttendanceToday(empId);
         return true;
     }, [currentUser?.id, attendanceToday, fetchAttendanceToday]);
@@ -681,13 +672,13 @@ export default function ClientAppShell({ children }: { children: React.ReactNode
             setLoading(false); // Wechsel fehlgeschlagen — aktive Agentur bleibt, App wieder freigeben
             removeAccountFromVault(id);
             setAccounts(getAccounts());
-            toast.error('Sitzung abgelaufen — bitte diese Agentur erneut hinzufügen.');
+            toast.error(i18n.t('auth.sessionExpired'));
             return;
         }
 
         setSession(data.session);
         captureSession(data.session); // ggf. rotierte Tokens speichern
-        toast.success(`Gewechselt zu ${acc.agencyName || acc.email}`);
+        toast.success(i18n.t('auth.switched', { name: acc.agencyName || acc.email }));
         setSwitchingAccount(false);
     }, [session, captureSession]);
 
@@ -701,11 +692,10 @@ export default function ClientAppShell({ children }: { children: React.ReactNode
         const { error } = await supabase.rpc('switch_active_organization', { p_org_id: organizationId });
         if (error) {
             setLoading(false);
-            toast.error('Wechsel fehlgeschlagen: ' + error.message);
+            toast.error(`${i18n.t('auth.switchError')} ${error.message}`);
             return;
         }
         await fetchData();
-        toast.success('Organisation gewechselt.');
     }, [activeOrganizationId, fetchData]);
 
     // Erste Wahl im Org-Picker (mehrdeutiger Login, noch nie explizit entschieden).
@@ -734,7 +724,7 @@ export default function ClientAppShell({ children }: { children: React.ReactNode
             if (!error && data.session) {
                 setSession(data.session);
                 captureSession(data.session);
-                toast.success(`Gewechselt zu ${next.agencyName || next.email}`);
+                toast.success(i18n.t('auth.switched', { name: next.agencyName || next.email }));
                 return;
             }
             // Token unbrauchbar → ebenfalls entfernen und normal ausloggen

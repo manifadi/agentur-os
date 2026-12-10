@@ -1,14 +1,14 @@
 'use client';
 
 import React, { useState } from 'react';
+import { useTranslation } from 'react-i18next';
 import { ChevronLeft, ChevronRight } from 'lucide-react';
 
 // ─────────────────────────────────────────────────────────────
 // PeriodNavigator — einheitliche Datums-Navigation für
 // Kalender, Reporting, Ressourcenplan und Zeiterfassung.
 //
-// Pill-Container nach Vela-DS-Pattern: bg-surface + border-default
-// + shadow-sm, Buttons innen rounded-lg mit hover.
+// Gleiche Form wie Buttons: bg-surface + border-default, Radius 8.
 //
 // Center kann klickbar (Action) oder nur Label (Info) sein.
 // ─────────────────────────────────────────────────────────────
@@ -35,18 +35,19 @@ export default function PeriodNavigator({
     onPrev, onNext, centerLabel, hoverLabel, onCenterClick,
     centerMinWidth = 88,
     size = 'md',
-    prevTitle = 'Vorheriger Zeitraum',
-    nextTitle = 'Nächster Zeitraum',
+    prevTitle: prevText,
+    nextTitle: nextText,
     centerTitle,
     className = '',
 }: PeriodNavigatorProps) {
-    // Höhe abgestimmt auf 44px Gesamthöhe und
-    // die begleitenden Action-Buttons (z.B. "Zeit erfassen") — alle Controls
-    // in derselben Kopfzeile landen so auf identischer Gesamthöhe.
+    const { t } = useTranslation();
+    const prevTitle = prevText ?? t('common.back');
+    const nextTitle = nextText ?? t('common.next');
+    // Gesamthöhe 36 px wie Buttons und ViewSwitcher in derselben Kopfzeile.
     const arrowSize = size === 'sm' ? 14 : 16;
-    const padding   = size === 'sm' ? 'p-1.5' : 'p-2.5';
-    const centerPad = size === 'sm' ? 'px-2.5 py-1' : 'px-3.5 py-2';
-    const fontSize  = size === 'sm' ? 'text-[11px]' : 'text-[12px]';
+    const padding   = size === 'sm' ? 'p-1' : 'p-1.5';
+    const centerPad = size === 'sm' ? 'px-2 h-[22px]' : 'px-3 h-7';
+    const fontSize  = size === 'sm' ? 'text-[12px]' : 'text-[13px]';
 
     const interactive = !!onCenterClick;
     const [hovered, setHovered] = useState(false);
@@ -54,18 +55,17 @@ export default function PeriodNavigator({
 
     return (
         <div
-            className={`inline-flex items-center gap-0.5 p-1 rounded-full ${className}`}
+            className={`inline-flex items-center gap-0.5 p-[3px] rounded-sm ${className}`}
             style={{
                 background: 'var(--bg-surface)',
                 border: '1px solid var(--border-default)',
-                boxShadow: 'var(--shadow-sm)',
             }}
         >
             <button
                 type="button"
                 onClick={onPrev}
                 title={prevTitle}
-                className={`${padding} rounded-full transition-colors`}
+                className={`${padding} rounded-[6px] transition-colors`}
                 style={{ color: 'var(--text-secondary)' }}
                 onMouseEnter={e => (e.currentTarget.style.background = 'var(--bg-hover)')}
                 onMouseLeave={e => (e.currentTarget.style.background = '')}
@@ -78,7 +78,7 @@ export default function PeriodNavigator({
                 onClick={onCenterClick}
                 disabled={!interactive}
                 title={centerTitle}
-                className={`${centerPad} rounded-full ${fontSize} font-semibold whitespace-nowrap transition-colors text-center`}
+                className={`${centerPad} rounded-[6px] ${fontSize} font-semibold whitespace-nowrap transition-colors text-center`}
                 style={{
                     color: showHover ? 'var(--accent)' : 'var(--text-primary)',
                     minWidth: centerMinWidth,
@@ -94,7 +94,7 @@ export default function PeriodNavigator({
                 type="button"
                 onClick={onNext}
                 title={nextTitle}
-                className={`${padding} rounded-full transition-colors`}
+                className={`${padding} rounded-[6px] transition-colors`}
                 style={{ color: 'var(--text-secondary)' }}
                 onMouseEnter={e => (e.currentTarget.style.background = 'var(--bg-hover)')}
                 onMouseLeave={e => (e.currentTarget.style.background = '')}

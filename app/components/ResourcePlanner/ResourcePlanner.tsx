@@ -3,7 +3,6 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { toast } from 'sonner';
-import { Plus } from 'lucide-react';
 import { supabase } from '../../supabaseClient';
 import { useApp } from '../../context/AppContext';
 import { Absence, Employee, ResourceAllocation } from '../../types';
@@ -180,21 +179,20 @@ export default function ResourcePlanner() {
                             options={[{ value: 'team', label: t('resources.team') }, { value: 'mine', label: t('resources.myWeek') }]}
                         />
                     </div>
-                    <p className="text-[13px] mt-1.5 text-text-muted">{range}</p>
                 </div>
                 <div className="flex flex-wrap items-center gap-2">
                     {view === 'team' && canPlan && (
-                        <button onClick={copyPreviousWeek} disabled={copying || loading} className="btn-secondary h-10 py-0 bg-surface">
+                        <button onClick={copyPreviousWeek} disabled={copying || loading} className="btn-secondary h-9 py-0">
                             {t('resources.copyWeek', { week: previous.week })}
                         </button>
                     )}
                     <PeriodNavigator
                         onPrev={() => setMonday(m => addDays(m, -7))} onNext={() => setMonday(m => addDays(m, 7))}
                         centerLabel={`KW ${week}`} hoverLabel={t('resources.today')}
-                        onCenterClick={() => setMonday(mondayOf(new Date()))} centerMinWidth={112}
+                        centerTitle={range} onCenterClick={() => setMonday(mondayOf(new Date()))} centerMinWidth={112}
                     />
                     {view === 'team' && canPlan && (
-                        <button onClick={() => setAssignFor('')} className="btn-create"><Plus size={15} /> {t('resources.assign')}</button>
+                        <button onClick={() => setAssignFor('')} className="btn-dark">{t('resources.assign')}</button>
                     )}
                 </div>
             </header>

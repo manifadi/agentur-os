@@ -78,8 +78,8 @@ export default function ProjectEditModal({ project, clients, employees, onSave, 
                     {field('doc', t('project.googleDoc'), <input id="pe-doc" type="text" inputMode="url" placeholder="https://" className={input} value={form.google_doc_url} onChange={set('google_doc_url')} />, 'col-span-3')}
                 </div>
                 <div className="flex justify-end gap-2 mt-7">
-                    <button type="button" onClick={onClose} className="btn-secondary h-10 py-0">{t('common.cancel')}</button>
-                    <button type="submit" disabled={saving} className="btn-dark h-10">{t('common.save')}</button>
+                    <button type="button" onClick={onClose} className="btn-secondary h-9 py-0">{t('common.cancel')}</button>
+                    <button type="submit" disabled={saving} className="btn-dark h-9">{t('common.save')}</button>
                 </div>
             </form>
         </div>

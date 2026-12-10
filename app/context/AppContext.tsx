@@ -121,7 +121,7 @@ export const AppContext = createContext<AppContextType>({
     updateThemePrefs: () => { },
     isSidebarExpanded: false,
     setSidebarExpanded: () => { },
-    previousModule: { path: '/uebersicht', label: 'Zurück zur Projektliste' },
+    previousModule: { path: '/uebersicht', label: 'nav.projects' },
 });
 
 export function useApp() {

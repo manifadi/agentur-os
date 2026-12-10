@@ -1,131 +1,104 @@
-import React, { useState } from 'react';
-import { ChevronDown, ChevronRight, LucideIcon } from 'lucide-react';
+import React from 'react';
+import { useTranslation } from 'react-i18next';
+import { X } from 'lucide-react';
+import { createPortal } from 'react-dom';
+import { ClientContact, OrganizationTemplate } from '../../types';
+import TemplateSelect from '../UI/TemplateSelect';
+import { Field } from '../UI/Dialog';
 
-/**
- * Gemeinsame Bausteine für die Dokument-Tabs (Angebot & Rechnung).
- *
- * Beide Tabs hatten zuvor eigene, leicht abweichende Varianten derselben
- * Elemente (Empfänger-Auswahl, Feld-Label, Abschnitts-Trenner). Das führte zu
- * unterschiedlichen Abständen und Größen auf zwei Screens, die sich eigentlich
- * gleich anfühlen sollen — daher hier einmal zentral.
- */
+// Gemeinsame Bausteine für Angebot und Rechnung, damit sich beide Tabs gleich anfühlen.
 
-/** Kompakte Auswahl mit Icon — ersetzt die früheren großen Overlay-Kacheln. */
-export function SelectRow({ icon: Icon, label, value, onChange, options, placeholder }: {
-    icon: LucideIcon;
-    label: string;
-    value: string;
-    onChange: (v: string) => void;
-    options: { value: string; label: string }[];
-    placeholder: string;
+export const eur = (n: number) => new Intl.NumberFormat('de-AT', { style: 'currency', currency: 'EUR' }).format(n || 0);
+
+/** Rechte Karte: großer Betrag, Fakten, Aktionen. */
+export function SummaryCard({ title, badge, amount, sub, facts, children }: {
+    title: string;
+    badge?: React.ReactNode;
+    amount: number;
+    sub?: string;
+    facts: [string, string][];
+    children?: React.ReactNode;
 }) {
-    const current = options.find(o => o.value === value);
     return (
-        <label className="relative group flex items-center gap-3 px-3 py-2.5 rounded-xl border border-default bg-subtle hover:border-accent focus-within:border-accent focus-within:bg-surface transition-all cursor-pointer overflow-hidden">
-            <select
-                value={value}
-                onChange={e => onChange(e.target.value)}
-                aria-label={label}
-                className="absolute inset-0 w-full h-full opacity-0 z-10 cursor-pointer"
-            >
-                <option value="">{placeholder}</option>
-                {options.map(o => <option key={o.value} value={o.value}>{o.label}</option>)}
-            </select>
-            <span className="w-7 h-7 rounded-lg bg-accent-subtle text-accent flex items-center justify-center shrink-0">
-                <Icon size={14} />
-            </span>
-            <span className="min-w-0 flex-1">
-                <span className="block text-[10px] font-bold text-text-muted uppercase tracking-wider leading-none mb-1">{label}</span>
-                <span className="block text-[13px] font-semibold text-text-primary truncate leading-none">
-                    {current?.label || placeholder}
-                </span>
-            </span>
-            <ChevronDown size={14} className="text-text-muted shrink-0" />
-        </label>
+        <aside className="card p-7 xl:sticky xl:top-6">
+            <div className="flex items-center justify-between gap-3">
+                <h2 className="ds-title">{title}</h2>
+                {badge}
+            </div>
+            <div className="ds-display mt-5 tabular-nums">{eur(amount)}</div>
+            {sub && <div className="mt-1 text-[12px] text-text-muted">{sub}</div>}
+            <dl className="mt-5">
+                {facts.map(([label, value]) => (
+                    <div key={label} className="flex items-center justify-between gap-4 min-h-[40px] border-t border-subtle text-[13px]">
+                        <dt className="text-text-muted">{label}</dt>
+                        <dd className="tabular-nums text-text-primary">{value}</dd>
+                    </div>
+                ))}
+            </dl>
+            {children && <div className="mt-5 space-y-2">{children}</div>}
+        </aside>
     );
 }
 
-/** Feld-Wrapper: einheitliches Label, optional-Markierung und Hinweiszeile. */
-export function Field({ label, optional, hint, children }: {
-    label: string;
-    optional?: boolean;
-    hint?: string;
-    children: React.ReactNode;
-}) {
+/** Empfänger wählen, mit Sprung zum Anlegen einer neuen Person. */
+export function ContactField({ label, contacts, value, onChange, onAdd }: { label: string; contacts: ClientContact[]; value: string; onChange: (id: string) => void; onAdd: () => void }) {
+    const { t } = useTranslation();
     return (
         <div className="min-w-0">
-            <div className="text-[10px] font-bold text-text-muted uppercase tracking-wider mb-1.5">
-                {label}
-                {optional && <span className="ml-1 normal-case font-medium text-text-placeholder">(optional)</span>}
+            <div className="flex items-center justify-between mb-2 text-[12px]">
+                <label htmlFor="doc-contact" className="font-medium text-text-muted">{label}</label>
+                <button type="button" onClick={onAdd} className="text-text-secondary hover:text-text-primary hover:underline">{t('docs.newContact')}</button>
             </div>
-            {children}
-            {hint && <div className="text-[11px] text-text-muted mt-1.5 leading-snug">{hint}</div>}
+            <select id="doc-contact" className="input-field" value={value} onChange={e => onChange(e.target.value)}>
+                <option value="">{t('docs.defaultContact')}</option>
+                {contacts.map(c => <option key={c.id} value={c.id}>{c.name}</option>)}
+            </select>
         </div>
     );
 }
 
-/** Ruhiger Abschnitts-Trenner — ersetzt die nummerierten Step-Header. */
-export function SectionDivider({ label, action }: { label: string; action?: React.ReactNode }) {
-    return (
-        <div className="flex items-center gap-3 pt-1">
-            <span className="text-[10px] font-bold uppercase tracking-[0.08em] text-text-muted shrink-0">{label}</span>
-            <span className="flex-1 h-px bg-[var(--border-default)]" />
-            {action}
-        </div>
-    );
-}
-
-/** Aufklappbarer Block für selten gebrauchte / optionale Angaben. */
-export function Disclosure({ label, children, defaultOpen = false }: {
+/** Einleitung oder Schlusstext mit Vorlagen-Auswahl. */
+export function DocText({ type, label, hint, value, onChange, templates, onTemplate }: {
+    type: 'intro' | 'outro';
     label: string;
-    children: React.ReactNode;
-    defaultOpen?: boolean;
+    hint?: string;
+    value: string;
+    onChange: (v: string) => void;
+    templates: OrganizationTemplate[];
+    onTemplate: (content: string) => void;
 }) {
-    const [open, setOpen] = useState(defaultOpen);
+    const { t } = useTranslation();
     return (
-        <div className="rounded-xl border border-default bg-subtle/60 overflow-hidden">
-            <button
-                type="button"
-                onClick={() => setOpen(o => !o)}
-                className="w-full flex items-center gap-2 px-3.5 py-2.5 text-left hover:bg-hover transition-colors"
-            >
-                {open ? <ChevronDown size={14} className="text-text-muted shrink-0" /> : <ChevronRight size={14} className="text-text-muted shrink-0" />}
-                <span className="text-[12px] font-bold text-text-secondary">{label}</span>
-            </button>
-            {open && (
-                <div className="px-3.5 pb-3.5 pt-1 animate-in fade-in slide-in-from-top-1 duration-150">
-                    {children}
-                </div>
-            )}
+        <div className="relative min-w-0">
+            <div className="absolute right-0 -top-1 z-10"><TemplateSelect templates={templates.filter(x => x.type === type)} onSelect={onTemplate} label={t('docs.template')} emptyHint={t('docs.noTemplate')} /></div>
+            <Field label={label} hint={hint}>
+                <textarea value={value} onChange={e => onChange(e.target.value)} className="input-field h-40 resize-y" />
+            </Field>
         </div>
     );
 }
 
-/** Segmentierte Auswahl (Abrechnungstyp) — kompakter als drei große Kacheln. */
-export function Segmented<T extends string>({ value, onChange, options }: {
-    value: T;
-    onChange: (v: T) => void;
-    options: { value: T; label: string; hint?: string }[];
-}) {
-    return (
-        <div>
-            <div className="segmented-control">
-                {options.map(o => (
-                    <button
-                        key={o.value}
-                        type="button"
-                        onClick={() => onChange(o.value)}
-                        className={`segmented-control-item ${value === o.value ? 'active' : ''}`}
-                    >
-                        {o.label}
-                    </button>
-                ))}
-            </div>
-            {options.find(o => o.value === value)?.hint && (
-                <div className="text-[11px] text-text-muted mt-2 px-1">
-                    {options.find(o => o.value === value)!.hint}
+/** Dokumentvorschau in voller Größe. */
+export function PdfPreview({ title, onClose, footer, children }: { title: string; onClose: () => void; footer: React.ReactNode; children: React.ReactNode }) {
+    const { t } = useTranslation();
+    const close = React.useRef(onClose);
+    close.current = onClose;
+    React.useEffect(() => {
+        const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape' && !e.defaultPrevented) close.current(); };
+        document.addEventListener('keydown', onKey);
+        return () => document.removeEventListener('keydown', onKey);
+    }, []);
+    return createPortal(
+        <div className="fixed inset-0 bg-black/40 z-[140] flex items-center justify-center lg:p-4 animate-in fade-in duration-200">
+            <div role="dialog" aria-modal="true" aria-label={title} className="w-full max-w-6xl h-full lg:h-[94vh] flex flex-col lg:rounded-2xl bg-surface border border-default shadow-2xl overflow-hidden">
+                <div className="flex items-center justify-between px-7 h-16 shrink-0">
+                    <h2 className="ds-title">{title}</h2>
+                    <button type="button" onClick={onClose} className="side-icon-btn -mr-2" aria-label={t('common.close')}><X size={17} /></button>
                 </div>
-            )}
-        </div>
+                <div className="flex-1 min-h-0 bg-subtle">{children}</div>
+                <div className="flex justify-end gap-2 px-7 py-4 shrink-0 border-t border-default">{footer}</div>
+            </div>
+        </div>,
+        document.body,
     );
 }

@@ -39,7 +39,7 @@ export default function MonthTimeline({ month, employees, absences, viewer, coun
     const types = (Object.keys(ABSENCE_STYLE) as AbsenceType[]).filter(k => rows.some(r => r.bars.some(b => typeOf(b.absence) === k)));
     const hasRequests = rows.some(r => r.bars.some(b => b.absence.status === 'requested'));
 
-    const dayBackground = (d: Date) => isoLocal(d) === todayIso ? 'var(--brand-subtle)'
+    const dayBackground = (d: Date) => isoLocal(d) === todayIso ? 'var(--bg-hover)'
         : holidays.has(d.getDate()) ? 'var(--bg-hover)'
         : d.getDay() % 6 === 0 ? 'repeating-linear-gradient(135deg, var(--bg-hover) 0 4px, transparent 4px 8px)' : undefined;
 
@@ -68,7 +68,7 @@ export default function MonthTimeline({ month, employees, absences, viewer, coun
                                 const today = isoLocal(d) === todayIso;
                                 const free = d.getDay() % 6 === 0 || holidays.has(d.getDate());
                                 return (
-                                    <div key={d.getDate()} title={holidays.get(d.getDate())} className={`flex-1 flex flex-col items-center justify-center text-[11px] tabular-nums ${free && !today ? 'text-text-placeholder' : 'text-text-muted'}`}>
+                                    <div key={d.getDate()} title={holidays.get(d.getDate())} className={`flex-1 flex flex-col items-center justify-center text-[12px] tabular-nums ${free && !today ? 'text-text-placeholder' : 'text-text-muted'}`}>
                                         <span>{d.toLocaleDateString(i18n.language, { weekday: 'narrow' })}</span>
                                         <span className={today ? 'px-1.5 rounded-md font-semibold' : ''} style={today ? { background: 'var(--ink-surface)', color: 'var(--ink-text)' } : undefined}>{d.getDate()}</span>
                                     </div>
@@ -103,7 +103,7 @@ export default function MonthTimeline({ month, employees, absences, viewer, coun
                                             return (
                                                 <div
                                                     key={a.id} title={label} aria-label={`${e.name}: ${label}`} role="img"
-                                                    className="absolute z-10 h-6 px-2 rounded-lg flex items-center text-[11px] font-medium overflow-hidden whitespace-nowrap"
+                                                    className="absolute z-10 h-6 px-2 rounded-[6px] flex items-center text-[12px] font-medium overflow-hidden whitespace-nowrap"
                                                     style={{
                                                         left: `calc(${((from - 1) / count) * 100}% + 2px)`,
                                                         width: `calc(${((to - from + 1) / count) * 100}% - 3px)`,

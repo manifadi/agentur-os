@@ -143,7 +143,7 @@ export default function AbsenceModal({ employee, absences, startDate: initial, c
                     <span className="text-[12px] text-text-muted">{t(instant ? 'absences.instant' : 'absences.needsApproval')}</span>
                     <div className="flex gap-2">
                         <button type="button" onClick={onClose} className="btn-ghost">{t('common.cancel')}</button>
-                        <button type="submit" disabled={saving} className="btn-dark h-10">{t(instant ? 'absences.enter' : 'absences.request')}</button>
+                        <button type="submit" disabled={saving} className="btn-dark h-9">{t(instant ? 'absences.enter' : 'absences.request')}</button>
                     </div>
                 </div>
             </form>

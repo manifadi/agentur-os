@@ -1,10 +1,11 @@
 import React, { useState, useEffect, useMemo } from 'react';
-import { X, Calendar, Check, Clock, AlertCircle } from 'lucide-react';
+import { useTranslation } from 'react-i18next';
 import { supabase } from '../../supabaseClient';
 import { AttendanceEntry } from '../../types';
 import { validateAttendanceEntry } from '../../utils/attendanceValidation';
 import { isoLocal } from '../../utils/date';
 import { toast } from 'sonner';
+import Dialog, { Field } from '../UI/Dialog';
 
 interface AttendanceEntryModalProps {
     isOpen: boolean;
@@ -37,6 +38,7 @@ function toIso(date: string, time: string): string {
 export default function AttendanceEntryModal({
     isOpen, onClose, organizationId, employeeId, entryToEdit, onSaved,
 }: AttendanceEntryModalProps) {
+    const { t } = useTranslation();
     const [date, setDate] = useState('');
     const [startTime, setStartTime] = useState('');
     const [endTime, setEndTime] = useState('');
@@ -100,7 +102,7 @@ export default function AttendanceEntryModal({
     const canSave = !!date && !!startTime && !validationError && !isSubmitting;
 
     const handleSave = async () => {
-        if (!date || !startTime) { toast.error('Bitte Datum und Beginn angeben.'); return; }
+        if (!date || !startTime) { toast.error(t('clock.entry.needStart')); return; }
         if (validationError) { toast.error(validationError); return; }
         const clockIn = toIso(date, startTime);
         const clockOut = endTime ? toIso(date, endTime) : null;
@@ -120,13 +122,12 @@ export default function AttendanceEntryModal({
 
         if (result.error) {
             const msg = /uq_attendance_one_open_session/.test(result.error.message)
-                ? 'Es gibt bereits eine offene Session — bitte zuerst ein Ende eintragen.'
-                : (result.error.message || 'Speichern fehlgeschlagen.');
+                ? t('clock.entry.alreadyOpen')
+                : `${t('clock.entry.saveError')} ${result.error.message ?? ''}`;
             toast.error(msg);
             setIsSubmitting(false);
             return;
         }
-        toast.success(entryToEdit ? 'Eintrag aktualisiert.' : 'Eintrag gespeichert.');
         onSaved();
         onClose();
         setIsSubmitting(false);
@@ -135,92 +136,22 @@ export default function AttendanceEntryModal({
     if (!isOpen) return null;
 
     return (
-        <div className="fixed inset-0 z-[100] flex items-center justify-center bg-black/60 backdrop-blur-md p-4 animate-in fade-in duration-200">
-            <div className="bg-surface border border-default rounded-3xl w-full max-w-md shadow-2xl overflow-hidden flex flex-col animate-in zoom-in-95 duration-200">
-                <div className="px-5 py-4 border-b border-default flex justify-between items-center" style={{ background: 'var(--bg-subtle)' }}>
-                    <h3 className="text-[17px] font-semibold" style={{ color: 'var(--text-primary)' }}>
-                        {entryToEdit ? 'Stempelzeit bearbeiten' : 'Stempelzeit nachtragen'}
-                    </h3>
-                    <button onClick={onClose} className="btn-ghost"><X size={18} /></button>
+        <Dialog
+            title={t(entryToEdit ? 'clock.entry.edit' : 'clock.entry.new')} onClose={onClose} onSubmit={handleSave} width={440} dismissable={!isSubmitting} className="space-y-5"
+            footer={<>
+                <button type="button" onClick={onClose} disabled={isSubmitting} className="btn-ghost px-4">{t('common.cancel')}</button>
+                <button type="submit" disabled={!canSave} className="btn-dark disabled:opacity-40">{t('common.save')}</button>
+            </>}
+        >
+            <Field label={t('clock.entry.date')}><input type="date" className="input-field" value={date} onChange={e => setDate(e.target.value)} /></Field>
+            <div>
+                <div className="grid grid-cols-2 gap-5">
+                    <Field label={t('clock.entry.start')}><input autoFocus type="time" className="input-field tabular-nums" value={startTime} onChange={e => setStartTime(e.target.value)} /></Field>
+                    <Field label={t('clock.entry.end')}><input type="time" className="input-field tabular-nums" value={endTime} onChange={e => setEndTime(e.target.value)} /></Field>
                 </div>
-
-                <div className="p-6 space-y-5">
-                    <div>
-                        <label className="section-header-label mb-2 block">Datum</label>
-                        <div className="relative">
-                            <input
-                                type="date"
-                                className="w-full p-3 pl-10 bg-subtle border border-default text-text-primary rounded-xl text-sm font-medium focus:outline-none focus:ring-2 focus:ring-accent-subtle focus:border-accent transition"
-                                value={date}
-                                onChange={(e) => setDate(e.target.value)}
-                            />
-                            <Calendar size={16} className="absolute left-3 top-1/2 -translate-y-1/2 text-text-muted" />
-                        </div>
-                    </div>
-
-                    <div className="grid grid-cols-2 gap-4">
-                        <div>
-                            <label className="section-header-label mb-2 block">Beginn</label>
-                            <div className="relative">
-                                <input
-                                    type="time"
-                                    className="w-full p-3 pl-10 bg-subtle border border-default text-text-primary rounded-xl text-sm font-medium focus:outline-none focus:ring-2 focus:ring-accent-subtle focus:border-accent transition"
-                                    value={startTime}
-                                    onChange={(e) => setStartTime(e.target.value)}
-                                />
-                                <Clock size={16} className="absolute left-3 top-1/2 -translate-y-1/2 text-text-muted" />
-                            </div>
-                        </div>
-                        <div>
-                            <label className="section-header-label mb-2 block">Ende <span className="font-normal text-text-muted normal-case">(optional)</span></label>
-                            <div className="relative">
-                                <input
-                                    type="time"
-                                    className="w-full p-3 pl-10 bg-subtle border border-default text-text-primary rounded-xl text-sm font-medium focus:outline-none focus:ring-2 focus:ring-accent-subtle focus:border-accent transition"
-                                    value={endTime}
-                                    onChange={(e) => setEndTime(e.target.value)}
-                                />
-                                <Clock size={16} className="absolute left-3 top-1/2 -translate-y-1/2 text-text-muted" />
-                            </div>
-                        </div>
-                    </div>
-                    {validationError ? (
-                        <div className="-mt-2 flex items-start gap-2 rounded-xl border border-danger-border bg-danger-subtle px-3 py-2.5">
-                            <AlertCircle size={14} className="text-danger-text shrink-0 mt-0.5" />
-                            <span className="text-[12px] text-danger-text leading-snug">{validationError}</span>
-                        </div>
-                    ) : (
-                        <p className="text-[11px] text-text-muted -mt-2">
-                            {durationLabel
-                                ? <>Dauer: <span className="font-semibold text-text-secondary">{durationLabel}</span></>
-                                : 'Ohne Ende läuft die Session weiter (offen).'}
-                        </p>
-                    )}
-
-                    <div>
-                        <label className="section-header-label mb-2 block">Notiz <span className="font-normal text-text-muted normal-case">(optional)</span></label>
-                        <input
-                            type="text"
-                            className="w-full p-3 bg-subtle border border-default text-text-primary rounded-xl text-sm font-medium focus:outline-none focus:ring-2 focus:ring-accent-subtle focus:border-accent transition"
-                            placeholder="z.B. Homeoffice, Korrektur …"
-                            value={note}
-                            onChange={(e) => setNote(e.target.value)}
-                        />
-                    </div>
-
-                    <button
-                        onClick={handleSave}
-                        disabled={!canSave}
-                        title={validationError || undefined}
-                        className="btn-primary w-full py-3 justify-center disabled:opacity-50 disabled:cursor-not-allowed"
-                    >
-                        {isSubmitting
-                            ? <span className="w-4 h-4 border-2 border-white/30 border-t-white rounded-full animate-spin" />
-                            : <Check size={16} />}
-                        {isSubmitting ? 'Speichert…' : 'Speichern'}
-                    </button>
-                </div>
+                <p role={validationError ? 'alert' : undefined} className={`mt-2 text-[12px] ${validationError ? 'text-danger-text' : 'text-text-muted'}`}>{validationError || durationLabel || t('clock.entry.openHint')}</p>
             </div>
-        </div>
+            <Field label={t('clock.entry.note')}><input className="input-field" value={note} onChange={e => setNote(e.target.value)} /></Field>
+        </Dialog>
     );
 }

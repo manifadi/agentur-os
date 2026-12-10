@@ -17,7 +17,7 @@ export function AuthCard({ title, subtitle, logo, footer, children }: {
                     {logo ?? <img src="/vela-logo.svg" alt="Vela" className="w-10 h-10 dark:invert" />}
                 </div>
                 <div className="card p-8">
-                    <h1 className="text-[22px] font-bold tracking-tight text-text-primary">{title}</h1>
+                    <h1 className="ds-display">{title}</h1>
                     {subtitle && <p className="text-[13px] mt-1.5 text-text-muted leading-relaxed">{subtitle}</p>}
                     <div className="mt-7">{children}</div>
                 </div>
@@ -50,7 +50,7 @@ export function AuthField({ label, error, hint, type, ...input }: FieldProps) {
                     type={isPassword && visible ? 'text' : type}
                     aria-invalid={!!error}
                     aria-describedby={note ? `${id}-note` : undefined}
-                    className={`input-field h-11 text-[14px] ${isPassword ? 'pr-11' : ''}`}
+                    className={`input-field ${isPassword ? 'pr-11' : ''}`}
                     style={error ? { borderColor: 'var(--color-danger)' } : undefined}
                 />
                 {isPassword && (

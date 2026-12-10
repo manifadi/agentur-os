@@ -79,13 +79,13 @@ export default function AdminClientManagement({ clients, onUpdate }: AdminClient
 
     return (
         <div className="space-y-6">
-            <h2 className="text-lg font-bold text-text-primary mb-4 flex items-center gap-2">
+            <h2 className="text-[16px] font-semibold text-text-primary mb-4 flex items-center gap-2">
                 <Building2 size={20} className="text-text-muted" /> Kunden Verwaltung
             </h2>
 
-            <div className="bg-surface rounded-xl shadow-sm border border-default overflow-hidden">
+            <div className="bg-surface rounded-sm border border-default overflow-hidden">
                 <table className="w-full text-left text-sm">
-                    <thead className="bg-subtle text-xs uppercase text-text-secondary font-bold">
+                    <thead className="bg-subtle text-xs uppercase text-text-secondary font-semibold">
                         <tr>
                             <th className="p-4">Logo</th>
                             <th className="p-4">Name</th>
@@ -104,21 +104,21 @@ export default function AdminClientManagement({ clients, onUpdate }: AdminClient
                                 <td className="p-4 text-right flex justify-end gap-2">
                                     <a
                                         href={`/clients/${client.id}`}
-                                        className="p-2 text-text-muted hover:text-accent hover:bg-surface border border-transparent hover:border-default shadow-none hover:shadow-sm rounded-xl transition inline-flex items-center justify-center"
+                                        className="p-2 text-text-muted hover:text-text-primary hover:bg-surface border border-transparent hover:border-default shadow-none hover: rounded-sm transition inline-flex items-center justify-center"
                                         title="Details öffnen"
                                     >
                                         <ArrowRight size={16} />
                                     </a>
                                     <button
                                         onClick={() => openEdit(client)}
-                                        className="p-2 text-text-muted hover:text-green-500 hover:bg-surface border border-transparent hover:border-default shadow-none hover:shadow-sm rounded-xl transition"
+                                        className="p-2 text-text-muted hover:text-success-text hover:bg-surface border border-transparent hover:border-default shadow-none hover: rounded-sm transition"
                                         title="Kunde bearbeiten"
                                     >
                                         <Building2 size={16} />
                                     </button>
                                     <button
                                         onClick={() => initiateDelete(client.id)}
-                                        className="p-2 text-text-muted hover:text-red-500 hover:bg-surface border border-transparent hover:border-default shadow-none hover:shadow-sm rounded-xl transition"
+                                        className="p-2 text-text-muted hover:text-danger-text hover:bg-surface border border-transparent hover:border-default shadow-none hover: rounded-sm transition"
                                         title="Kunde löschen"
                                     >
                                         <Trash2 size={16} />

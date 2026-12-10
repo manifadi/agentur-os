@@ -99,7 +99,7 @@ export default function ClientModal({ isOpen, onClose, onSave, client }: {
                 </div>
                 <div className="flex justify-end gap-2 pt-1">
                     <button type="button" onClick={onClose} className="btn-ghost">{t('common.cancel')}</button>
-                    <button type="submit" disabled={busy} className="btn-dark h-10">{t(client ? 'common.save' : 'common.create')}</button>
+                    <button type="submit" disabled={busy} className="btn-dark h-9">{t(client ? 'common.save' : 'common.create')}</button>
                 </div>
             </form>
         </div>,

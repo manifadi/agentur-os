@@ -76,7 +76,7 @@ export default function ClientProjects({ client, projects, collective }: { clien
                     <div className="flex gap-2">
                         <button type="button" onClick={stop} className="btn-ghost">{t('common.cancel')}</button>
                         {(['offer', 'invoice'] as const).map(type => (
-                            <button key={type} type="button" disabled={!selected.length || building} onClick={() => build(type)} className={type === (collective ?? 'invoice') ? 'btn-dark h-10' : 'btn-secondary'}>{t(`clients.collective.${type}`)}</button>
+                            <button key={type} type="button" disabled={!selected.length || building} onClick={() => build(type)} className={type === (collective ?? 'invoice') ? 'btn-dark h-9' : 'btn-secondary'}>{t(`clients.collective.${type}`)}</button>
                         ))}
                     </div>
                 ) : projects.length > 1 && <button type="button" onClick={() => setChoosing(true)} className="btn-ghost -mr-3"><Files size={15} /> {t('clients.collectiveStart')}</button>}

@@ -29,7 +29,7 @@ export default function CollectivePreview({ type, projects, client, agency, onCl
             <div role="dialog" aria-modal="true" aria-label={t(`clients.collective.${type}`)} className="w-full max-w-5xl h-full flex flex-col bg-surface lg:rounded-2xl border border-default shadow-2xl overflow-hidden">
                 <div className="flex items-center gap-3 pl-7 pr-4 py-4">
                     <h2 className="ds-title flex-1">{t(`clients.collective.${type}`)}</h2>
-                    <PDFDownloadLink document={doc} fileName={`${type === 'invoice' ? 'Sammelrechnung' : 'Sammelangebot'}_${client.name.replace(/\s+/g, '-')}.pdf`} className="btn-dark h-10">
+                    <PDFDownloadLink document={doc} fileName={`${type === 'invoice' ? 'Sammelrechnung' : 'Sammelangebot'}_${client.name.replace(/\s+/g, '-')}.pdf`} className="btn-dark h-9">
                         <Download size={15} /> {t('clients.download')}
                     </PDFDownloadLink>
                     <button type="button" onClick={onClose} aria-label={t('common.close')} className="side-icon-btn"><X size={17} /></button>

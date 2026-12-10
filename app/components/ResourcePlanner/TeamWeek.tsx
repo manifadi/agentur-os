@@ -140,7 +140,7 @@ function JobRow({ alloc, week, pm, canPlan, onUpdate, onDelete }: {
                     disabled={!canPlan}
                     onClick={() => onUpdate(alloc.id, { scope_open: false })}
                     title={canPlan ? t('resources.enterHours') : undefined}
-                    className="col-span-5 h-8 rounded-lg text-[12px] text-text-muted enabled:hover:text-text-primary transition-colors"
+                    className="col-span-5 h-8 rounded-sm text-[12px] text-text-muted enabled:hover:text-text-primary transition-colors"
                     style={{ border: '1px dashed var(--border-strong)' }}
                 >
                     {t('resources.scopeOpen')}
@@ -245,7 +245,7 @@ export default function TeamWeek(props: Props) {
                                     {week.map(d => (
                                         <span key={isoOf(d.date)} className="w-[50px] text-center">
                                             {d.blocked && d.absence
-                                                ? <span className="block text-[11px] text-text-muted truncate" title={absenceLabel(d.absence)}>{absenceLabel(d.absence)}</span>
+                                                ? <span className="block text-[12px] text-text-muted truncate" title={absenceLabel(d.absence)}>{absenceLabel(d.absence)}</span>
                                                 : <>
                                                     <span className="block text-[13px] tabular-nums text-text-secondary">{d.planned ? fmtHours(d.planned) : '–'}</span>
                                                     <span className="block h-1 mt-1 rounded-full overflow-hidden" style={{ background: 'var(--bg-hover)' }}>
@@ -284,11 +284,11 @@ export default function TeamWeek(props: Props) {
                                                         <button
                                                             onClick={() => onToggleHomeoffice(person.id, d.date, homeoffice ? d.absence : null)}
                                                             title={t(homeoffice ? 'resources.removeHomeoffice' : 'resources.setHomeoffice')}
-                                                            className={`block w-full text-[10px] font-normal normal-case hover:text-text-primary ${homeoffice ? '' : 'opacity-0 group-hover/day:opacity-100 focus-visible:opacity-100'}`}
+                                                            className={`block w-full text-[12px] font-normal normal-case hover:text-text-primary ${homeoffice ? '' : 'opacity-0 group-hover/day:opacity-100 focus-visible:opacity-100'}`}
                                                         >
                                                             {homeoffice ? note : '+ HO'}
                                                         </button>
-                                                    ) : <span className="block text-[10px] font-normal normal-case truncate" title={note}>{note || ' '}</span>}
+                                                    ) : <span className="block text-[12px] font-normal normal-case truncate" title={note}>{note || ' '}</span>}
                                                 </span>
                                             );
                                         })}
