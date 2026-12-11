@@ -271,7 +271,17 @@
       "saveError": "Speichern fehlgeschlagen."
     },
     "inError": "Einstempeln fehlgeschlagen.",
-    "outError": "Ausstempeln fehlgeschlagen."
+    "outError": "Ausstempeln fehlgeschlagen.",
+    "correct": {
+      "startedEarlier": "Früher begonnen?",
+      "startedAt": "Begonnen um",
+      "changeStart": "Beginn ändern",
+      "hint": "Wird als Korrektur vermerkt.",
+      "saved": "Beginn geändert",
+      "marker": "korrigiert",
+      "markerTitle": "Korrigiert am {{date}} – ursprünglich {{original}}",
+      "markerTitleNoOriginal": "Nachgetragen am {{date}}"
+    }
   },
   "timer": {
     "start": "Timer starten",

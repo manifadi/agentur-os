@@ -1,7 +1,7 @@
 import React, { useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useRouter } from 'next/navigation';
-import { Pause, Play, Plus, Square, Video } from 'lucide-react';
+import { Pause, Pencil, Play, Plus, Square, Video } from 'lucide-react';
 import { useApp } from '../../context/AppContext';
 import { useCalendarData } from '../../context/CalendarDataContext';
 import { useNow } from '../../hooks/useNow';
@@ -14,6 +14,7 @@ import { DayEvent, teamStatus } from '../../utils/dashboard';
 import { projectColor } from '../../utils/projectColor';
 import { attendanceHours, buildAttendanceSegments } from '../../utils/reporting';
 import { Task } from '../../utils/tasks';
+import { correctionTitle } from '../../utils/attendanceCorrection';
 import AttendanceEntryModal from '../Modals/AttendanceEntryModal';
 import TimeEntryModal from '../Modals/TimeEntryModal';
 import { DAYS, allocTotal, buildWeek, fmtHours } from '../ResourcePlanner/shared';
@@ -329,7 +330,16 @@ export function ClockCard() {
                 {sessions.length > 0 && (
                     <div className="flex flex-wrap gap-2 mt-5">
                         {buildAttendanceSegments(sessions).map((s, i) => (s.type === 'work' ? (
-                            <button key={i} onClick={() => setEditing(s.session!)} title={t('dashboard.editSession')} className="filter-pill tabular-nums">{hm(s.start)}–{hm(s.end)}</button>
+                            <button
+                                key={i}
+                                onClick={() => setEditing(s.session!)}
+                                title={[t('dashboard.editSession'), correctionTitle(s.session!, t, i18n.language)].filter(Boolean).join(' · ')}
+                                className="filter-pill tabular-nums gap-1.5"
+                            >
+                                {hm(s.start)}–{hm(s.end)}
+                                {s.session!.corrected_at && <span className="text-text-muted">· {t('clock.correct.marker')}</span>}
+                                <Pencil size={11} className="text-text-muted" aria-hidden />
+                            </button>
                         ) : (
                             <span key={i} className="inline-flex items-center gap-1 h-8 text-[12px] text-text-muted tabular-nums"><Pause size={10} /> {hm(s.start)}–{hm(s.end)}</span>
                         )))}
@@ -338,7 +348,7 @@ export function ClockCard() {
             </Scroll>
             <div className="flex gap-2 mt-4">
                 {idle
-                    ? <button onClick={startShift} className="btn-dark h-9 px-4"><Play size={13} fill="currentColor" /> {t('clock.in')}</button>
+                    ? <button onClick={() => startShift()} className="btn-dark h-9 px-4"><Play size={13} fill="currentColor" /> {t('clock.in')}</button>
                     : (
                         <>
                             <button onClick={running ? pauseShift : resumeShift} className="btn-dark h-9 px-4">

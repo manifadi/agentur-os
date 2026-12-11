@@ -271,7 +271,17 @@
       "saveError": "Could not save."
     },
     "inError": "Could not clock in.",
-    "outError": "Could not clock out."
+    "outError": "Could not clock out.",
+    "correct": {
+      "startedEarlier": "Started earlier?",
+      "startedAt": "Started at",
+      "changeStart": "Change start",
+      "hint": "Saved as a correction.",
+      "saved": "Start time changed",
+      "marker": "corrected",
+      "markerTitle": "Corrected on {{date}} – originally {{original}}",
+      "markerTitleNoOriginal": "Added manually on {{date}}"
+    }
   },
   "timer": {
     "start": "Start timer",
