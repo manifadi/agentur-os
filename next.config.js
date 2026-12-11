@@ -24,7 +24,21 @@ const nextConfig = {
         ignoreDuringBuilds: true,
     },
     async headers() {
-        return [{ source: '/:path*', headers: securityHeaders }];
+        // Icons + Manifest: immer beim Server nachfragen (ETag → meist 304),
+        // damit ein Icon-Wechsel sofort ankommt statt tagelang im Cache zu hängen.
+        const revalidate = [{ key: 'Cache-Control', value: 'public, max-age=0, must-revalidate' }];
+        const iconPaths = [
+            '/favicon.ico', '/favicon-v2.ico',
+            '/icon.svg', '/icon-v2.svg',
+            '/apple-icon.png', '/apple-touch-icon.png', '/apple-touch-icon-v2.png',
+            '/icon-192x192.png', '/icon-192x192-v2.png',
+            '/icon-512x512.png', '/icon-512x512-v2.png',
+            '/manifest.json',
+        ];
+        return [
+            { source: '/:path*', headers: securityHeaders },
+            ...iconPaths.map(source => ({ source, headers: revalidate })),
+        ];
     },
 };
 

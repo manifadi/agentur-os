@@ -6,8 +6,19 @@ import I18nProvider from './i18n/I18nProvider';
 export const metadata: Metadata = {
   title: 'Vela',
   description: 'Das Betriebssystem für Kreativagenturen — Projekte, Zeiterfassung, Kalkulation und Ressourcen in einem Werkzeug.',
-  // Icons: app/favicon.ico, icon.svg und apple-icon.png werden von Next automatisch eingebunden.
-  manifest: '/manifest.json',
+  // Icons bewusst mit Versions-Suffix (-v2): Browser cachen Favicons sehr hart.
+  // Ein neuer Dateiname zwingt sie, das aktuelle Icon (schwarzes Schiff) zu laden.
+  // Bei einem Icon-Wechsel: Dateien in public/ neu versionieren (-v3) und hier anpassen.
+  // Die alten Pfade (/favicon.ico, /icon.svg, /apple-icon.png …) liefern ebenfalls das Schiff.
+  icons: {
+    icon: [
+      { url: '/favicon-v2.ico', sizes: 'any' },
+      { url: '/icon-v2.svg', type: 'image/svg+xml' },
+    ],
+    shortcut: '/favicon-v2.ico',
+    apple: [{ url: '/apple-touch-icon-v2.png', sizes: '180x180', type: 'image/png' }],
+  },
+  manifest: '/manifest.json?v=2',
 };
 
 export default function RootLayout({

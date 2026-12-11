@@ -4,19 +4,21 @@
     "description": "Das Betriebssystem für Kreativagenturen — Projekte, Zeit und Ressourcen.",
     "start_url": "/",
     "display": "standalone",
-    "background_color": "#F9FAFB",
+    "background_color": "#ffffff",
     "theme_color": "#ffffff",
     "orientation": "portrait",
     "icons": [
       {
-        "src": "/icon-192x192.png",
+        "src": "/icon-192x192-v2.png",
         "sizes": "192x192",
-        "type": "image/png"
+        "type": "image/png",
+        "purpose": "any"
       },
       {
-        "src": "/icon-512x512.png",
+        "src": "/icon-512x512-v2.png",
         "sizes": "512x512",
-        "type": "image/png"
+        "type": "image/png",
+        "purpose": "any"
       }
     ]
   }
