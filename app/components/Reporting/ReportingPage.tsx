@@ -20,6 +20,7 @@ import PeriodNavigator from '../UI/PeriodNavigator';
 import SearchableSelect, { SearchableOption } from '../UI/SearchableSelect';
 import AttendanceEntryModal from '../Modals/AttendanceEntryModal';
 import ConfirmModal from '../Modals/ConfirmModal';
+import { correctionTitle } from '../../utils/attendanceCorrection';
 
 type RangeMode = 'week' | 'month' | 'custom';
 type Mode = 'me' | 'employee' | 'project' | 'client';
@@ -339,6 +340,11 @@ function AttendanceSection({
                             <span className="tabular-nums whitespace-nowrap">
                                 {fmtClock(seg.session.clock_in)} – {seg.session.clock_out ? fmtClock(seg.session.clock_out) : t('reporting.running')}
                             </span>
+                            {seg.session.corrected_at && (
+                                <span className="badge badge-warning shrink-0" title={correctionTitle(seg.session, t, i18n.language) ?? undefined}>
+                                    {t('clock.correct.marker')}
+                                </span>
+                            )}
                             {seg.session.note && <span className="min-w-0 truncate text-text-muted" title={seg.session.note}>{seg.session.note}</span>}
                             {canEdit && (
                                 <span className="ml-auto flex opacity-0 group-hover:opacity-100 focus-within:opacity-100 transition-opacity">

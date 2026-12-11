@@ -380,6 +380,10 @@ export interface AttendanceEntry {
     note?: string | null;
     created_at?: string;
     updated_at?: string;
+    // Korrektur-Vermerk (per DB-Trigger gesetzt, nie vom Client)
+    corrected_at?: string | null;
+    corrected_by?: string | null;
+    original_clock_in?: string | null;
     // Joined
     employees?: Employee;
 }

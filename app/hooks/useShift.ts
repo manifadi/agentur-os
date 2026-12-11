@@ -35,7 +35,7 @@ interface Args {
     employeeId?: string;
     openAttendance: AttendanceEntry | null;
     /** Liefern true, wenn das Stempeln gespeichert wurde. */
-    clockIn: () => Promise<boolean>;
+    clockIn: (at?: Date) => Promise<boolean>;
     clockOut: () => Promise<boolean>;
 }
 
@@ -67,9 +67,9 @@ export function useShift({ employeeId, openAttendance, clockIn, clockOut }: Args
         ? 'running'
         : shift.startedAt && !shift.ended ? 'paused' : 'idle';
 
-    const startShift = useCallback(async () => {
-        const startedAt = new Date().toISOString();
-        const ok = await clockIn();
+    const startShift = useCallback(async (startAt?: Date) => {
+        const startedAt = (startAt ?? new Date()).toISOString();
+        const ok = await clockIn(startAt);
         if (ok) persist({ date: isoLocal(new Date()), startedAt, ended: false });
         return ok;
     }, [clockIn, persist]);

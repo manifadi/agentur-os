@@ -142,7 +142,7 @@ export default function ZeiterfassungPage() {
                         )}
                     </div>
                     {shiftStatus === 'idle' ? (
-                        <button onClick={startShift} className="btn-secondary h-9"><Play size={12} fill="currentColor" /> {t('clock.in')}</button>
+                        <button onClick={() => startShift()} className="btn-secondary h-9"><Play size={12} fill="currentColor" /> {t('clock.in')}</button>
                     ) : (
                         <div className="flex gap-2">
                             <button onClick={shiftStatus === 'running' ? pauseShift : resumeShift} className="btn-secondary h-9 py-0">
