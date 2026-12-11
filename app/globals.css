@@ -631,6 +631,13 @@ body {
   }
   .clock-box-btn:hover { filter: brightness(1.25); }
   .clock-box-btn:disabled { opacity: 0.5; }
+  .clock-box-input {
+    @apply h-7 px-2 rounded-lg text-[13px] outline-none;
+    background: var(--ink-surface-raised);
+    color: var(--ink-text);
+    color-scheme: dark;
+  }
+  .clock-box-input:focus-visible { outline: 2px solid var(--ink-text-muted); outline-offset: 1px; }
 
   .btn-dark:focus-visible,
   .filter-pill:focus-visible,

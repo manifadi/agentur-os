@@ -259,14 +259,14 @@ export default function ClientAppShell({ children }: { children: React.ReactNode
     // Stempeluhr: laufende Session (clock_out === null), falls vorhanden
     const openAttendance = attendanceToday.find(a => !a.clock_out) ?? null;
 
-    const clockIn = useCallback(async (): Promise<boolean> => {
+    const clockIn = useCallback(async (at?: Date): Promise<boolean> => {
         const empId = currentUser?.id;
         if (!empId || !orgId) return false;
         if (attendanceToday.some(a => !a.clock_out)) return true; // bereits eingestempelt
         const { error } = await supabase.from('attendance_entries').insert([{
             organization_id: orgId,
             employee_id: empId,
-            clock_in: new Date().toISOString(),
+            clock_in: (at ?? new Date()).toISOString(),
         }]);
         if (error) { toast.error(i18n.t('clock.inError')); return false; }
         await fetchAttendanceToday(empId);
@@ -286,6 +286,10 @@ export default function ClientAppShell({ children }: { children: React.ReactNode
     }, [currentUser?.id, attendanceToday, fetchAttendanceToday]);
 
     const shift = useShift({ employeeId: currentUser?.id, openAttendance, clockIn, clockOut });
+
+    const refreshAttendance = useCallback(async () => {
+        if (currentUser?.id) await fetchAttendanceToday(currentUser.id);
+    }, [currentUser?.id, fetchAttendanceToday]);
 
     // ── Projekt-Timer ──
     // Läuft nie ohne Arbeitszeit: Start stempelt ein, Pause/Ausstempeln hält ihn an.
@@ -807,6 +811,7 @@ export default function ClientAppShell({ children }: { children: React.ReactNode
             pauseShift,
             resumeShift,
             stopShift,
+            refreshAttendance,
             projectTimer,
             startProjectTimer,
             openTimerBooking,

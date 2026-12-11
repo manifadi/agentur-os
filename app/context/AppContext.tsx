@@ -20,10 +20,13 @@ interface AppContextType {
     attendanceToday: AttendanceEntry[];
     openAttendance: AttendanceEntry | null; // laufende Session (clock_out === null)
     shiftStatus: ShiftStatus;
-    startShift: () => Promise<boolean>;
+    /** startAt: früherer Beginn, falls das Einstempeln vergessen wurde. */
+    startShift: (startAt?: Date) => Promise<boolean>;
     pauseShift: () => Promise<boolean>;
     resumeShift: () => Promise<boolean>;
     stopShift: () => Promise<boolean>;
+    /** Stempel-Sessions neu laden, z. B. nach einer Korrektur. */
+    refreshAttendance: () => Promise<void>;
 
     // Projekt-Timer — unabhängig von der Anwesenheit, höchstens einer läuft
     projectTimer: ProjectTimer | null;
@@ -95,6 +98,7 @@ export const AppContext = createContext<AppContextType>({
     pauseShift: async () => false,
     resumeShift: async () => false,
     stopShift: async () => false,
+    refreshAttendance: async () => { },
     projectTimer: null,
     startProjectTimer: async () => { },
     openTimerBooking: () => { },
