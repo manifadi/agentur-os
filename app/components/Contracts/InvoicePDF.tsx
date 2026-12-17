@@ -1,9 +1,10 @@
 import React from 'react';
 import { Page, Text, View, Document, StyleSheet, Image } from '@react-pdf/renderer';
 import { Project, AgencySettings, Client, ProjectInvoice, Employee } from '../../types';
+import { parseIsoLocal } from '../../utils/date';
 import { fillPlaceholders } from '../../utils/placeholders';
 
-const styles = StyleSheet.create({
+export const styles = StyleSheet.create({
     page: {
         paddingTop: 120, // More space for Fixed Header
         paddingBottom: 100, // Fixed Footer buffer
@@ -171,6 +172,51 @@ const styles = StyleSheet.create({
     }
 });
 
+/** Briefkopf und Fußzeile, auf jeder Seite. Auch für Mahnungen. */
+export function PdfHeader({ agency }: { agency: AgencySettings | null }) {
+    return (
+        <View style={styles.headerFixed} fixed>
+            {agency?.document_header_url ? (
+                <Image src={agency.document_header_url} style={styles.headerLogo} />
+            ) : (
+                <View style={{ flexDirection: 'row', alignItems: 'center', height: '100%' }}>
+                    {agency?.logo_url && <Image src={agency.logo_url} style={{ width: 150, height: 50, objectFit: 'contain' }} />}
+                    {!agency?.logo_url && <Text style={{ fontSize: 20, fontWeight: 'bold' }}>{agency?.company_name}</Text>}
+                </View>
+            )}
+        </View>
+    );
+}
+
+export function PdfFooter({ agency }: { agency: AgencySettings | null }) {
+    return (
+        <View style={styles.footerFixed} fixed>
+            <View style={styles.footerCol}>
+                <View style={styles.redLine} />
+                {agency?.company_name ? <Text style={[styles.footerLine, { fontWeight: 'bold', color: '#111827' }]}>{agency.company_name}</Text> : null}
+                {agency?.general_phone ? <Text style={styles.footerLine}>{agency.general_phone}</Text> : null}
+                {agency?.general_email ? <Text style={styles.footerLine}>{agency.general_email}</Text> : null}
+                {agency?.website ? <Text style={styles.footerLine}>{agency.website}</Text> : null}
+            </View>
+            <View style={styles.footerCol}>
+                {agency?.address ? <Text style={styles.footerLine}>{agency.address}</Text> : null}
+                {agency?.footer_text ? (
+                    <View style={{ marginTop: 2 }}>
+                        <Text style={styles.footerLine}>{agency.footer_text}</Text>
+                    </View>
+                ) : null}
+            </View>
+            <View style={[styles.footerCol, { alignItems: 'flex-end' }]}>
+                {agency?.tax_id ? <Text style={styles.footerLine}>UID: {agency.tax_id}</Text> : null}
+                {agency?.commercial_register ? <Text style={styles.footerLine}>FN: {agency.commercial_register}</Text> : null}
+                {agency?.bank_name ? <Text style={styles.footerLine}>Bank: {agency.bank_name}</Text> : null}
+                {agency?.iban ? <Text style={styles.footerLine}>IBAN: {agency.iban}</Text> : null}
+                {agency?.bic ? <Text style={styles.footerLine}>BIC: {agency.bic}</Text> : null}
+            </View>
+        </View>
+    );
+}
+
 interface InvoicePDFProps {
     project: Project;
     invoice: Partial<ProjectInvoice>;
@@ -244,17 +290,7 @@ export default function InvoicePDF({ project, invoice, agency, client, signer }:
     return (
         <Document>
             <Page size="A4" style={styles.page}>
-                {/* FIXED HEADER */}
-                <View style={styles.headerFixed} fixed>
-                    {agency?.document_header_url ? (
-                        <Image src={agency.document_header_url} style={styles.headerLogo} />
-                    ) : (
-                        <View style={{ flexDirection: 'row', alignItems: 'center', height: '100%' }}>
-                            {agency?.logo_url && <Image src={agency.logo_url} style={{ width: 150, height: 50, objectFit: 'contain' }} />}
-                            {!agency?.logo_url && <Text style={{ fontSize: 20, fontWeight: 'bold' }}>{agency?.company_name}</Text>}
-                        </View>
-                    )}
-                </View>
+                <PdfHeader agency={agency} />
 
                 {/* META INFO */}
                 <View style={styles.metaContainer}>
@@ -295,6 +331,12 @@ export default function InvoicePDF({ project, invoice, agency, client, signer }:
                             <Text style={styles.metaLabel}>Datum</Text>
                             <Text style={styles.metaValue}>{new Date(invoice.document_date || invoice.invoice_date || new Date()).toLocaleDateString('de-DE')}</Text>
                         </View>
+                        {invoice.due_date ? (
+                            <View style={styles.metaRow}>
+                                <Text style={styles.metaLabel}>Zahlbar bis</Text>
+                                <Text style={styles.metaValue}>{parseIsoLocal(invoice.due_date).toLocaleDateString('de-DE')}</Text>
+                            </View>
+                        ) : null}
                         {(invoice.service_date_from || invoice.service_date_to) ? (
                             <View style={styles.metaRow}>
                                 <Text style={styles.metaLabel}>Leistungszeitraum</Text>
@@ -343,7 +385,7 @@ export default function InvoicePDF({ project, invoice, agency, client, signer }:
                     <Text style={styles.mainTitle}>Rechnung – {project.title}</Text>
                 </View>
 
-                {introR && <Text style={styles.textBlock}>{introR}</Text>}
+                {introR ? <Text style={styles.textBlock}>{introR}</Text> : null}
 
                 {/* TABLE */}
                 <View style={styles.table}>
@@ -373,33 +415,9 @@ export default function InvoicePDF({ project, invoice, agency, client, signer }:
                     </View>
                 </View>
 
-                {outroR && <View style={{ marginTop: 20 }}><Text style={styles.textBlock}>{outroR}</Text></View>}
+                {outroR ? <View style={{ marginTop: 20 }}><Text style={styles.textBlock}>{outroR}</Text></View> : null}
 
-                {/* FIXED FOOTER */}
-                <View style={styles.footerFixed} fixed>
-                    <View style={styles.footerCol}>
-                        <View style={styles.redLine} />
-                        {agency?.company_name ? <Text style={[styles.footerLine, { fontWeight: 'bold', color: '#111827' }]}>{agency.company_name}</Text> : null}
-                        {agency?.general_phone ? <Text style={styles.footerLine}>{agency.general_phone}</Text> : null}
-                        {agency?.general_email ? <Text style={styles.footerLine}>{agency.general_email}</Text> : null}
-                        {agency?.website ? <Text style={styles.footerLine}>{agency.website}</Text> : null}
-                    </View>
-                    <View style={styles.footerCol}>
-                        {agency?.address ? <Text style={styles.footerLine}>{agency.address}</Text> : null}
-                        {agency?.footer_text ? (
-                            <View style={{ marginTop: 2 }}>
-                                <Text style={styles.footerLine}>{agency.footer_text}</Text>
-                            </View>
-                        ) : null}
-                    </View>
-                    <View style={[styles.footerCol, { alignItems: 'flex-end' }]}>
-                        {agency?.tax_id ? <Text style={styles.footerLine}>UID: {agency.tax_id}</Text> : null}
-                        {agency?.commercial_register ? <Text style={styles.footerLine}>FN: {agency.commercial_register}</Text> : null}
-                        {agency?.bank_name ? <Text style={styles.footerLine}>Bank: {agency.bank_name}</Text> : null}
-                        {agency?.iban ? <Text style={styles.footerLine}>IBAN: {agency.iban}</Text> : null}
-                        {agency?.bic ? <Text style={styles.footerLine}>BIC: {agency.bic}</Text> : null}
-                    </View>
-                </View>
+                <PdfFooter agency={agency} />
             </Page>
         </Document >
     );

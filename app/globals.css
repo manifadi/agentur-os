@@ -1222,3 +1222,86 @@ body {
 .rich-text-display u { text-decoration: underline; }
 .rich-text-display s { text-decoration: line-through; }
 
+
+@media (prefers-reduced-motion: no-preference) and (any-hover: hover) and (any-pointer: fine) {
+  button:is(.btn-dark,.btn-primary):enabled:not(:focus-visible):not(:active):hover {
+    translate: var(--vela-x, 0px) var(--vela-y, 0px);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  button:is(.btn-dark,.btn-primary,.btn-secondary,.btn-ghost,.btn-danger) {
+    transition: none;
+  }
+  button:is(.btn-dark,.btn-primary,.btn-secondary,.btn-ghost,.btn-danger):active {
+    --tw-scale-x: 1;
+    --tw-scale-y: 1;
+  }
+}
+
+/* Keep the same fields, links and actions in the DOM at every width. */
+@media (max-width: 767px) {
+  table.stack-table, .stack-table tbody, .stack-table tfoot {
+    display: block;
+    min-width: 0;
+    width: 100%;
+  }
+  .stack-table thead { @apply sr-only; }
+  .stack-table tr {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    height: auto;
+    gap: 12px;
+    padding: 16px;
+  }
+  .stack-table td {
+    position: static;
+    min-width: 0;
+    max-width: none;
+    padding: 0;
+    text-align: left;
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
+  .stack-table [data-label]::before {
+    content: attr(data-label);
+    @apply block mb-1 text-[11px] text-text-muted font-medium;
+  }
+  .stack-table tbody td:last-child > div {
+    opacity: 1;
+    gap: 6px;
+    background: transparent !important;
+  }
+  .stack-table .side-icon-btn { min-width: 36px; min-height: 36px; }
+  .project-register td:first-child, .project-register td:last-child,
+  .invoice-register tbody td:nth-child(3), .invoice-register tbody td:last-child,
+  .invoice-register tfoot td[colspan] { grid-column: 1 / -1; }
+  .project-register td:last-child:empty, .invoice-register tfoot td:empty { display: none; }
+  .project-register td > span.flex { gap: 6px; }
+  .project-register td > span.flex > span:first-child { flex: 1; }
+  .invoice-register tbody td:first-child { grid-column: 2; grid-row: 1; justify-self: end; }
+  .invoice-register tbody td:nth-child(2) { grid-row: 1; }
+  .invoice-register tbody td:nth-child(6) { grid-column: 1 / -1; grid-row: 4; }
+  .invoice-register tbody td:last-child:has(> div:empty) { display: none; }
+}
+
+.service-sheet { font-size: 13px; overflow-wrap: anywhere; }
+.service-sheet th, .service-sheet td {
+  padding: 8px 4px;
+  vertical-align: top;
+  border-bottom: 1px solid var(--border-default);
+}
+.service-sheet td:first-child, .service-sheet td:last-child { white-space: nowrap; }
+.service-print { display: none; }
+@media print {
+  body:has(> .service-print) > :not(.service-print) { display: none !important; }
+  html:has(.service-print), body:has(> .service-print) {
+    display: block !important;
+    overflow: visible !important;
+    height: auto !important;
+    background: white !important;
+    color: black !important;
+  }
+  .service-print { display: block; }
+  .service-print tr { break-inside: avoid; }
+  .service-print h1 { color: inherit; }
+}

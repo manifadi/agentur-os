@@ -1,4 +1,40 @@
 {
+  "workflows": {
+    "offline": "Du bist offline. Änderungen können derzeit nicht zuverlässig gespeichert werden.",
+    "findFile": "Name oder Dienst suchen",
+    "copy": "Link kopieren",
+    "linkInvalid": "Bitte gib eine Webadresse oder einen Serverpfad ein.",
+    "duplicate": "Dieser Link ist schon im Projekt.",
+    "report": "Leistungsnachweis",
+    "print": "Drucken / PDF",
+    "from": "Von",
+    "to": "Bis",
+    "usePrice": "Preis einsetzen",
+    "shortcuts": "Schnellaktionen",
+    "partial": "Ein Teil der Suchergebnisse konnte nicht geladen werden.",
+    "calculate": "Einzelpreis berechnen",
+    "margin": "Zielmarge",
+    "markup": "Aufschlag auf Einkauf",
+    "discount": "Rabatt auf Verkauf",
+    "percent": "Prozent",
+    "onlyPrice": "Nur der berechnete Einzelpreis wird übernommen.",
+    "baseMissing": "Zuerst einen Preis eingeben",
+    "invalid": "Prozentsatz prüfen",
+    "signals": "Hinweise",
+    "late": "Termin überschritten",
+    "nearBudget": "Budget 90–100 %",
+    "overBudget": "Budget überschritten",
+    "unbilled": "Noch abzurechnen",
+    "week": "Woche",
+    "thisWeek": "Aktuelle Woche",
+    "noDate": "Ohne Termin",
+    "export": "CSV exportieren",
+    "client": "Kunde",
+    "project": "Projekt",
+    "paid": "Bezahlt",
+    "unavailable": "Zahlungsdaten fehlen. Offene Beträge sind derzeit nicht verfügbar.",
+    "retry": "Erneut versuchen"
+  },
   "common": {
     "save": "Speichern",
     "saved": "Gespeichert ✓",
@@ -145,6 +181,7 @@
       "deleteText": "Die Position steht dann nicht mehr zur Auswahl."
     },
     "agency": {
+      "payment_terms_days": "Zahlungsziel (Tage)",
       "hint": "Erscheint auf Angeboten, Rechnungen und Verträgen.",
       "noLogin": "Du bist nicht angemeldet.",
       "noProfile": "Für diesen Login gibt es in der Agentur kein Profil.",
@@ -1090,15 +1127,18 @@
     "reversal": "Storno",
     "openPdf": "PDF öffnen",
     "filter": {
-      "all": "Alle",
-      "final": "Festgeschrieben",
-      "sent": "Gesendet",
-      "canceled": "Storniert"
+      "open": "Offen",
+      "overdue": "Überfällig",
+      "paid": "Bezahlt",
+      "canceled": "Storniert",
+      "all": "Alle"
     },
-    "state": {
-      "final": "Festgeschrieben",
-      "sent": "Gesendet",
-      "canceled": "Storniert"
+    "none": {
+      "open": "Alles bezahlt",
+      "overdue": "Nichts überfällig",
+      "paid": "Noch keine Zahlung gebucht",
+      "canceled": "Keine stornierten Rechnungen",
+      "all": "Keine passende Rechnung"
     }
   },
   "reporting": {
@@ -1219,7 +1259,6 @@
     "periodTo": "Leistungszeitraum bis",
     "periodHint": "Pflichtangabe nach § 11 UStG",
     "periodError": "Der Leistungszeitraum endet vor seinem Beginn.",
-    "outroHint": "Zahlungsziel hier angeben, sonst gerät der Kunde nicht in Verzug.",
     "more": "Weitere Angaben",
     "poNumber": "Bestellnummer",
     "docDate": "Belegdatum",
@@ -1262,7 +1301,9 @@
       "final": "Festgeschrieben",
       "sent": "Gesendet",
       "canceled": "Storniert"
-    }
+    },
+    "due": "Zahlbar bis",
+    "dueHint": "Standard: {{count}} Tage ab Rechnungsdatum"
   },
   "files": {
     "title": "Dokumente",
@@ -1399,5 +1440,60 @@
     "redo": "Wiederherstellen",
     "linkTitle": "Link einfügen",
     "linkText": "Leer lassen, um den Link zu entfernen."
+  },
+  "receivables": {
+    "state": {
+      "draft": "Entwurf",
+      "unsent": "Nicht gesendet",
+      "open": "Offen",
+      "partial": "Teilbezahlt",
+      "paid": "Bezahlt",
+      "canceled": "Storniert",
+      "reversal": "Storno"
+    },
+    "late_one": "{{count}} Tag überfällig",
+    "late_other": "{{count}} Tage überfällig",
+    "due": "Fällig",
+    "openAmount": "Offen",
+    "addPayment": "Zahlung buchen",
+    "amount": "Betrag",
+    "receivedOn": "Eingegangen am",
+    "note": "Notiz",
+    "paymentSaved": "Zahlung gebucht",
+    "amountError": "Bitte gib einen gültigen Betrag ein.",
+    "dateError": "Bitte wähle ein Datum.",
+    "saveError": "Das wurde nicht gespeichert. Versuche es noch einmal.",
+    "deleteError": "Löschen fehlgeschlagen.",
+    "pdfError": "Das PDF konnte nicht erstellt werden.",
+    "payments": "Zahlungen",
+    "reminders": "Mahnungen",
+    "deletePayment": "Zahlung löschen",
+    "deleteReminder": "Mahnung löschen",
+    "downloadReminder": "PDF herunterladen",
+    "deletePaymentAsk": "Zahlung löschen?",
+    "deleteReminderAsk": "Mahnung löschen?",
+    "deleteText": "Der Eintrag bleibt im Protokoll der Rechnung erhalten.",
+    "level": {
+      "1": "Zahlungserinnerung",
+      "2": "Mahnung",
+      "3": "Letzte Mahnung"
+    },
+    "create": {
+      "1": "Zahlungserinnerung erstellen",
+      "2": "Mahnung erstellen",
+      "3": "Letzte Mahnung erstellen"
+    },
+    "newDeadline": "Neue Frist",
+    "fee": "Mahnspesen (€)",
+    "text": "Text",
+    "createPdf": "PDF erstellen",
+    "toProject": "Zum Projekt",
+    "selected_one": "{{count}} Rechnung",
+    "selected_other": "{{count}} Rechnungen",
+    "markPaid": "Als bezahlt buchen",
+    "paidMany_one": "{{count}} Rechnung als bezahlt gebucht",
+    "paidMany_other": "{{count}} Rechnungen als bezahlt gebucht",
+    "selectAll": "Alle offenen auswählen",
+    "select": "{{number}} auswählen"
   }
 }

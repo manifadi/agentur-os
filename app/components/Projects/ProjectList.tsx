@@ -65,7 +65,7 @@ export default function ProjectList({ projects, onSelectProject, columns = WITHO
 
     return (
         <div className="card overflow-x-auto">
-            <table className="w-full min-w-[760px] text-left text-[13px]">
+            <table className="stack-table project-register w-full min-w-[760px] text-left text-[13px]">
                 <thead>
                     <tr style={{ borderBottom: '1px solid var(--border-default)' }}>
                         <th className={`${head} pl-7`}>{t('projects.project')}</th>
@@ -100,17 +100,17 @@ export default function ProjectList({ projects, onSelectProject, columns = WITHO
                                     </div>
                                     </div>
                                 </td>
-                                {show('job') && <td className="px-3 text-text-muted tabular-nums whitespace-nowrap">{project.job_number}</td>}
-                                {show('status') && <td className="px-3"><StatusPill status={project.status} /></td>}
+                                {show('job') && <td data-label={t('projects.job')} className="px-3 text-text-muted tabular-nums whitespace-nowrap">{project.job_number}</td>}
+                                {show('status') && <td data-label={t('projects.statusLabel')} className="px-3"><StatusPill status={project.status} /></td>}
                                 {show('pm') && (
-                                    <td className="px-3">
+                                    <td data-label={t('projects.pm')} className="px-3">
                                         {project.employees
                                             ? <span title={project.employees.name}><UserAvatar src={project.employees.avatar_url} name={project.employees.name} initials={project.employees.initials} size="xs" /></span>
                                             : <span className="text-text-placeholder" title={t('projects.noPm')}>–</span>}
                                     </td>
                                 )}
                                 {show('budget') && (
-                                    <td className="px-3 whitespace-nowrap">
+                                    <td data-label={t('projects.budget')} className="px-3 whitespace-nowrap">
                                         {!f ? <span className="text-text-placeholder">…</span>
                                             : f.usedPct === null ? <span className="text-text-placeholder">{t('projects.noBudget')}</span>
                                                 : (
@@ -121,9 +121,9 @@ export default function ProjectList({ projects, onSelectProject, columns = WITHO
                                                 )}
                                     </td>
                                 )}
-                                {show('deadline') && <td className="px-3 whitespace-nowrap"><Deadline project={project} /></td>}
+                                {show('deadline') && <td data-label={t('projects.deadline')} className="px-3 whitespace-nowrap"><Deadline project={project} /></td>}
                                 {show('toBill') && (
-                                    <td className="px-3 text-right tabular-nums whitespace-nowrap">
+                                    <td data-label={t('projects.toBill')} className="px-3 text-right tabular-nums whitespace-nowrap">
                                         {f?.toBill
                                             ? <span className="text-[14px] font-semibold text-text-primary">{fmtEur(f.toBill)}</span>
                                             : <span className="text-text-placeholder">{figures ? '–' : '…'}</span>}

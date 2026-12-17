@@ -1,4 +1,40 @@
 {
+  "workflows": {
+    "offline": "You are offline. Changes may not be saved.",
+    "findFile": "Search name or service",
+    "copy": "Copy link",
+    "linkInvalid": "Enter a web address or server path.",
+    "duplicate": "This link is already in the project.",
+    "report": "Service report",
+    "print": "Print / PDF",
+    "from": "From",
+    "to": "To",
+    "usePrice": "Use price",
+    "shortcuts": "Quick actions",
+    "partial": "Some search results could not be loaded.",
+    "calculate": "Calculate unit price",
+    "margin": "Target margin",
+    "markup": "Markup on cost",
+    "discount": "Discount on selling price",
+    "percent": "Percent",
+    "onlyPrice": "Only the calculated unit price will be applied.",
+    "baseMissing": "Enter a price first",
+    "invalid": "Check percentage",
+    "signals": "Alerts",
+    "late": "Past deadline",
+    "nearBudget": "Budget 90–100%",
+    "overBudget": "Over budget",
+    "unbilled": "To be invoiced",
+    "week": "Week",
+    "thisWeek": "Current week",
+    "noDate": "No due date",
+    "export": "Export CSV",
+    "client": "Client",
+    "project": "Project",
+    "paid": "Paid",
+    "unavailable": "Payment data missing. Outstanding balances are currently unavailable.",
+    "retry": "Try again"
+  },
   "common": {
     "save": "Save",
     "saved": "Saved ✓",
@@ -145,6 +181,7 @@
       "deleteText": "The position will no longer be available."
     },
     "agency": {
+      "payment_terms_days": "Payment terms (days)",
       "hint": "Shown on quotes, invoices and contracts.",
       "noLogin": "You are not signed in.",
       "noProfile": "There is no profile for this login in the agency.",
@@ -1090,15 +1127,18 @@
     "reversal": "Reversal",
     "openPdf": "Open PDF",
     "filter": {
-      "all": "All",
-      "final": "Finalized",
-      "sent": "Sent",
-      "canceled": "Cancelled"
+      "open": "Open",
+      "overdue": "Overdue",
+      "paid": "Paid",
+      "canceled": "Cancelled",
+      "all": "All"
     },
-    "state": {
-      "final": "Finalized",
-      "sent": "Sent",
-      "canceled": "Cancelled"
+    "none": {
+      "open": "Everything is paid",
+      "overdue": "Nothing overdue",
+      "paid": "No payments logged yet",
+      "canceled": "No cancelled invoices",
+      "all": "No matching invoice"
     }
   },
   "reporting": {
@@ -1219,7 +1259,6 @@
     "periodTo": "Service period to",
     "periodHint": "Required by Austrian VAT law (§ 11 UStG)",
     "periodError": "The service period ends before it starts.",
-    "outroHint": "State the payment term here, otherwise the client cannot fall into default.",
     "more": "More details",
     "poNumber": "Purchase order number",
     "docDate": "Document date",
@@ -1262,7 +1301,9 @@
       "final": "Finalized",
       "sent": "Sent",
       "canceled": "Cancelled"
-    }
+    },
+    "due": "Due by",
+    "dueHint": "Default: {{count}} days from invoice date"
   },
   "files": {
     "title": "Documents",
@@ -1399,5 +1440,60 @@
     "redo": "Redo",
     "linkTitle": "Insert link",
     "linkText": "Leave empty to remove the link."
+  },
+  "receivables": {
+    "state": {
+      "draft": "Draft",
+      "unsent": "Not sent",
+      "open": "Open",
+      "partial": "Partly paid",
+      "paid": "Paid",
+      "canceled": "Cancelled",
+      "reversal": "Reversal"
+    },
+    "late_one": "{{count}} day overdue",
+    "late_other": "{{count}} days overdue",
+    "due": "Due",
+    "openAmount": "Open",
+    "addPayment": "Log payment",
+    "amount": "Amount",
+    "receivedOn": "Received on",
+    "note": "Note",
+    "paymentSaved": "Payment logged",
+    "amountError": "Please enter a valid amount.",
+    "dateError": "Please choose a date.",
+    "saveError": "This was not saved. Please try again.",
+    "deleteError": "Could not delete.",
+    "pdfError": "The PDF could not be created.",
+    "payments": "Payments",
+    "reminders": "Reminders",
+    "deletePayment": "Delete payment",
+    "deleteReminder": "Delete reminder",
+    "downloadReminder": "Download PDF",
+    "deletePaymentAsk": "Delete payment?",
+    "deleteReminderAsk": "Delete reminder?",
+    "deleteText": "The entry stays in the invoice log.",
+    "level": {
+      "1": "Payment reminder",
+      "2": "Second reminder",
+      "3": "Final notice"
+    },
+    "create": {
+      "1": "Create payment reminder",
+      "2": "Create second reminder",
+      "3": "Create final notice"
+    },
+    "newDeadline": "New deadline",
+    "fee": "Reminder fee (€)",
+    "text": "Text",
+    "createPdf": "Create PDF",
+    "toProject": "Go to project",
+    "selected_one": "{{count}} invoice",
+    "selected_other": "{{count}} invoices",
+    "markPaid": "Mark as paid",
+    "paidMany_one": "{{count}} invoice marked as paid",
+    "paidMany_other": "{{count}} invoices marked as paid",
+    "selectAll": "Select all open",
+    "select": "Select {{number}}"
   }
 }

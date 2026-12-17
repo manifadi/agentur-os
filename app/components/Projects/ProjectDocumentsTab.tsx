@@ -1,7 +1,8 @@
 import React, { useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { toast } from 'sonner';
-import { File, FileText, Image as ImageIcon, Link as LinkIcon, Pencil, Server, Trash2, Video } from 'lucide-react';
+import { linkAllowed, provider } from '../../utils/projectLinks';
+import { Copy, File, FileText, Image as ImageIcon, Link as LinkIcon, Pencil, Server, Trash2, Video } from 'lucide-react';
 import { Project, ProjectLink } from '../../types';
 import { uploadFileToSupabase } from '../../utils/supabaseUtils';
 import ConfirmModal from '../Modals/ConfirmModal';
@@ -14,9 +15,9 @@ interface ProjectDocumentsTabProps {
 }
 
 function detectType(url: string): ProjectLink['type'] {
-    const lower = url.toLowerCase();
-    if (lower.includes('drive.google.com')) return 'google_drive';
-    if (/(docs|sheets|slides)\.google\.com/.test(lower)) return 'google_doc';
+    const lower = url.toLowerCase().split(/[?#]/)[0];
+    if (provider(url) === 'Google Drive') return 'google_drive';
+    if (['Google Sheets', 'Google Slides', 'Google Docs'].includes(provider(url) ?? '')) return 'google_doc';
     if (lower.endsWith('.pdf')) return 'pdf';
     if (/\.(jpe?g|png|gif|webp|svg)$/.test(lower)) return 'image';
     if (/\.(mp4|webm|mov|avi)$/.test(lower)) return 'video';
@@ -30,7 +31,16 @@ const ICON: Record<ProjectLink['type'], typeof File> = {
 
 export default function ProjectDocumentsTab({ project, onUpdateProject }: ProjectDocumentsTabProps) {
     const { t, i18n } = useTranslation();
-    const [links, setLinks] = useState<ProjectLink[]>((project as any).project_links || []);
+    const [links, setLinks] = useState<ProjectLink[]>(project.project_links || []);
+    const [query, setQuery] = useState('');
+    const label = (link: ProjectLink) => provider(link.url) || t('files.type.' + link.type);
+    const visible = links.filter(link => [link.name, label(link)].join(' ').toLowerCase().includes(query.trim().toLowerCase()));
+    const copy = async (url: string) => {
+        try {
+            await navigator.clipboard.writeText(url);
+            toast.success(t('project.linkCopied'));
+        } catch { toast.error(t('project.linkError')); }
+    };
     const [draft, setDraft] = useState<{ name: string; url: string } | null>(null);
     const [uploading, setUploading] = useState(0);
     const [renaming, setRenaming] = useState<ProjectLink | null>(null);
@@ -48,7 +58,10 @@ export default function ProjectDocumentsTab({ project, onUpdateProject }: Projec
         if (!draft) return;
         const name = draft.name.trim(), url = draft.url.trim();
         if (!name || !url) { toast.error(t('files.missing')); return; }
+        if (!linkAllowed(url)) { toast.error(t('workflows.linkInvalid')); return; }
+        if (links.some(link => link.url === url)) { toast.error(t('workflows.duplicate')); return; }
         setDraft(null);
+        setQuery('');
         await save([...links, entry(name, url)]);
     };
 
@@ -76,21 +89,30 @@ export default function ProjectDocumentsTab({ project, onUpdateProject }: Projec
                 <input ref={fileInput} type="file" multiple className="hidden" onChange={e => upload(Array.from(e.target.files ?? []))} />
             </div>
             {!links.length && <p className="px-7 pb-7 text-[13px] text-text-muted">{t('files.empty')}</p>}
-            {links.map(link => {
+            {links.length > 0 && <div className="px-7 pb-4">
+                <input type="search" className="input-field" value={query} onChange={e => setQuery(e.target.value)}
+                    aria-label={t('workflows.findFile')} placeholder={t('workflows.findFile')} />
+                {!visible.length && <p className="pt-3 text-sm text-text-muted">{t('search.empty')}</p>}
+            </div>}
+            {visible.map(link => {
                 const Icon = ICON[link.type] ?? File;
                 return (
                     <div key={link.id} className="group flex items-center gap-4 min-h-[56px] pl-7 pr-5 border-t border-subtle hover:bg-hover transition-colors">
-                        <a href={link.url} target="_blank" rel="noreferrer" className="flex-1 flex items-center gap-4 min-w-0 self-stretch">
+                        <a href={linkAllowed(link.url) ? link.url : undefined} target="_blank" rel="noreferrer" className="flex-1 flex items-center gap-4 min-w-0 self-stretch">
                             <span className="w-8 h-8 shrink-0 rounded-sm bg-subtle flex items-center justify-center overflow-hidden text-text-muted">
-                                {link.type === 'image' ? <img src={link.url} alt="" className="w-full h-full object-cover" onError={e => { e.currentTarget.style.display = 'none'; }} /> : <Icon size={15} />}
+                                {link.type === 'image' && linkAllowed(link.url) ? <img src={link.url} alt="" className="w-full h-full object-cover" onError={e => { e.currentTarget.style.display = 'none'; }} /> : <Icon size={15} />}
                             </span>
-                            <span className="min-w-0 truncate text-[14px] font-semibold text-text-primary" title={link.name}>{link.name}</span>
+                            <span className="min-w-0">
+                                <span className="block truncate text-[14px] font-semibold text-text-primary" title={link.name}>{link.name}</span>
+                                <span className="sm:hidden block text-xs text-text-muted">{label(link)}</span>
+                            </span>
                         </a>
-                        <span className="flex opacity-0 group-hover:opacity-100 focus-within:opacity-100 transition-opacity">
+                        <span className="flex sm:opacity-0 group-hover:opacity-100 focus-within:opacity-100 [@media(hover:none)]:opacity-100 transition-opacity">
+                            <button type="button" onClick={() => copy(link.url)} className="side-icon-btn !w-8 !h-8" title={t('workflows.copy')} aria-label={link.name + ' · ' + t('workflows.copy')}><Copy size={14} /></button>
                             <button type="button" onClick={() => setRenaming(link)} className="side-icon-btn !w-8 !h-8 hover:!bg-surface" title={t('files.rename')} aria-label={`${link.name}: ${t('files.rename')}`}><Pencil size={14} /></button>
                             <button type="button" onClick={() => setToDelete(link)} className="side-icon-btn !w-8 !h-8 hover:!bg-surface" title={t('common.delete')} aria-label={`${link.name}: ${t('common.delete')}`}><Trash2 size={14} /></button>
                         </span>
-                        <span className="hidden sm:block w-28 text-[13px] text-text-muted">{t(`files.type.${link.type}`)}</span>
+                        <span className="hidden sm:block w-28 text-[13px] text-text-muted">{label(link)}</span>
                         <span className="hidden sm:block w-24 text-right text-[13px] tabular-nums text-text-muted">{link.created_at && new Date(link.created_at).toLocaleDateString(i18n.language, { day: '2-digit', month: '2-digit', year: 'numeric' })}</span>
                     </div>
                 );
@@ -104,7 +126,7 @@ export default function ProjectDocumentsTab({ project, onUpdateProject }: Projec
                         <button type="submit" className="btn-dark">{t('common.add')}</button>
                     </>}
                 >
-                    <Field label={t('files.address')}><input autoFocus className="input-field" placeholder="https://" value={draft.url} onChange={e => setDraft({ ...draft, url: e.target.value })} /></Field>
+                    <Field label={t('files.address')} hint={provider(draft.url)}><input autoFocus className="input-field" placeholder="https://" value={draft.url} onChange={e => setDraft({ ...draft, url: e.target.value })} /></Field>
                     <Field label={t('files.name')}><input className="input-field" value={draft.name} onChange={e => setDraft({ ...draft, name: e.target.value })} /></Field>
                 </Dialog>
             )}

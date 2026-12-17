@@ -7,7 +7,7 @@ interface SkeletonProps {
 
 export function Skeleton({ className = '', rounded = 'lg' }: SkeletonProps) {
     const r = { sm: 'rounded', md: 'rounded-md', lg: 'rounded-lg', xl: 'rounded-xl', '2xl': 'rounded-2xl', full: 'rounded-full' }[rounded];
-    return <div className={`animate-pulse bg-subtle ${r} ${className}`} />;
+    return <div className={`motion-safe:animate-pulse bg-subtle ${r} ${className}`} />;
 }
 
 export function SkeletonText({ lines = 3, className = '' }: { lines?: number; className?: string }) {
@@ -106,6 +106,24 @@ export function SettingsFormSkeleton() {
                     </div>
                 </div>
             ))}
+        </div>
+    );
+}
+
+export function LoadingRows({ label }: { label: string }) {
+    return (
+        <div className="card overflow-hidden" role="status">
+            <span className="sr-only">{label}</span>
+            <div className="divide-y divide-default" aria-hidden="true">
+                {[70, 50, 80, 65, 45, 70].map((width, i) => (
+                    <div className="flex items-center px-5 py-4 gap-5" key={i}>
+                        <Skeleton className="h-8 w-8 shrink-0" />
+                        <div className="flex-1"><div style={{ width: width + '%' }}><Skeleton className="h-3" /></div></div>
+                        <Skeleton className="hidden sm:block h-3 w-24" />
+                        <Skeleton className="h-6 w-16" rounded="full" />
+                    </div>
+                ))}
+            </div>
         </div>
     );
 }

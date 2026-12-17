@@ -2,7 +2,7 @@ import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { useRouter } from 'next/navigation';
 import { useTranslation } from 'react-i18next';
-import { CheckSquare, Clock, FileText, Plus, Search } from 'lucide-react';
+import { CalendarDays, FolderOpen, CheckSquare, Clock, FileText, Plus, Search } from 'lucide-react';
 import { useApp } from '../context/AppContext';
 import { spaLinkClick } from '../lib/navlink';
 import { supabase } from '../supabaseClient';
@@ -21,6 +21,7 @@ export default function GlobalSearch() {
     const [open, setOpen] = useState(false);
     const [query, setQuery] = useState('');
     const [remote, setRemote] = useState<{ todos: any[]; logs: any[] }>({ todos: [], logs: [] });
+    const [partial, setPartial] = useState(false);
     const [loading, setLoading] = useState(false);
     const [active, setActive] = useState(0);
     const list = useRef<HTMLDivElement>(null);
@@ -39,33 +40,49 @@ export default function GlobalSearch() {
     useEffect(() => { if (!open) setQuery(''); }, [open]);
     useEffect(() => { setActive(0); }, [query]);
 
-    // Aufgaben und Protokolle liegen nicht im Kontext, daher die Abfrage.
+    const employeeId = currentUser?.id;
+    const commandsOnly = query.trimStart().startsWith('>');
+    // Respect the same visibility rules as the project log and personal task list.
     useEffect(() => {
         setRemote({ todos: [], logs: [] });
+        setPartial(false);
         // Diese Zeichen haben in der Filter-Syntax der Abfrage eine eigene Bedeutung.
         const term = query.trim().replace(/[%,()"\\]/g, ' ').trim();
-        if (!term || !orgId) { setLoading(false); return; }
+        if (!open || commandsOnly || !term || !orgId || !employeeId) { setLoading(false); return; }
         let stale = false;
         setLoading(true);
         const timer = setTimeout(async () => {
-            const [logs, todos] = await Promise.all([
-                supabase.from('project_logs').select('id, title, project_id, projects(title)').eq('organization_id', orgId).or(`title.ilike.%${term}%,content.ilike.%${term}%`).limit(MAX),
-                supabase.from('todos').select('id, title, is_done, project_id, projects(title)').eq('organization_id', orgId).ilike('title', `%${term}%`).limit(MAX),
-            ]);
-            if (stale) return;
-            setRemote({ todos: todos.data ?? [], logs: logs.data ?? [] });
-            setLoading(false);
+            try {
+                const [logs, todos] = await Promise.all([
+                    supabase.from('project_logs').select('id, title, project_id, projects(title)').eq('organization_id', orgId)
+                        .or(`is_public.eq.true,employee_id.eq.${employeeId}`).or(`title.ilike.%${term}%,content.ilike.%${term}%`).limit(MAX),
+                    supabase.from('todos').select('id, title, is_done, project_id, projects(title)').eq('organization_id', orgId)
+                        .or(`project_id.not.is.null,assigned_to.eq.${employeeId}`).ilike('title', `%${term}%`).limit(MAX),
+                ]);
+                if (stale) return;
+                setPartial(!!(logs.error || todos.error));
+                setRemote({ todos: todos.data ?? [], logs: logs.data ?? [] });
+            } catch {
+                if (!stale) setPartial(true);
+            } finally {
+                if (!stale) setLoading(false);
+            }
         }, 300);
         return () => { stale = true; clearTimeout(timer); };
-    }, [query, orgId]);
+    }, [query, orgId, open, commandsOnly, employeeId]);
 
     const groups = useMemo<{ label?: string; hits: Hit[] }[]>(() => {
-        const q = query.trim().toLowerCase();
-        if (!q) return [{ hits: [
+        const q = query.trim().replace(/^>\s*/, '').toLowerCase();
+        const shortcuts = [
             { key: 'new', href: '/uebersicht?action=create', title: t('search.newProject'), icon: iconBox(Plus) },
             { key: 'time', href: '/zeiterfassung', title: t('search.bookTime'), icon: iconBox(Clock) },
             { key: 'tasks', href: '/aufgaben', title: t('search.myTasks'), icon: iconBox(CheckSquare) },
-        ] }];
+            { key: 'create-task', href: '/aufgaben?action=create', title: t('tasks.create'), icon: iconBox(Plus) },
+            { key: 'projects', href: '/uebersicht', title: t('projects.title'), icon: iconBox(FolderOpen) },
+            { key: 'calendar', href: '/kalender', title: t('nav.calendar'), icon: iconBox(CalendarDays) },
+        ].filter(item => item.title.toLowerCase().includes(q));
+        const actions = { label: t('workflows.shortcuts'), hits: shortcuts };
+        if (!q || commandsOnly) return shortcuts.length ? [actions] : [];
         const foundClients = clients.filter(c => c.name.toLowerCase().includes(q));
         const clientIds = new Set(foundClients.map(c => c.id));
         const hit = (p: typeof projects[number]) => p.title.toLowerCase().includes(q) || !!p.job_number?.toLowerCase().includes(q);
@@ -77,9 +94,10 @@ export default function GlobalSearch() {
                 return { key: p.id, href: `/projekte/${p.id}`, title: p.title, sub: [client?.name, p.job_number].filter(Boolean).join(' · '), icon: <ClientLogo src={client?.logo_url} name={client?.name} size={32} /> };
             }) },
             { label: t('tasks.title'), hits: remote.todos.map(x => ({ key: x.id, href: x.project_id ? `/projekte/${x.project_id}?highlight_task_id=${x.id}` : `/aufgaben?task_id=${x.id}`, title: x.title, sub: x.project_id ? x.projects?.title : t('tasks.private'), icon: iconBox(CheckSquare), muted: x.is_done })) },
-            { label: t('project.tab.protokolle'), hits: remote.logs.map(x => ({ key: x.id, href: `/projekte/${x.project_id}`, title: x.title, sub: x.projects?.title, icon: iconBox(FileText) })) },
+            { label: t('project.tab.protokolle'), hits: remote.logs.map(x => ({ key: x.id, href: `/projekte/${x.project_id}?tab=protokolle`, title: x.title, sub: x.projects?.title, icon: iconBox(FileText) })) },
+            actions,
         ].filter(g => g.hits.length);
-    }, [query, clients, projects, remote, t]);
+    }, [query, clients, projects, remote, t, commandsOnly]);
 
     const flat = groups.flatMap(g => g.hits);
     useEffect(() => { list.current?.querySelector('[data-active="true"]')?.scrollIntoView({ block: 'nearest' }); }, [active]);
@@ -88,9 +106,10 @@ export default function GlobalSearch() {
     const go = (href: string) => { setOpen(false); router.push(href); };
 
     const onKeyDown = (e: React.KeyboardEvent) => {
-        if (e.key === 'ArrowDown') { e.preventDefault(); setActive(i => Math.min(i + 1, flat.length - 1)); }
+        if (e.nativeEvent.isComposing) return;
+        if (e.key === 'ArrowDown' && flat.length) { e.preventDefault(); setActive(i => Math.min(i + 1, flat.length - 1)); }
         else if (e.key === 'ArrowUp') { e.preventDefault(); setActive(i => Math.max(i - 1, 0)); }
-        else if (e.key === 'Enter' && flat[active]) { e.preventDefault(); go(flat[active].href); }
+        else if (e.key === 'Enter' && e.target instanceof HTMLInputElement && flat[active]) { e.preventDefault(); go(flat[active].href); }
         else if (e.key === 'Escape') { e.preventDefault(); setOpen(false); }
     };
 
@@ -122,7 +141,8 @@ export default function GlobalSearch() {
                             })}
                         </div>
                     ))}
-                    {!flat.length && <p className="py-12 text-center text-[13px] text-text-muted">{t(loading ? 'common.loading' : 'search.empty')}</p>}
+                    {partial && <p role="status" className="p-3 text-[13px] text-text-muted">{t('workflows.partial')}</p>}
+                    {!flat.length && !partial && <p className="py-12 text-center text-[13px] text-text-muted">{t(loading ? 'common.loading' : 'search.empty')}</p>}
                 </div>
             </div>
         </div>,

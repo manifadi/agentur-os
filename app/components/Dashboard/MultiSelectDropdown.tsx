@@ -53,6 +53,23 @@ export default function MultiSelectDropdown({
         if (!open) setQuery('');
     }, [open]);
 
+    const [offset, setOffset] = useState(0);
+    useEffect(() => {
+        if (!open) return;
+        const fit = () => {
+            const rect = ref.current?.getBoundingClientRect();
+            if (!rect) return;
+            const size = Math.min(width, window.innerWidth - 24);
+            const left = alignRight ? rect.right - size : rect.left;
+            setOffset(Math.max(12, Math.min(left, window.innerWidth - size - 12)) - left);
+        };
+        fit();
+        window.addEventListener('resize', fit);
+        const observer = new ResizeObserver(fit);
+        if (ref.current) observer.observe(ref.current);
+        return () => { observer.disconnect(); window.removeEventListener('resize', fit); };
+    }, [open, width, alignRight]);
+
     const filtered = query
         ? items.filter(i => i.label.toLowerCase().includes(query.toLowerCase()))
         : items;
@@ -72,7 +89,7 @@ export default function MultiSelectDropdown({
                 {icon}<span>{buttonLabel}</span><ChevronDown size={13} className={`transition-transform ${open ? 'rotate-180' : ''}`} />
             </button>
             {open && (
-                <div className="absolute top-full mt-2 z-50 p-1.5 rounded-md bg-surface border border-default shadow-lg animate-in fade-in duration-150" style={{ width, [alignRight ? 'right' : 'left']: 0 }}>
+                <div className="absolute top-full mt-2 z-50 p-1.5 rounded-md bg-surface border border-default shadow-lg animate-in fade-in duration-150" style={{ width, maxWidth: 'calc(100vw - 24px)', [alignRight ? 'right' : 'left']: alignRight ? -offset : offset }}>
                     {searchable && (
                         <div className="relative mb-1.5">
                             <Search size={14} className="absolute left-3 top-1/2 -translate-y-1/2 text-text-muted pointer-events-none" />

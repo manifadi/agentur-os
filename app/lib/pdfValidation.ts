@@ -178,7 +178,7 @@ export function validateInvoicePdf(args: {
 
     // Zahlungsziel gehört zu einer vollständigen Rechnung (kein UStG-Pflichtfeld,
     // aber Voraussetzung für Verzug/Mahnung).
-    if (isBlank(invoice.outro_text)) {
+    if (!invoice.due_date && isBlank(invoice.outro_text)) {
         issues.push({
             label: 'Zahlungsziel',
             reason: 'Empfohlen: ohne Zahlungsfrist im Schlusstext (z.B. „zahlbar innerhalb von 14 Tagen") gerät der Kunde nicht automatisch in Verzug.',

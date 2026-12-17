@@ -1,4 +1,6 @@
 import './globals.css';
+import Connectivity from './components/UI/Connectivity';
+import InteractionFeedback from './components/UI/InteractionFeedback';
 import type { Metadata } from 'next';
 import ClientAppShell from './components/ClientAppShell';
 import I18nProvider from './i18n/I18nProvider';
@@ -37,7 +39,9 @@ export default function RootLayout({
         />
       </head>
       <body>
+        <InteractionFeedback />
         <I18nProvider>
+          <Connectivity />
           <ClientAppShell>
             {children}
           </ClientAppShell>

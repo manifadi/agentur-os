@@ -5,6 +5,11 @@ import { supabase } from '../../supabaseClient';
 import { fillPlaceholders, buildGreeting, applyGreeting } from '../../utils/placeholders';
 import { useTranslation } from 'react-i18next';
 import { ChevronDown, Download, Eye, Pencil, RotateCcw, Send, Trash2 } from 'lucide-react';
+import { useInvoiceFollowups } from '../../hooks/useInvoiceFollowups';
+import { addDays, isoLocal } from '../../utils/date';
+import { DEFAULT_TERMS, invoiceDay, receivable } from '../../utils/receivables';
+import InvoicePanel, { openInvoicePdf } from '../Invoices/InvoicePanel';
+import PaymentPill from '../Invoices/PaymentPill';
 import { PDFViewer, pdf } from '@react-pdf/renderer';
 import InvoicePDF from '../Contracts/InvoicePDF';
 import ContactModal from '../Modals/ContactModal';
@@ -40,6 +45,7 @@ interface InvoiceDraft {
     introText: string;
     outroText: string;
     purchaseOrderNumber: string;
+    dueDate?: string;
     documentDate: string;
     serviceDateFrom: string;
     serviceDateTo: string;
@@ -70,6 +76,8 @@ export default function ProjectInvoiceTab({ project, agencySettings, templates, 
     const [validationIssues, setValidationIssues] = useState<PdfFieldIssue[]>([]);
     const [showValidationModal, setShowValidationModal] = useState(false);
     const [invoiceToDelete, setInvoiceToDelete] = useState<string | null>(null);
+    const { payments, reminders, ready, refresh: refreshFollowups } = useInvoiceFollowups(project.organization_id);
+    const [panelId, setPanelId] = useState<string | null>(null);
     const [busyId, setBusyId] = useState<string | null>(null); // läuft gerade Festschreiben/Storno
     const [stornoTarget, setStornoTarget] = useState<ProjectInvoice | null>(null);
     // Beauftragungs-Sperre: ohne Auftrag darf keine Rechnung entstehen.
@@ -99,6 +107,7 @@ export default function ProjectInvoiceTab({ project, agencySettings, templates, 
     const [outroText, setOutroText] = useState(initialDraft?.outroText ?? '');
     const [purchaseOrderNumber, setPurchaseOrderNumber] = useState(initialDraft?.purchaseOrderNumber ?? '');
     const [documentDate, setDocumentDate] = useState(initialDraft?.documentDate ?? ''); // Belegdatum (optional)
+    const [dueDate, setDueDate] = useState(initialDraft?.dueDate ?? ''); // leer = Zahlungsziel der Agentur
     const [serviceDateFrom, setServiceDateFrom] = useState(initialDraft?.serviceDateFrom ?? ''); // Leistungsdatum von
     const [serviceDateTo, setServiceDateTo] = useState(initialDraft?.serviceDateTo ?? ''); // Leistungsdatum bis
     const [invoiceContactId, setInvoiceContactId] = useState(initialDraft?.invoiceContactId ?? (project.invoice_contact_id || ''));
@@ -193,6 +202,12 @@ export default function ProjectInvoiceTab({ project, agencySettings, templates, 
         return { net, tax, gross: net + tax };
     };
 
+    // Fälligkeit: eigenes Datum, sonst Rechnungsdatum plus Zahlungsziel. Wird mit festgeschrieben.
+    const terms = agencySettings?.payment_terms_days ?? DEFAULT_TERMS;
+    const editedInvoice = invoices.find(i => i.id === editingInvoiceId);
+    const defaultDue = isoLocal(addDays(invoiceDay({ document_date: documentDate || null, invoice_date: editedInvoice?.invoice_date ?? '' } as ProjectInvoice), terms));
+    const effectiveDue = dueDate || defaultDue;
+
     const handleSaveInvoice = async (status: 'draft' | 'final' = 'draft') => {
         // Sicherungsautomatismus: ohne erteilten Auftrag entsteht keine Rechnung.
         // Der Dialog stellt nur die Beauftragung um — angelegt wird bewusst nichts.
@@ -228,6 +243,8 @@ export default function ProjectInvoiceTab({ project, agencySettings, templates, 
             outro_text: outroText,
             purchase_order_number: purchaseOrderNumber.trim() || null,
             document_date: documentDate || null,
+            // Die Spalte gibt es erst seit invoice_payments_migration.
+            ...(agencySettings && 'payment_terms_days' in agencySettings ? { due_date: effectiveDue } : {}),
             service_date_from: serviceDateFrom || null,
             service_date_to: serviceDateTo || null,
             invoice_contact_id: invoiceContactId || null,
@@ -268,6 +285,7 @@ export default function ProjectInvoiceTab({ project, agencySettings, templates, 
                 service_date_from: serviceDateFrom || null,
                 service_date_to: serviceDateTo || null,
                 outro_text: outroText,
+                due_date: effectiveDue,
                 billed_data: {
                     title: billingType === 'full'
                         ? 'Gesamtabrechnung'
@@ -300,6 +318,7 @@ export default function ProjectInvoiceTab({ project, agencySettings, templates, 
             outroText === '' &&
             purchaseOrderNumber === '' &&
             documentDate === '' &&
+            dueDate === '' &&
             serviceDateFrom === '' &&
             serviceDateTo === '' &&
             invoiceContactId === (project.invoice_contact_id || '') &&
@@ -310,7 +329,7 @@ export default function ProjectInvoiceTab({ project, agencySettings, templates, 
             } else {
                 window.localStorage.setItem(key, JSON.stringify({
                     billingType, billingFraction, customPercentage, selectedPositions,
-                    introText, outroText, purchaseOrderNumber, documentDate,
+                    introText, outroText, purchaseOrderNumber, documentDate, dueDate,
                     serviceDateFrom, serviceDateTo, invoiceContactId, signerEmployeeId,
                 }));
             }
@@ -318,7 +337,7 @@ export default function ProjectInvoiceTab({ project, agencySettings, templates, 
     }, [
         project.id, project.invoice_contact_id, defaultSignerId, recipientContact,
         billingType, billingFraction, customPercentage, selectedPositions,
-        introText, outroText, purchaseOrderNumber, documentDate,
+        introText, outroText, purchaseOrderNumber, documentDate, dueDate,
         serviceDateFrom, serviceDateTo, invoiceContactId, signerEmployeeId,
     ]);
 
@@ -331,6 +350,7 @@ export default function ProjectInvoiceTab({ project, agencySettings, templates, 
         setOutroText('');
         setPurchaseOrderNumber('');
         setDocumentDate('');
+        setDueDate('');
         setServiceDateFrom('');
         setServiceDateTo('');
         setInvoiceContactId(project.invoice_contact_id || '');
@@ -357,6 +377,8 @@ export default function ProjectInvoiceTab({ project, agencySettings, templates, 
         setOutroText(inv.outro_text || '');
         setPurchaseOrderNumber(inv.purchase_order_number || '');
         setDocumentDate(inv.document_date || '');
+        // Aus einer festgeschriebenen Rechnung entsteht eine neue, die alte Frist passt dann nicht mehr.
+        setDueDate(inv.status === 'draft' ? inv.due_date || '' : '');
         setServiceDateFrom(inv.service_date_from || '');
         setServiceDateTo(inv.service_date_to || '');
         setInvoiceContactId(inv.invoice_contact_id || '');
@@ -450,13 +472,6 @@ export default function ProjectInvoiceTab({ project, agencySettings, templates, 
         } finally { setBusyId(null); }
     };
 
-    const openFrozenPdf = async (inv: ProjectInvoice) => {
-        if (!inv.pdf_url) { return; }
-        const { data, error } = await supabase.storage.from('invoices').createSignedUrl(inv.pdf_url, 3600);
-        if (error || !data?.signedUrl) { toast.error(t('invoices.pdfError')); return; }
-        window.open(data.signedUrl, '_blank');
-    };
-
     // „Ja, ist beauftragt" — stellt ausschließlich das Projekt um. Die Rechnung
     // wird bewusst NICHT miterstellt: der Nutzer soll den Beleg danach nochmals
     // bewusst auslösen (Vier-Augen-Gedanke bei einer rechtsverbindlichen Forderung).
@@ -502,12 +517,14 @@ export default function ProjectInvoiceTab({ project, agencySettings, templates, 
             outro_text: outroText,
             purchase_order_number: purchaseOrderNumber.trim() || null,
             document_date: documentDate || null,
+            due_date: effectiveDue,
             service_date_from: serviceDateFrom || null,
             service_date_to: serviceDateTo || null,
             signer_employee_id: signerEmployeeId || null,
             invoice_date: new Date().toISOString(),
         };
     };
+    const panelInvoice = invoices.find(i => i.id === panelId);
     const previewed = preview === 'form' ? previewInvoice() : preview;
     const previewContact = preview === 'form' ? recipientContact : contacts.find(c => c.id === preview?.invoice_contact_id);
 
@@ -610,11 +627,12 @@ export default function ProjectInvoiceTab({ project, agencySettings, templates, 
                                     </div>
                                     <span className="block mt-1.5 text-[12px] text-text-muted">{t('invoice.periodHint')}</span>
                                 </div>
+                                <Field label={t('invoice.due')} hint={t('invoice.dueHint', { count: terms })}><input type="date" value={effectiveDue} onChange={e => setDueDate(e.target.value === defaultDue ? '' : e.target.value)} className="input-field" /></Field>
                             </div>
 
                             <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
                                 <DocText type="intro" label={t('docs.intro')} value={introText} onChange={setIntroText} templates={templates} onTemplate={c => setIntroText(fillPlaceholders(c, recipientContact, project.clients || null))} />
-                                <DocText type="outro" label={t('docs.outro')} hint={t('invoice.outroHint')} value={outroText} onChange={setOutroText} templates={templates} onTemplate={c => setOutroText(fillPlaceholders(c, recipientContact, project.clients || null))} />
+                                <DocText type="outro" label={t('docs.outro')} value={outroText} onChange={setOutroText} templates={templates} onTemplate={c => setOutroText(fillPlaceholders(c, recipientContact, project.clients || null))} />
                             </div>
 
                             <details className="group/more" open={!!(purchaseOrderNumber || documentDate) || undefined}>
@@ -651,14 +669,17 @@ export default function ProjectInvoiceTab({ project, agencySettings, templates, 
                                         return (
                                             <tr key={inv.id} className="group h-14 border-b border-subtle last:border-0">
                                                 <td className="pl-7 pr-3">
-                                                    <span className="block text-[14px] font-semibold tabular-nums text-text-primary whitespace-nowrap">{num}</span>
+                                                    {inv.status === 'draft'
+                                                        ? <span className="block text-[14px] font-semibold tabular-nums text-text-primary whitespace-nowrap">{num}</span>
+                                                        : <button type="button" onClick={() => setPanelId(inv.id)} className="block text-[14px] font-semibold tabular-nums text-text-primary whitespace-nowrap hover:underline">{num}</button>}
                                                     <span className="block text-[12px] text-text-muted">{inv.billed_data.title}</span>
                                                 </td>
                                                 <td className="px-3 tabular-nums whitespace-nowrap text-text-secondary">{new Date(inv.invoice_date).toLocaleDateString(i18n.language, { day: '2-digit', month: '2-digit', year: 'numeric' })}</td>
                                                 <td className="px-3">
-                                                    {inv.cancels_invoice_id
-                                                        ? <span className="badge badge-default">{t('invoices.reversal')}</span>
-                                                        : <span className={`badge ${BADGE[inv.status]}`}>{t(`invoice.state.${inv.status}`)}</span>}
+                                                    {ready && inv.status !== 'draft' ? <PaymentPill value={receivable(inv, payments, reminders, new Date(), terms)} />
+                                                        : inv.cancels_invoice_id
+                                                            ? <span className="badge badge-default">{t('invoices.reversal')}</span>
+                                                            : <span className={`badge ${BADGE[inv.status]}`}>{t(`invoice.state.${inv.status}`)}</span>}
                                                 </td>
                                                 <td className="px-3 text-right tabular-nums whitespace-nowrap text-[14px] font-semibold text-text-primary">{eur(inv.total_gross)}</td>
                                                 <td className="pr-5">
@@ -669,7 +690,7 @@ export default function ProjectInvoiceTab({ project, agencySettings, templates, 
                                                                 {icon(t('docs.preview'), Eye, () => setPreview(inv))}
                                                                 {icon(t('common.delete'), Trash2, () => setInvoiceToDelete(inv.id))}
                                                             </> : <>
-                                                                {inv.pdf_url && icon(t('invoices.openPdf'), Download, () => openFrozenPdf(inv))}
+                                                                {inv.pdf_url && icon(t('invoices.openPdf'), Download, () => openInvoicePdf(inv, t('invoices.pdfError')))}
                                                                 {inv.status === 'final' && icon(t('invoice.markSent'), Send, () => markSent(inv))}
                                                                 {(inv.status === 'final' || inv.status === 'sent') && icon(t('invoice.reverse'), RotateCcw, () => setStornoTarget(inv))}
                                                             </>}
@@ -737,6 +758,14 @@ export default function ProjectInvoiceTab({ project, agencySettings, templates, 
                         />
                     </PDFViewer>
                 </PdfPreview>
+            )}
+
+            {panelInvoice && (
+                <InvoicePanel
+                    key={panelInvoice.id} invoice={panelInvoice} value={receivable(panelInvoice, payments, reminders, new Date(), terms)} payments={payments} reminders={reminders} ready={ready}
+                    client={project.clients || null} agency={agencySettings} subtitle={project.title}
+                    onChanged={() => { fetchInvoices(); refreshFollowups(); }} onClose={() => setPanelId(null)}
+                />
             )}
 
             <ConfirmModal isOpen={!!invoiceToDelete} title={t('invoice.deleteTitle')} message={t('invoice.deleteText')} confirmText={t('common.delete')} onConfirm={confirmDeleteInvoice} onCancel={() => setInvoiceToDelete(null)} />

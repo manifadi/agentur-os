@@ -419,6 +419,7 @@ export default function ProjectDetail({ project, employees, onClose, onUpdatePro
 
                     {activeTab === 'reporting' && (
                         <ProjectReportingTab
+                            projectTitle={[project.clients?.name, project.title].filter(Boolean).join(' · ')}
                             jobNumber={project.job_number} entries={timeEntries} positions={positions} allocations={allocations} employees={employees}
                             onOpenRatesSidebar={() => setShowRatesSidebar(true)}
                         />
