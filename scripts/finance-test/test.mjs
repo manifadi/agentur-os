@@ -1,0 +1,60 @@
+import { PGlite } from '@electric-sql/pglite';
+import { readFileSync } from 'node:fs';
+import assert from 'node:assert/strict';
+const db = new PGlite();
+const a='10000000-0000-4000-8000-000000000001', b='10000000-0000-4000-8000-000000000002';
+const id=n=>'20000000-0000-4000-8000-'+String(n).padStart(12,'0');
+try {
+await db.exec(`
+create schema auth;
+create role staff;
+create table public.agency_settings(id uuid);
+create table public.organizations(id uuid primary key);
+create table public.schema_migrations(name text primary key);
+create table public.project_invoices(id uuid primary key,organization_id uuid,status text,total_gross numeric(12,2),cancels_invoice_id uuid);
+create table public.invoice_audit_log(invoice_id uuid, organization_id uuid, action text, actor_user_id uuid, detail jsonb);
+create function public.get_my_organization_id() returns uuid language sql stable as $$select current_setting('fixture.org')::uuid$$;
+create function auth.uid() returns uuid language sql stable as $$select '${id(500)}'::uuid$$;
+insert into public.organizations values ('${a}'), ('${b}');
+insert into public.project_invoices values ('${id(1)}','${a}','sent',120,null),('${id(2)}','${b}','sent',200,null),('${id(3)}','${a}','draft',120,null),('${id(4)}','${a}','canceled',100,null),('${id(5)}','${a}','final',-100,'${id(4)}');
+`);
+for (const name of ['invoice_payments_migration','invoice_followup_guard']) {
+ const sql=readFileSync(new URL('../../supabase/'+name+'.sql',import.meta.url),'utf8');
+ await db.exec(sql);await db.exec(sql);
+ console.log(name,'idempotent');
+}
+await db.exec(`grant select on project_invoices to staff; grant select,insert,update,delete on invoice_payments,invoice_reminders to staff;
+set role staff; set fixture.org='${a}';`);
+const pay=(org,n,amount)=>db.query('insert into invoice_payments(organization_id,invoice_id,amount) values ($1,$2,$3)',[org,id(n),amount]);
+const remind=(org,n,level,open)=>db.query("insert into invoice_reminders(organization_id,invoice_id,level,due_on,open_amount,text) values ($1,$2,$3,current_date+7,$4,'Test')",[org,id(n),level,open]);
+const count=async tbl=>(await db.query('select count(*)::int as n from '+tbl)).rows[0].n;
+await pay(a,1,30);
+await assert.rejects(pay(a,2,11));
+await assert.rejects(pay(b,2,11));
+await assert.rejects(pay(a,3,11));
+await assert.rejects(pay(a,1,0));
+await assert.rejects(remind(a,2,1,200));
+await assert.rejects(pay(a,4,10));
+await assert.rejects(pay(a,5,10));
+await assert.rejects(pay(a,1,91));
+await assert.rejects(pay(a,1,-31));
+await assert.rejects(remind(a,1,1,120));
+await assert.rejects(remind(a,1,2,90));
+await remind(a,1,1,90);
+await assert.rejects(remind(a,1,1,90));
+assert.equal(await count('invoice_payments'),1);
+assert.equal(await count('invoice_reminders'),1);
+await db.exec(`set fixture.org='${b}'`);
+assert.equal(await count('invoice_payments'),0);
+assert.equal(await count('invoice_reminders'),0);
+await pay(b,2,200);
+await db.exec(`set fixture.org='${a}'`);
+assert.equal(await count('invoice_payments'),1);
+await pay(a,1,-10);
+await pay(a,1,100);
+await assert.rejects(pay(a,1,100));
+await assert.rejects(remind(a,1,2,1));
+await db.exec('reset role');
+assert.equal(await count('invoice_audit_log'),5);
+console.log('PASS tenant separation, audit, duplicate reminders, draft and amount checks');
+} catch(e) {console.error(e);process.exitCode=1} finally {await db.close()}

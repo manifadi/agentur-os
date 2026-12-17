@@ -11,6 +11,9 @@ import { Project } from '../types';
 import { CLOSED_STATUS, STATUS_OPTIONS, getStatusDot, getStatusSortRank } from '../utils';
 import { useLocalStorage } from '../hooks/useLocalStorage';
 import { usePageTitle } from '../hooks/usePageTitle';
+import { projectSignals, signals } from '../utils/projectSignals';
+import { isoLocal } from '../utils/date';
+import { LoadingRows } from '../components/UI/Skeleton';
 import { useProjectFigures } from '../hooks/useProjectFigures';
 import MultiSelectDropdown from '../components/Dashboard/MultiSelectDropdown';
 import ConfirmModal from '../components/Modals/ConfirmModal';
@@ -109,13 +112,19 @@ export default function ProjektePage() {
             || p.todos?.some(x => x.assigned_to === currentUser.id && !x.is_done));
     }, [projects, currentUser, prefs.allProjects, allocations, memberOf]);
 
+    const [alerts, setAlerts] = useState<string[]>([]);
+    const financeFilter = alerts.some(a => a !== 'late');
+    const needsFigures = financeFilter || (layout === 'list' && (prefs.columns.includes('budget') || prefs.columns.includes('toBill')));
+    const { figures, failed } = useProjectFigures(scoped, activeOrganizationId, needsFigures);
+    const today = isoLocal(new Date());
     const filtered = useMemo(() => {
         const q = query.trim().toLowerCase();
         return scoped.filter(p =>
-            (!clientIds.length || clientIds.includes(p.client_id))
+            (!alerts.length || projectSignals(p.deadline, CLOSED_STATUS.includes(p.status), today, figures?.get(p.id)).some(a => alerts.includes(a)))
+            && (!clientIds.length || clientIds.includes(p.client_id))
             && (!pmIds.length || pmIds.includes(p.project_manager_id || ''))
             && (!q || `${p.title} ${p.job_number} ${p.clients?.name ?? ''}`.toLowerCase().includes(q)));
-    }, [scoped, clientIds, pmIds, query]);
+    }, [scoped, clientIds, pmIds, query, alerts, figures, today]);
 
     // Ein konkret gewählter Status geht vor der groben Phase.
     const matches = useMemo(() => filtered
@@ -124,10 +133,7 @@ export default function ProjektePage() {
     [filtered, statuses, phase, board, sort]);
     const visible = useMemo(() => matches.slice(0, limit), [matches, limit]);
 
-    const needsFigures = layout === 'list' && (prefs.columns.includes('budget') || prefs.columns.includes('toBill'));
-    const figures = useProjectFigures(scoped, activeOrganizationId, needsFigures);
-
-    const filterCount = clientIds.length + statuses.length + pmIds.length;
+    const filterCount = alerts.length + clientIds.length + statuses.length + pmIds.length;
     const filtersOpen = showFilters || filterCount > 0;
     const pmOptions = useMemo(() => {
         const ids = new Set(scoped.map(p => p.project_manager_id));
@@ -249,21 +255,28 @@ export default function ProjektePage() {
                             label={t('projects.pm')} selectedIds={pmIds} onChange={setPmIds} searchable={pmOptions.length > 6}
                             items={pmOptions.map(e => ({ id: e.id, label: e.name, leading: <UserAvatar src={e.avatar_url} name={e.name} initials={e.initials} size="xs" /> }))}
                         />
+                        <MultiSelectDropdown
+                            label={t('workflows.signals')} selectedIds={alerts} onChange={setAlerts}
+                            items={signals.map(id => ({ id, label: t('workflows.' + id) }))}
+                        />
                         <button
-                            onClick={() => { setShowFilters(false); setClientIds([]); setStatuses([]); setPmIds([]); }}
+                            onClick={() => { setAlerts([]); setShowFilters(false); setClientIds([]); setStatuses([]); setPmIds([]); }}
                             className="side-icon-btn" title={t('projects.clearFilters')} aria-label={t('projects.clearFilters')}
                         >
                             <X size={15} />
                         </button>
                     </>
                 )}
-                <label className="relative ml-auto">
+                <label className="relative w-full sm:w-auto sm:ml-auto">
                     <Search size={14} className="absolute left-3 top-1/2 -translate-y-1/2 text-text-muted" />
-                    <input type="search" value={query} onChange={e => setQuery(e.target.value)} placeholder={t('projects.search')} aria-label={t('projects.search')} className="input-field h-9 py-0 pl-9 w-64 bg-surface" />
+                    <input type="search" value={query} onChange={e => setQuery(e.target.value)} placeholder={t('projects.search')} aria-label={t('projects.search')} className="input-field h-9 py-0 pl-9 w-full sm:w-64 bg-surface" />
                 </label>
             </div>
 
-            {layout === 'board'
+            {financeFilter && !figures ? (
+                failed ? <div role="alert" className="card p-5">{t('projects.figuresError')}</div>
+                    : <LoadingRows label={t('common.loading')} />
+            ) : layout === 'board'
                 ? <ProjectBoard projects={matches} onSelectProject={open} onStatusChange={changeStatus} />
                 : (
                     <>

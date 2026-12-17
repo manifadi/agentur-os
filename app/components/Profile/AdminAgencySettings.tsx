@@ -118,7 +118,9 @@ export default function AdminAgencySettings({ section }: Props) {
             document_header_url: settings.document_header_url,
             resource_planner_departments: settings.resource_planner_departments || [],
             default_tax_rate: settings.default_tax_rate ?? 20,
-            invoice_number_prefix: settings.invoice_number_prefix || 'RE'
+            invoice_number_prefix: settings.invoice_number_prefix || 'RE',
+            // Die Spalte gibt es erst seit invoice_payments_migration.
+            ...(settings.payment_terms_days === undefined ? {} : { payment_terms_days: settings.payment_terms_days }),
         }, { onConflict: 'organization_id' });
 
         setLoading(false);
@@ -219,6 +221,11 @@ export default function AdminAgencySettings({ section }: Props) {
                     <Field label={t('settings.agency.invoice_number_prefix')} hint={t('settings.agency.prefixHint', { example: `${settings?.invoice_number_prefix || 'RE'}-${new Date().getFullYear()}-001` })}>
                         <input className={INPUT} value={settings?.invoice_number_prefix ?? 'RE'} onChange={e => set('invoice_number_prefix', e.target.value)} />
                     </Field>
+                    {settings?.payment_terms_days !== undefined && (
+                        <Field label={t('settings.agency.payment_terms_days')}>
+                            <input className={INPUT} type="number" min="0" max="365" value={settings.payment_terms_days} onChange={e => set('payment_terms_days', Math.min(365, Math.max(0, parseInt(e.target.value) || 0)))} />
+                        </Field>
+                    )}
                 </div>
                 <div className="mt-5">{text('footer_text', 'block', 2)}</div>
             </Group>

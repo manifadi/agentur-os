@@ -290,6 +290,7 @@ export interface ProjectInvoice {
     service_date_from?: string | null; // optionales Leistungsdatum (von)
     service_date_to?: string | null; // optionales Leistungsdatum (bis)
     invoice_date: string;
+    due_date?: string | null; // Fälligkeit, beim Festschreiben mit eingefroren. Fehlt bei älteren Rechnungen.
     invoice_contact_id?: string | null;
     signer_employee_id?: string | null; // Unterzeichner / Ansprechperson auf der Rechnung
     status: 'draft' | 'final' | 'sent' | 'canceled';
@@ -303,6 +304,31 @@ export interface ProjectInvoice {
     pdf_url?: string | null; // Pfad im 'invoices'-Storage (eingefrorenes PDF)
     pdf_sha256?: string | null;
     version: number;
+    created_at: string;
+}
+
+/** Zahlungseingang zu einer Rechnung. Negativ = Rückzahlung. */
+export interface InvoicePayment {
+    id: string;
+    invoice_id: string;
+    organization_id: string;
+    amount: number;
+    paid_on: string;
+    note?: string | null;
+    created_at: string;
+}
+
+/** Verschickte Mahnung. Betrag und Text bleiben so, wie sie verschickt wurden. */
+export interface InvoiceReminder {
+    id: string;
+    invoice_id: string;
+    organization_id: string;
+    level: 1 | 2 | 3;
+    sent_on: string;
+    due_on: string;
+    open_amount: number;
+    fee: number;
+    text: string;
     created_at: string;
 }
 
@@ -553,6 +579,7 @@ export interface AgencySettings {
     resource_planner_departments?: string[];
     default_tax_rate?: number;
     invoice_number_prefix?: string;
+    payment_terms_days?: number; // fehlt, solange invoice_payments_migration nicht lief
 }
 
 export interface OrganizationTemplate {

@@ -1,5 +1,7 @@
 import React, { useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
+import ServiceReport from './ServiceReport';
+import { registerCsv } from '../../utils/registerCsv';
 import { ChevronDown, Download } from 'lucide-react';
 import { Employee, ProjectPosition, ResourceAllocation } from '../../types';
 import { isoLocal, isoWeek, parseIsoLocal } from '../../utils/date';
@@ -13,7 +15,8 @@ type Group = 'person' | 'service';
 
 const TH = 'h-11 px-3 text-[11px] font-semibold uppercase text-text-muted whitespace-nowrap';
 
-export default function ProjectReportingTab({ jobNumber, entries: unsorted, positions, allocations, employees, onOpenRatesSidebar }: {
+export default function ProjectReportingTab({ projectTitle, jobNumber, entries: unsorted, positions, allocations, employees, onOpenRatesSidebar }: {
+    projectTitle: string;
     jobNumber: string;
     entries: ProjectEntry[];
     positions: ProjectPosition[];
@@ -22,6 +25,7 @@ export default function ProjectReportingTab({ jobNumber, entries: unsorted, posi
     onOpenRatesSidebar: () => void;
 }) {
     const { t, i18n } = useTranslation();
+    const [showReport, setShowReport] = useState(false);
     const [group, setGroup] = useState<Group>('person');
     const [limit, setLimit] = useState(PAGE_SIZE);
     const date = (iso: string) => parseIsoLocal(iso).toLocaleDateString(i18n.language, { day: '2-digit', month: '2-digit', year: '2-digit' });
@@ -56,14 +60,11 @@ export default function ProjectReportingTab({ jobNumber, entries: unsorted, posi
     }));
 
     const exportCSV = () => {
-        const num = (n: number) => n.toFixed(2).replace('.', ',');
-        // Führendes =, +, -, @ würde Excel als Formel ausführen.
-        const cell = (v: string) => `"${(/^[=+\-@]/.test(v) ? `'${v}` : v).replace(/"/g, '""')}"`;
         const rows = [
             [t('project.date'), t('resources.person'), t('project.service'), t('project.description'), t('project.hours'), t('project.rate'), t('project.value')],
-            ...entries.map(e => [date(e.date), e.employees?.name || '', e.agency_positions?.title || '', e.description || '', num(Number(e.hours) || 0), num(entryRate(e)), num(entryCost(e))]),
+            ...entries.map(e => [date(e.date), e.employees?.name || '', e.agency_positions?.title || '', e.description || '', Number(e.hours) || 0, entryRate(e), entryCost(e)]),
         ];
-        const blob = new Blob(['﻿' + rows.map(r => r.map(cell).join(';')).join('\n')], { type: 'text/csv;charset=utf-8;' });
+        const blob = new Blob([registerCsv(rows)], { type: 'text/csv;charset=utf-8;' });
         const url = URL.createObjectURL(blob);
         const a = document.createElement('a');
         a.href = url; a.download = `${jobNumber}-${isoLocal(new Date())}.csv`; a.click();
@@ -198,8 +199,10 @@ export default function ProjectReportingTab({ jobNumber, entries: unsorted, posi
 
             {entries.length > 0 && (
                 <section className="card overflow-x-auto">
-                    <div className="flex items-center justify-between gap-4 px-7 pt-6 pb-3">
-                        <h2 className="ds-title">{t('project.entries')} <span className="font-normal text-text-muted">{entries.length}</span></h2>
+                    <div className="flex flex-wrap items-center gap-3 px-7 pt-6 pb-3">
+                        <h2 className="ds-title mr-auto">{t('project.entries')} <span className="font-normal text-text-muted">{entries.length}</span></h2>
+                        <button className="btn-secondary" onClick={() => setShowReport(true)}>{t('workflows.report')}</button>
+                        {showReport && <ServiceReport entries={entries} title={[jobNumber, projectTitle].filter(Boolean).join(' · ')} onClose={() => setShowReport(false)} />}
                         <button onClick={exportCSV} className="btn-ghost"><Download size={14} /> CSV</button>
                     </div>
                     <table className="w-full min-w-[760px] text-[13px]">

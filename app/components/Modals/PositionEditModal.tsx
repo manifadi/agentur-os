@@ -1,5 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
+import PriceCalculator from '../Projects/PriceCalculator';
 import { eur } from '../Projects/documentTabShared';
 import { UNITS } from '../Projects/units';
 import Dialog, { Field } from '../UI/Dialog';
@@ -63,6 +64,9 @@ export default function PositionEditModal({ isOpen, onClose, onSave, position }:
                 {form.isExternal && <Field label={t('calc.purchase')}>{number('purchasePrice')}</Field>}
                 <Field label={t('calc.price')}>{number('unitPrice')}</Field>
             </div>
+            <PriceCalculator key={form.id + String(form.isExternal)}
+                cost={form.isExternal ? form.purchasePrice : null} price={form.unitPrice}
+                onApply={unitPrice => set({ unitPrice })} />
         </Dialog>
     );
 }

@@ -1,6 +1,7 @@
 'use client';
 
 import React, { useEffect, useMemo, useRef, useState } from 'react';
+import { useRouter, useSearchParams } from 'next/navigation';
 import { useTranslation } from 'react-i18next';
 import { toast } from 'sonner';
 import { History, ListFilter, Search } from 'lucide-react';
@@ -11,6 +12,7 @@ import { useTaskActions } from '../hooks/useTaskActions';
 import { Todo } from '../types';
 import { BUCKETS, Bucket, Task, bucketOf, collectTasks, dueLabel } from '../utils/tasks';
 import MultiSelectDropdown from '../components/Dashboard/MultiSelectDropdown';
+import TaskWeek from '../components/Tasks/TaskWeek';
 import TaskBoard from '../components/Tasks/TaskBoard';
 import TaskCreate from '../components/Tasks/TaskCreate';
 import TaskHistoryModal from '../components/Tasks/TaskHistoryModal';
@@ -21,7 +23,7 @@ import ViewSwitcher from '../components/UI/ViewSwitcher';
 
 const GROUP_LIMIT = 30;
 type Scope = 'mine' | 'given';
-type Layout = 'list' | 'board';
+type Layout = 'list' | 'board' | 'week';
 type Source = 'all' | 'project' | 'private';
 
 export default function AufgabenPage() {
@@ -95,6 +97,20 @@ export default function AufgabenPage() {
         if (startNew.current) focusCreate();
     }, [layout]);
 
+    const params = useSearchParams();
+    const router = useRouter();
+    useEffect(() => {
+        const taskId = params.get('task_id');
+        if (taskId) {
+            const task = personalTodos.find(x => x.id === taskId && x.assigned_to === me);
+            if (!task) return;
+            setSelected(task);
+        } else if (params.get('action') === 'create') {
+            focusCreate();
+        } else return;
+        router.replace('/aufgaben', { scroll: false });
+    }, [params, personalTodos, me, router]);
+
     const shown = BUCKETS.filter(b => groups[b].length > 0);
 
     return (
@@ -112,7 +128,7 @@ export default function AufgabenPage() {
                 <div className="flex flex-wrap items-center gap-2">
                     <ViewSwitcher<Layout>
                         value={layout} onChange={setLayout}
-                        options={[{ value: 'list', label: t('projects.list') }, { value: 'board', label: t('projects.board') }]}
+                        options={[{ value: 'list', label: t('projects.list') }, { value: 'board', label: t('projects.board') }, { value: 'week', label: t('workflows.week') }]}
                     />
                     <button
                         onClick={() => setShowFilters(v => !v)} aria-expanded={showFilters} title={t('projects.filter')} aria-label={t('projects.filter')}
@@ -144,7 +160,15 @@ export default function AufgabenPage() {
                 </div>
             )}
 
-            {layout === 'board' && tasks.length > 0 ? (
+            {layout === 'week' ? (
+                <>
+                    <TaskWeek tasks={tasks} render={x => (
+                        <TaskRow key={x.id} task={x} done={isDone(x)} person={employees.find(e => e.id === x.assigned_to)}
+                            onToggle={() => actions.toggle(x)} onOpen={() => setSelected(x)} />
+                    )} />
+                    <div className="card overflow-visible p-4 mt-4"><TaskCreate ref={createRef} /></div>
+                </>
+            ) : layout === 'board' && tasks.length > 0 ? (
                 <>
                     <TaskBoard groups={groups} employees={employees} isDone={isDone} onToggle={actions.toggle} onOpen={setSelected} onMove={move} />
                     <div className="card overflow-visible p-4 mt-4"><TaskCreate ref={createRef} /></div>
