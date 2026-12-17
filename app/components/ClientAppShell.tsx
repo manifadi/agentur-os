@@ -17,6 +17,7 @@ import { Toaster, toast } from 'sonner';
 import i18n from '../i18n/config';
 import { isLocale } from '../i18n/config';
 import { useTheme } from '../hooks/useTheme';
+import { validateAttendanceEntry } from '../utils/attendanceValidation';
 import { useShift } from '../hooks/useShift';
 import { findOwnEmployee } from '../utils/employee';
 import { timerSeconds } from '../utils/projectTimer';
@@ -53,6 +54,7 @@ export default function ClientAppShell({ children }: { children: React.ReactNode
     const [timeEntries, setTimeEntries] = useState<any[]>([]);
     const [attendanceToday, setAttendanceToday] = useState<AttendanceEntry[]>([]);
     const [projectTimer, setProjectTimer] = useState<ProjectTimer | null>(null);
+    const [bookingDay, setBookingDay] = useState<Date>();
     const [timerBookingOpen, setTimerBookingOpen] = useState(false);
     const [personalTodos, setPersonalTodos] = useState<Todo[]>([]);
     const [agencySettings, setAgencySettings] = useState<any>(null);
@@ -234,7 +236,7 @@ export default function ClientAppShell({ children }: { children: React.ReactNode
         const { data } = await supabase.from('attendance_entries')
             .select('*')
             .eq('employee_id', employeeId)
-            .or(`clock_in.gte.${todayStart.toISOString()},clock_out.is.null`)
+            .or(`clock_out.gte.${todayStart.toISOString()},clock_out.is.null`)
             .order('clock_in', { ascending: true });
         if (data) setAttendanceToday(data as AttendanceEntry[]);
     }, []);
@@ -273,14 +275,33 @@ export default function ClientAppShell({ children }: { children: React.ReactNode
         return true;
     }, [orgId, currentUser?.id, attendanceToday, fetchAttendanceToday]);
 
-    const clockOut = useCallback(async (): Promise<boolean> => {
+    const clockOut = useCallback(async (at?: Date): Promise<boolean> => {
         const empId = currentUser?.id;
         const open = attendanceToday.find(a => !a.clock_out);
         if (!empId || !open) return false;
+        const end = at ?? new Date();
+        if (at) {
+            const validation = validateAttendanceEntry({
+                draft: { clockIn: new Date(open.clock_in), clockOut: end },
+                editingId: open.id, existing: attendanceToday,
+            });
+            if (validation) { toast.error(validation); return false; }
+            // The daily list omits closed intervals from previous days.
+            const { data: overlaps, error: checkError } = await supabase.from('attendance_entries')
+                .select('id').eq('employee_id', empId).neq('id', open.id)
+                .lt('clock_in', end.toISOString()).or(`clock_out.gt.${open.clock_in},clock_out.is.null`).limit(1);
+            if (checkError) { toast.error(i18n.t('clock.outError')); return false; }
+            if (overlaps?.length) { toast.error(i18n.t('shiftUi.overlap')); return false; }
+        }
         const { error } = await supabase.from('attendance_entries')
-            .update({ clock_out: new Date().toISOString() })
-            .eq('id', open.id);
-        if (error) { toast.error(i18n.t('clock.outError')); return false; }
+            .update({ clock_out: end.toISOString() })
+            .eq('employee_id', empId).eq('id', open.id).eq('clock_in', open.clock_in)
+            .is('clock_out', null).select('id').single();
+        if (error) {
+            toast.error(i18n.t('clock.outError'));
+            await fetchAttendanceToday(empId);
+            return false;
+        }
         await fetchAttendanceToday(empId);
         return true;
     }, [currentUser?.id, attendanceToday, fetchAttendanceToday]);
@@ -299,12 +320,14 @@ export default function ClientAppShell({ children }: { children: React.ReactNode
         if (!error) setProjectTimer((data as ProjectTimer) ?? null);
     }, []);
 
-    const pauseProjectTimer = useCallback(async () => {
-        if (!projectTimer?.started_at) return;
-        const next = { started_at: null, accumulated_seconds: timerSeconds(projectTimer) };
-        const { error } = await supabase.from('project_timers').update(next).eq('id', projectTimer.id);
-        if (error) { toast.error(i18n.t('timer.pauseError')); return; }
+    const pauseProjectTimer = useCallback(async (at?: Date) => {
+        if (!projectTimer?.started_at) return true;
+        const next = { started_at: null, accumulated_seconds: timerSeconds(projectTimer, at?.getTime()) };
+        const { error } = await supabase.from('project_timers').update(next).eq('id', projectTimer.id)
+            .eq('started_at', projectTimer.started_at).select('id').single();
+        if (error) { toast.error(i18n.t('timer.pauseError')); return false; }
         setProjectTimer({ ...projectTimer, ...next });
+        return true;
     }, [projectTimer]);
 
     const startProjectTimer = useCallback(async (projectId: string) => {
@@ -351,10 +374,10 @@ export default function ClientAppShell({ children }: { children: React.ReactNode
         return ok;
     }, [shift, projectTimer]);
 
-    const stopShift = useCallback(async () => {
-        const ok = await shift.stopShift();
-        if (ok && projectTimer) {
-            await pauseProjectTimer();
+    const stopShift = useCallback(async (at?: Date) => {
+        const ok = await shift.stopShift(at);
+        if (ok && projectTimer && await pauseProjectTimer(at)) {
+            setBookingDay(at);
             setTimerBookingOpen(true);
         }
         return ok;
@@ -856,7 +879,7 @@ export default function ClientAppShell({ children }: { children: React.ReactNode
                     )}
 
                     <main
-                        className={`flex-1 flex flex-col min-w-0 overflow-y-auto overflow-x-hidden relative transition-all duration-300 ${pathname?.startsWith('/admin') || isChromeless ? '' : (isSidebarExpanded ? 'pl-[232px]' : 'pl-[72px]')}`}
+                        className={`flex-1 flex flex-col min-w-0 overflow-y-auto overflow-x-hidden relative transition-all duration-300 ${pathname?.startsWith('/admin') || isChromeless ? '' : (isSidebarExpanded ? 'pt-14 md:pt-0 md:pl-[232px]' : 'pt-14 md:pt-0 md:pl-[72px]')}`}
                         style={{ background: 'var(--bg-app)' }}
                     >
                         {children}
@@ -867,9 +890,11 @@ export default function ClientAppShell({ children }: { children: React.ReactNode
                     <TimerBookingModal
                         isOpen={timerBookingOpen}
                         timer={projectTimer}
-                        onClose={() => setTimerBookingOpen(false)}
+                        defaultDate={bookingDay}
+                        onClose={() => { setTimerBookingOpen(false); setBookingDay(undefined); }}
                         onDone={() => {
                             setTimerBookingOpen(false);
+                            setBookingDay(undefined);
                             setProjectTimer(null);
                             fetchTimeEntries(currentUser.id);
                         }}

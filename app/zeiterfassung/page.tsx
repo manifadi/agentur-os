@@ -1,14 +1,15 @@
 'use client';
 
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCreateShortcut } from '../hooks/useCreateShortcut';
 import { useTranslation } from 'react-i18next';
 import { toast } from 'sonner';
-import { Pause, Play, Square } from 'lucide-react';
+import ClockBox from '../components/TimeTracking/ClockBox';
 import { useApp } from '../context/AppContext';
 import { supabase } from '../supabaseClient';
 import { TimeEntry } from '../types';
 import { addDays, isoLocal, isoWeek, mondayOf } from '../utils/date';
-import { attendanceHours } from '../utils/reporting';
+import { clockSummary } from '../utils/clockSummary';
 import { useNow } from '../hooks/useNow';
 import { usePageTitle } from '../hooks/usePageTitle';
 import { dayCapacity, fmtHours } from '../components/ResourcePlanner/shared';
@@ -22,13 +23,14 @@ export default function ZeiterfassungPage() {
     usePageTitle(t('time.title'));
     const {
         currentUser, projects, attendanceToday, openAttendance,
-        shiftStatus, startShift, pauseShift, resumeShift, stopShift, projectTimer,
+        shiftStatus, projectTimer,
     } = useApp();
 
     const [date, setDate] = useState(() => new Date());
     const [entries, setEntries] = useState<TimeEntry[]>([]); // ganze sichtbare Woche
     const [modalOpen, setModalOpen] = useState(false);
     const [editing, setEditing] = useState<TimeEntry | null>(null);
+    useCreateShortcut(() => { setEditing(null); setModalOpen(true); });
     const [deleteId, setDeleteId] = useState<string | null>(null);
 
     const from = isoLocal(mondayOf(date));
@@ -74,11 +76,11 @@ export default function ZeiterfassungPage() {
     // Arbeitszeit von heute gegen gebuchte Projektzeit: zeigt, was noch fehlt.
     const now = useNow(!!openAttendance);
     const todayIso = isoLocal(new Date(now));
-    const sessions = attendanceToday.filter(a => isoLocal(new Date(a.clock_in)) === todayIso || !a.clock_out);
-    const worked = sessions.reduce((s, a) => s + attendanceHours(a, new Date(now)), 0);
+    const { seconds, review } = clockSummary(attendanceToday, now);
+    const worked = seconds / 3600;
     const booked = sumOf(todayIso);
     const open = Math.round((worked - booked) * 10) / 10;
-    const since = sessions[0] && new Date(sessions[0].clock_in).toLocaleTimeString('de-AT', { hour: '2-digit', minute: '2-digit' });
+    const since = openAttendance && new Date(openAttendance.clock_in).toLocaleTimeString('de-AT', { hour: '2-digit', minute: '2-digit' });
 
     const confirmDelete = async () => {
         const id = deleteId;
@@ -132,25 +134,16 @@ export default function ZeiterfassungPage() {
                     <span className={`w-2 h-2 rounded-full ${shiftStatus === 'running' ? 'bg-success' : shiftStatus === 'paused' ? 'bg-warning' : 'bg-text-placeholder'}`} />
                     <div className="flex-1 min-w-[200px]">
                         <div className="text-[13px] font-medium text-text-primary">
-                            {shiftStatus === 'running' ? t('clock.running', { time: since }) : t(shiftStatus === 'paused' ? 'clock.paused' : 'clock.idle')}
+                            {review ? t('shiftUi.title') : shiftStatus === 'running' ? t('clock.running', { time: since }) : t(shiftStatus === 'paused' ? 'clock.paused' : 'clock.idle')}
                         </div>
-                        {worked > 0 && (
+                        {!review && worked > 0 && (
                             <div className="text-[12px] text-text-muted mt-0.5">
                                 {t('clock.booked', { booked: fmtHours(booked), worked: fmtHours(Math.round(worked * 10) / 10) })}
                                 {open >= 0.25 && <span className="text-warning-text"> · {t('clock.open', { hours: fmtHours(open) })}</span>}
                             </div>
                         )}
                     </div>
-                    {shiftStatus === 'idle' ? (
-                        <button onClick={() => startShift()} className="btn-secondary h-9"><Play size={12} fill="currentColor" /> {t('clock.in')}</button>
-                    ) : (
-                        <div className="flex gap-2">
-                            <button onClick={shiftStatus === 'running' ? pauseShift : resumeShift} className="btn-secondary h-9 py-0">
-                                {shiftStatus === 'running' ? <><Pause size={12} fill="currentColor" /> {t('clock.pause')}</> : <><Play size={12} fill="currentColor" /> {t('clock.resume')}</>}
-                            </button>
-                            <button onClick={stopShift} className="btn-secondary h-9 py-0"><Square size={11} fill="currentColor" /> {t('clock.out')}</button>
-                        </div>
-                    )}
+                    <ClockBox inline />
                 </div>
             )}
 

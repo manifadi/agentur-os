@@ -379,7 +379,13 @@ export default function ProjectDetail({ project, employees, onClose, onUpdatePro
                 </div>
             </header>
 
-            <div role="tablist" className="flex gap-7 mb-8 overflow-x-auto overflow-y-hidden border-b border-default">
+            <select className="input-field md:hidden mb-5" aria-label={t('projects.project')}
+                value={activeTab} onChange={e => openTab(e.target.value as ProjectTab)}>
+                {TABS.map(tab => <option key={tab} value={tab}>
+                    {t(`project.tab.${tab}`)}{tab === 'aufgaben' && openTodos > 0 ? ' (' + openTodos + ')' : ''}
+                </option>)}
+            </select>
+            <div role="tablist" className="hidden md:flex gap-7 mb-8 overflow-x-auto overflow-y-hidden border-b border-default">
                 {TABS.map(tab => (
                     <button key={tab} role="tab" aria-selected={activeTab === tab} onClick={() => openTab(tab)} className={`tab-line ${activeTab === tab ? 'active' : ''}`}>
                         {t(`project.tab.${tab}`)}

@@ -64,7 +64,7 @@ export default function PeriodNavigator({
             <button
                 type="button"
                 onClick={onPrev}
-                title={prevTitle}
+                title={prevTitle} aria-label={prevTitle}
                 className={`${padding} rounded-[6px] transition-colors`}
                 style={{ color: 'var(--text-secondary)' }}
                 onMouseEnter={e => (e.currentTarget.style.background = 'var(--bg-hover)')}
@@ -93,7 +93,7 @@ export default function PeriodNavigator({
             <button
                 type="button"
                 onClick={onNext}
-                title={nextTitle}
+                title={nextTitle} aria-label={nextTitle}
                 className={`${padding} rounded-[6px] transition-colors`}
                 style={{ color: 'var(--text-secondary)' }}
                 onMouseEnter={e => (e.currentTarget.style.background = 'var(--bg-hover)')}

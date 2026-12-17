@@ -12,9 +12,10 @@ import TimeEntryModal from '../Modals/TimeEntryModal';
 
 // Macht aus dem laufenden Projekt-Timer einen Zeiteintrag. Schließen ohne
 // Speichern lässt den Timer unberührt, es geht also nie Zeit verloren.
-export default function TimerBookingModal({ isOpen, timer, onClose, onDone }: {
+export default function TimerBookingModal({ isOpen, timer, onClose, onDone, defaultDate }: {
     isOpen: boolean;
     timer: ProjectTimer;
+    defaultDate?: Date;
     onClose: () => void;
     onDone: () => void;
 }) {
@@ -44,6 +45,7 @@ export default function TimerBookingModal({ isOpen, timer, onClose, onDone }: {
                 currentUser={currentUser}
                 projects={projects}
                 preselectedProject={snapshot.project}
+                defaultDate={defaultDate}
                 prefillHours={snapshot.hours}
                 onEntryCreated={endTimer}
                 secondaryAction={{ label: t('timer.discard'), onClick: () => setConfirmDiscard(true) }}

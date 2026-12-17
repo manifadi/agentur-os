@@ -1,94 +1,89 @@
 'use client';
 
-import React, { useMemo, useState } from 'react';
+import React, { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { toast } from 'sonner';
 import { useApp } from '../../context/AppContext';
 import { supabase } from '../../supabaseClient';
 import { AttendanceEntry } from '../../types';
 import { validateAttendanceEntry } from '../../utils/attendanceValidation';
-import { isoLocal } from '../../utils/date';
+import { addDays, isoLocal } from '../../utils/date';
+import Dialog, { Field } from '../UI/Dialog';
 
-const hhmm = (d: Date) => `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`;
+const hhmm = (d: Date) => String(d.getHours()).padStart(2, '0') + ':' + String(d.getMinutes()).padStart(2, '0');
 
-// Beginn der Arbeitszeit von Hand setzen, direkt in der Stempeluhr der Seitenleiste.
-// mode "start": einstempeln mit früherem Beginn (Einstempeln vergessen).
-// mode "edit":  Beginn einer bestehenden Session korrigieren.
-// Die DB vermerkt beides als Korrektur (Trigger mark_attendance_correction).
 export default function ClockStartForm({ mode, entry, onDone }: {
-    mode: 'start' | 'edit';
-    entry?: AttendanceEntry | null;
-    onDone: () => void;
+    mode: 'start' | 'edit' | 'end'; entry?: AttendanceEntry; onDone: () => void;
 }) {
-    const { t } = useTranslation();
-    const { attendanceToday, startShift, refreshAttendance } = useApp();
-    const initial = mode === 'edit' && entry ? new Date(entry.clock_in) : new Date();
-    const [time, setTime] = useState(hhmm(initial));
+    const { t, i18n } = useTranslation();
+    const { attendanceToday, startShift, stopShift, refreshAttendance, currentUser, projectTimer } = useApp();
+    const [initial] = useState(() => entry ? new Date(entry.clock_in) : new Date());
+    const ending = mode === 'end';
+    const [day, setDay] = useState(isoLocal(initial));
+    const [raw, setTime] = useState(ending ? '' : hhmm(initial));
+    const time = raw.replace(/^(\d{1,2}):?(\d{2})$/, (_, h, m) => h.padStart(2, '0') + ':' + m);
     const [busy, setBusy] = useState(false);
-
-    // Datum bleibt das der Session (bzw. heute) — korrigiert wird nur die Uhrzeit.
-    const day = isoLocal(initial);
-    const clockIn = useMemo(() => new Date(`${day}T${time || '00:00'}`), [day, time]);
-
-    const error = useMemo(() => {
-        if (!time) return null;
-        return validateAttendanceEntry({
-            draft: { clockIn, clockOut: mode === 'edit' && entry?.clock_out ? new Date(entry.clock_out) : null },
-            existing: attendanceToday,
-            editingId: mode === 'edit' ? entry?.id ?? null : null,
-        });
-    }, [clockIn, time, mode, entry, attendanceToday]);
-
-    const unchanged = mode === 'edit' && time === hhmm(initial);
-    const canSave = !!time && !error && !busy && !unchanged;
-
-    const save = async (e: React.FormEvent) => {
-        e.preventDefault();
+    const chosen = new Date(day + 'T' + time);
+    const clockIn = ending ? initial : chosen;
+    const clockOut = ending ? chosen : entry?.clock_out ? new Date(entry.clock_out) : null;
+    const stale = entry && !attendanceToday.some(a => a.id === entry.id && a.clock_in === entry.clock_in && a.clock_out === entry.clock_out);
+    const error = stale ? t('shiftUi.changed') : !time || !day ? null
+        : hhmm(chosen) !== time || isoLocal(chosen) !== day ? t('shiftUi.invalid')
+        : validateAttendanceEntry({ draft: { clockIn, clockOut }, existing: attendanceToday, editingId: entry?.id });
+    const minutes = Math.round((+chosen - +initial) / 60000);
+    const canSave = !!day && !!time && !error && !busy && (mode !== 'edit' || time !== hhmm(initial));
+    const save = async () => {
         if (!canSave) return;
         setBusy(true);
         try {
             if (mode === 'start') {
                 if (await startShift(clockIn)) onDone();
-                return;
+            } else if (ending) {
+                if (await stopShift(chosen)) onDone();
+            } else if (entry && currentUser) {
+                let query = supabase.from('attendance_entries').update({ clock_in: clockIn.toISOString() })
+                    .eq('employee_id', currentUser.id).eq('id', entry.id).eq('clock_in', entry.clock_in);
+                query = entry.clock_out ? query.eq('clock_out', entry.clock_out) : query.is('clock_out', null);
+                const result = await query.select('id').single();
+                await refreshAttendance();
+                if (result.error) { toast.error(t('clock.entry.saveError')); return; }
+                toast.success(t('clock.correct.saved'));
+                onDone();
             }
-            if (!entry) return;
-            const { error: dbError } = await supabase.from('attendance_entries')
-                .update({ clock_in: clockIn.toISOString() })
-                .eq('id', entry.id);
-            if (dbError) { toast.error(t('clock.entry.saveError')); return; }
-            await refreshAttendance();
-            toast.success(t('clock.correct.saved'));
-            onDone();
-        } finally {
-            setBusy(false);
-        }
+        } catch { toast.error(t('clock.entry.saveError')); }
+        finally { setBusy(false); }
     };
-
     return (
-        <form onSubmit={save} className="px-3 py-2.5 clock-box-divider">
-            <label className="block text-[11px] clock-box-muted mb-1.5" htmlFor="clock-start-time">
-                {t(mode === 'start' ? 'clock.correct.startedAt' : 'clock.correct.changeStart')}
-            </label>
-            <div className="flex items-center gap-2">
-                <input
-                    id="clock-start-time"
-                    type="time"
-                    autoFocus
-                    value={time}
-                    onChange={e => setTime(e.target.value)}
-                    onKeyDown={e => { if (e.key === 'Escape') onDone(); }}
-                    className="clock-box-input flex-1 min-w-0 tabular-nums"
-                />
-                <button type="submit" disabled={!canSave} className="clock-box-btn w-auto px-2.5 text-[11px] font-semibold">
-                    {t(mode === 'start' ? 'clock.in' : 'common.save')}
-                </button>
-                <button type="button" onClick={onDone} className="clock-box-btn w-auto px-2.5 text-[11px]">
-                    {t('common.cancel')}
-                </button>
-            </div>
-            {error
-                ? <p className="mt-1.5 text-[11px] text-danger">{error}</p>
-                : <p className="mt-1.5 text-[11px] clock-box-muted">{t('clock.correct.hint')}</p>}
-        </form>
+        <Dialog title={t(ending ? 'shiftUi.end' : mode === 'start' ? 'clock.correct.startedEarlier' : 'clock.correct.changeStart')}
+            width={408} onClose={onDone} onSubmit={save} dismissable={!busy} className="space-y-4"
+            footer={<>
+                <button type="button" className="btn-ghost px-3" disabled={busy} onClick={onDone}>{t('common.cancel')}</button>
+                <button type="submit" className="btn-dark" disabled={!canSave}>{t(ending ? 'clock.out' : mode === 'start' ? 'clock.in' : 'common.save')}</button>
+            </>}>
+            <p className="text-sm text-text-secondary">
+                {entry ? t('shiftUi.original', { start: initial.toLocaleString(i18n.language, { dateStyle: 'medium', timeStyle: 'short' }) }) : initial.toLocaleDateString(i18n.language, { dateStyle: 'long' })}
+            </p>
+            {ending && <Field label={t('shiftUi.endDate')}>
+                <input type="date" className="input-field" min={isoLocal(initial)} max={isoLocal(new Date(Math.min(Date.now(), +addDays(initial, 1))))}
+                    value={day} onChange={e => setDay(e.target.value)} />
+            </Field>}
+            <Field label={t(ending ? 'clock.entry.end' : 'clock.entry.start')}>
+                <input autoFocus type="text" inputMode="numeric" autoComplete="off" placeholder="08:30" required maxLength={5}
+                    value={raw} onFocus={e => e.currentTarget.select()} onBlur={() => setTime(time)}
+                    onChange={e => setTime(e.target.value.replace(/[^0-9:]/g, ''))} className="input-field !text-[18px] tabular-nums" />
+            </Field>
+            {!ending && <div className="flex flex-wrap gap-2">
+                {[-15, -5, 5, 15].map(n => {
+                    const next = new Date(+chosen + n * 60000);
+                    return <button key={n} type="button" className="btn-secondary !px-2" disabled={!time || isoLocal(next) !== day || +next > Date.now()}
+                        onClick={() => setTime(hhmm(next))}>{n > 0 ? '+' : '−'}{Math.abs(n)} min</button>;
+                })}
+            </div>}
+            {error ? <p role="alert" className="text-[13px] text-danger-text">{error}</p> :
+                <div role="status" className="text-[13px] text-text-muted">
+                    {ending && day && time && <p className="font-semibold text-text-primary">{t('shiftUi.duration', { hours: Math.floor(minutes / 60), minutes: minutes % 60 })}</p>}
+                    {ending ? t(projectTimer?.started_at ? 'shiftUi.timerEnd' : 'shiftUi.endHint') : t('clock.correct.hint')}
+                </div>}
+        </Dialog>
     );
 }

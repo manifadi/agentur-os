@@ -24,7 +24,7 @@ interface AppContextType {
     startShift: (startAt?: Date) => Promise<boolean>;
     pauseShift: () => Promise<boolean>;
     resumeShift: () => Promise<boolean>;
-    stopShift: () => Promise<boolean>;
+    stopShift: (at?: Date) => Promise<boolean>;
     /** Stempel-Sessions neu laden, z. B. nach einer Korrektur. */
     refreshAttendance: () => Promise<void>;
 

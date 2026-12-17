@@ -672,7 +672,7 @@ export default function ProjectInvoiceTab({ project, agencySettings, templates, 
                                                     {inv.status === 'draft'
                                                         ? <span className="block text-[14px] font-semibold tabular-nums text-text-primary whitespace-nowrap">{num}</span>
                                                         : <button type="button" onClick={() => setPanelId(inv.id)} className="block text-[14px] font-semibold tabular-nums text-text-primary whitespace-nowrap hover:underline">{num}</button>}
-                                                    <span className="block text-[12px] text-text-muted">{inv.billed_data.title}</span>
+                                                    <span className="block text-[12px] text-text-muted">{inv.billed_data?.title || project.title}</span>
                                                 </td>
                                                 <td className="px-3 tabular-nums whitespace-nowrap text-text-secondary">{new Date(inv.invoice_date).toLocaleDateString(i18n.language, { day: '2-digit', month: '2-digit', year: 'numeric' })}</td>
                                                 <td className="px-3">

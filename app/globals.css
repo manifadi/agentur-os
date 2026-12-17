@@ -1224,7 +1224,7 @@ body {
 
 
 @media (prefers-reduced-motion: no-preference) and (any-hover: hover) and (any-pointer: fine) {
-  button:is(.btn-dark,.btn-primary):enabled:not(:focus-visible):not(:active):hover {
+  :is(button:enabled,a.side-item)[style*="--vela-x"]:not(:focus-visible):not(:active):hover {
     translate: var(--vela-x, 0px) var(--vela-y, 0px);
   }
 }
@@ -1304,4 +1304,43 @@ body {
   .service-print { display: block; }
   .service-print tr { break-inside: avoid; }
   .service-print h1 { color: inherit; }
+}
+
+.vela-tooltip {
+  position: fixed;
+  pointer-events: none;
+  z-index: 9999;
+  width: max-content;
+  max-width: min(280px, calc(100vw - 16px));
+  background: var(--ink-surface);
+  color: var(--ink-text);
+  overflow-wrap: anywhere;
+  @apply rounded-lg shadow-lg px-3 py-2 text-[12px] font-medium leading-snug;
+}
+.clock-action {
+  @apply inline-flex items-center gap-1 justify-center whitespace-nowrap font-semibold rounded-lg min-h-[36px] text-[12px] px-2 transition-all;
+  background: var(--ink-surface-raised);
+  color: var(--ink-text);
+}
+.clock-action:hover { filter: brightness(1.25); }
+.clock-action:disabled { opacity: .5; }
+@media (prefers-reduced-motion: no-preference) {
+  button:where(.side-icon-btn,.filter-pill,.segmented-control-item,.btn-ghost,.btn-secondary),
+  a.side-item { transition: translate .14s ease-out, background-color .15s, color .15s; }
+  .clock-action:active { scale: .97; }
+}
+@media (max-width: 767px) {
+  .page-head .side-icon-btn, .clock-action { min-height: 40px; }
+  .page-head .side-icon-btn { min-width: 40px; }
+}
+@media (max-height: 600px) {
+  aside:has(.clock-box) { overflow-y: auto; }
+  aside:has(.clock-box) > nav { flex: none; }
+}
+
+/* Actions that normally appear on row hover must stay reachable on touch. */
+@media (hover: none), (pointer: coarse) {
+  :is(button, [role="button"], span:has(> button), div:has(> button)).opacity-0[class*="group-hover"] {
+    opacity: 1;
+  }
 }

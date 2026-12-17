@@ -27,9 +27,21 @@ export default function Dialog({ title, onClose, onSubmit, footer, width = 480, 
 
     useEffect(() => {
         const onKey = (e: KeyboardEvent) => {
-            if (e.key !== 'Escape' || e.defaultPrevented) return;
+            if ((e.key !== 'Escape' && e.key !== 'Tab') || e.defaultPrevented) return;
             const open = Array.from(document.querySelectorAll('[aria-modal="true"]'));
             if (open[open.length - 1] !== box.current) return;
+            if (e.key === 'Tab' && box.current) {
+                const controls = Array.from(box.current.querySelectorAll<HTMLElement>(
+                    'a[href],button:enabled,input:enabled,textarea:enabled,select:enabled,[tabindex="0"],summary'
+                )).filter(el => el.tabIndex >= 0 && el.getClientRects().length);
+                const first = controls[0], last = controls[controls.length - 1];
+                if (!first) return;
+                if (!box.current.contains(document.activeElement) || document.activeElement === (e.shiftKey ? first : last)) {
+                    e.preventDefault();
+                    (e.shiftKey ? last : first).focus();
+                }
+                return;
+            }
             e.preventDefault();
             if (state.current.dismissable) state.current.onClose();
         };

@@ -2,7 +2,7 @@ import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { useRouter } from 'next/navigation';
 import { useTranslation } from 'react-i18next';
-import { CalendarDays, FolderOpen, CheckSquare, Clock, FileText, Plus, Search } from 'lucide-react';
+import { CalendarDays, FolderOpen, Settings, ChartNoAxesCombined, Users, Receipt, Home, Building2, Umbrella, CheckSquare, Clock, FileText, Plus, Search } from 'lucide-react';
 import { useApp } from '../context/AppContext';
 import { spaLinkClick } from '../lib/navlink';
 import { supabase } from '../supabaseClient';
@@ -75,12 +75,23 @@ export default function GlobalSearch() {
         const q = query.trim().replace(/^>\s*/, '').toLowerCase();
         const shortcuts = [
             { key: 'new', href: '/uebersicht?action=create', title: t('search.newProject'), icon: iconBox(Plus) },
-            { key: 'time', href: '/zeiterfassung', title: t('search.bookTime'), icon: iconBox(Clock) },
+            { key: 'time', href: '/zeiterfassung?action=create', title: t('search.bookTime'), sub: t('time.log'), icon: iconBox(Clock) },
+            { key: 'create-event', href: '/kalender?action=create', title: t('calendar.event'), icon: iconBox(CalendarDays) },
+            { key: 'create-client', href: '/clients?action=create', title: t('clients.new'), icon: iconBox(Building2) },
+            { key: 'request', href: '/abwesenheiten?action=create', title: t('shiftUi.request'), icon: iconBox(Umbrella) },
+            { key: 'time-view', href: '/zeiterfassung', title: t('nav.timeTracking'), icon: iconBox(Clock) },
             { key: 'tasks', href: '/aufgaben', title: t('search.myTasks'), icon: iconBox(CheckSquare) },
             { key: 'create-task', href: '/aufgaben?action=create', title: t('tasks.create'), icon: iconBox(Plus) },
             { key: 'projects', href: '/uebersicht', title: t('projects.title'), icon: iconBox(FolderOpen) },
+            { key: 'home', href: '/dashboard', title: t('nav.dashboard'), icon: iconBox(Home) },
+            { key: 'clients', href: '/clients', title: t('nav.clients'), icon: iconBox(Building2) },
+            { key: 'resources', href: '/ressourcen', title: t('nav.resources'), icon: iconBox(Users) },
+            { key: 'invoices', href: '/rechnungen', title: t('nav.invoicesRegister'), icon: iconBox(Receipt) },
+            { key: 'absences', href: '/abwesenheiten', title: t('nav.absences'), icon: iconBox(Umbrella) },
+            { key: 'reporting', href: '/reporting', title: t('nav.reporting'), icon: iconBox(ChartNoAxesCombined) },
+            { key: 'settings', href: '/einstellungen', title: t('nav.settings'), icon: iconBox(Settings) },
             { key: 'calendar', href: '/kalender', title: t('nav.calendar'), icon: iconBox(CalendarDays) },
-        ].filter(item => item.title.toLowerCase().includes(q));
+        ].filter(item => [item.title, item.sub].join(' ').toLowerCase().includes(q));
         const actions = { label: t('workflows.shortcuts'), hits: shortcuts };
         if (!q || commandsOnly) return shortcuts.length ? [actions] : [];
         const foundClients = clients.filter(c => c.name.toLowerCase().includes(q));
@@ -118,7 +129,7 @@ export default function GlobalSearch() {
             <div role="dialog" aria-modal="true" aria-label={t('nav.search')} onKeyDown={onKeyDown} className="w-full max-w-[600px] rounded-2xl bg-surface border border-default shadow-2xl overflow-hidden">
                 <div className="flex items-center gap-3 px-6 h-16 border-b border-default">
                     <Search size={18} className="text-text-muted shrink-0" />
-                    <input autoFocus value={query} onChange={e => setQuery(e.target.value)} placeholder={t('search.placeholder')} aria-label={t('search.placeholder')} className="flex-1 min-w-0 bg-transparent border-none outline-none focus:ring-0 p-0 text-[16px] text-text-primary placeholder:text-text-placeholder" />
+                    <input autoFocus value={query} onChange={e => setQuery(e.target.value)} placeholder={t('shiftUi.search')} aria-label={t('shiftUi.search')} className="flex-1 min-w-0 bg-transparent border-none outline-none focus:ring-0 p-0 text-[16px] text-text-primary placeholder:text-text-placeholder" />
                 </div>
                 <div ref={list} className="max-h-[56vh] overflow-y-auto p-3">
                     {groups.map((group, g) => (

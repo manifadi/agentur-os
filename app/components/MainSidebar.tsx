@@ -1,11 +1,12 @@
 'use client';
 
 import React, { useMemo, useRef, useState } from 'react';
+import { usePathname } from 'next/navigation';
 import Link from 'next/link';
 import { useTranslation } from 'react-i18next';
 import {
     BarChart3, Building2, CalendarDays, CheckSquare, ChevronsUpDown, Clock, Folder, Home,
-    LogOut, PanelLeftClose, PanelLeftOpen, Receipt, Search, Settings as SettingsIcon, Table2, Umbrella,
+    Menu, X, LogOut, PanelLeftClose, PanelLeftOpen, Receipt, Search, Settings as SettingsIcon, Table2, Umbrella,
 } from 'lucide-react';
 import { AgencySettings, Employee, SidebarItemId, ALL_SIDEBAR_ITEMS, visibleSidebarItems } from '../types';
 import { useApp } from '../context/AppContext';
@@ -69,10 +70,38 @@ function NavItem({ href, icon: Icon, label, active, badge, expanded }: {
 }
 
 export default function MainSidebar({
-    currentView, isSidebarExpanded: expanded, setIsSidebarExpanded, agencySettings, onLogout, activeUser,
+    currentView, isSidebarExpanded: desktopExpanded, setIsSidebarExpanded, agencySettings, onLogout, activeUser,
 }: MainSidebarProps) {
     const { t } = useTranslation();
     const { projects, personalTodos } = useApp();
+    const [drawer, setDrawer] = useState(false);
+    const [mobile, setMobile] = useState(false);
+    const path = usePathname();
+    const expanded = mobile || desktopExpanded;
+    const menuButton = useRef<HTMLButtonElement>(null);
+    const sidebar = useRef<HTMLElement>(null);
+    React.useEffect(() => {
+        const media = matchMedia('(max-width: 767px)');
+        const sync = () => { setMobile(media.matches); setDrawer(false); };
+        sync();
+        media.addEventListener('change', sync);
+        return () => media.removeEventListener('change', sync);
+    }, []);
+    React.useEffect(() => { setDrawer(false); }, [path]);
+    React.useEffect(() => {
+        if (!drawer) return;
+        const main = document.querySelector('main');
+        main?.setAttribute('inert', '');
+        sidebar.current?.focus();
+        const key = (e: KeyboardEvent) => {
+            if (e.key === 'Escape' && !document.querySelector('[aria-modal=true]')) {
+                setDrawer(false);
+                menuButton.current?.focus();
+            }
+        };
+        document.addEventListener('keydown', key);
+        return () => { main?.removeAttribute('inert'); document.removeEventListener('keydown', key); };
+    }, [drawer]);
     const switcherRef = useRef<HTMLButtonElement>(null);
     const [switcherOpen, setSwitcherOpen] = useState(false);
     const [confirmLogout, setConfirmLogout] = useState(false);
@@ -95,11 +124,20 @@ export default function MainSidebar({
         .map(i => ({ id: i.id, label: t(NAV[i.id].i18n), href: i.href, icon: NAV[i.id].icon }));
 
     const company = agencySettings?.company_name || 'Vela';
-    const toggleLabel = t(expanded ? 'nav.collapse' : 'nav.expand');
+    const toggleLabel = t(mobile ? 'common.close' : expanded ? 'nav.collapse' : 'nav.expand');
 
     return (
-        <aside
-            className={`fixed left-0 top-0 bottom-0 flex flex-col z-50 transition-all duration-300 ${expanded ? 'w-[232px]' : 'w-[72px]'}`}
+        <>
+        <div className="md:hidden fixed inset-x-0 top-0 z-40 h-14 bg-surface border-b border-default flex items-center px-3 gap-2">
+            <button type="button" ref={menuButton} aria-label={t('shiftUi.menu')} aria-expanded={drawer} className="side-icon-btn !w-10 !h-10" onClick={() => setDrawer(true)}><Menu size={19} /></button>
+            <span className="flex-1 truncate font-semibold">{t(currentView === 'settings' ? 'nav.settings' : NAV[currentView]?.i18n ?? 'nav.dashboard')}</span>
+            <button className="side-icon-btn !w-10 !h-10" aria-label={t('nav.search')} onClick={() => window.dispatchEvent(new CustomEvent('agentur-os-open-search'))}><Search size={18}/></button>
+            <div className="w-10"><ClockBox compact /></div>
+        </div>
+        {drawer && <div className="fixed inset-0 z-50 bg-black/40 md:hidden" onClick={() => setDrawer(false)} />}
+        <aside ref={sidebar} tabIndex={-1}
+            onClick={e => { if (mobile && (e.target as Element).closest('a[href]')) setDrawer(false); }}
+            className={`fixed left-0 top-0 bottom-0 ${drawer ? 'flex' : 'hidden md:flex'} flex-col z-50 transition-all duration-300 outline-none ${expanded ? 'w-[232px]' : 'w-[72px]'}`}
             style={{ background: 'var(--sidebar-bg)', borderRight: '1px solid var(--sidebar-border)' }}
         >
             <div className="px-3 pt-3.5 pb-2 shrink-0 space-y-2.5">
@@ -107,7 +145,7 @@ export default function MainSidebar({
                     ref={switcherRef}
                     type="button"
                     onClick={() => setSwitcherOpen(o => !o)}
-                    title={t('nav.switchOrg')}
+                    title={t('nav.switchOrg')} aria-label={t('nav.switchOrg')}
                     className={`w-full flex items-center gap-2.5 rounded-xl p-1 hover:bg-hover transition-colors ${expanded ? '' : 'justify-center'}`}
                 >
                     <span
@@ -141,7 +179,7 @@ export default function MainSidebar({
                 </button>
             </div>
 
-            <nav className={`flex-1 min-h-0 px-2.5 pb-3 scrollbar-none ${expanded ? 'overflow-y-auto overflow-x-hidden' : 'overflow-visible'}`}>
+            <nav className={`flex-1 min-h-0 px-2.5 pb-3 scrollbar-none overflow-y-auto overflow-x-hidden`}>
                 {GROUPS.map(group => {
                     const items = visible.filter(id => NAV[id]?.group === group.id);
                     if (!items.length) return null;
@@ -188,8 +226,8 @@ export default function MainSidebar({
                     {expanded && (
                         <div className="flex-1 min-w-0 text-[14px] font-semibold truncate text-text-primary">{activeUser?.name || t('common.user')}</div>
                     )}
-                    <button onClick={() => setIsSidebarExpanded(!expanded)} className="side-icon-btn" title={toggleLabel} aria-label={toggleLabel}>
-                        {expanded ? <PanelLeftClose size={15} /> : <PanelLeftOpen size={15} />}
+                    <button onClick={() => mobile ? setDrawer(false) : setIsSidebarExpanded(!expanded)} className="side-icon-btn" title={toggleLabel} aria-label={toggleLabel}>
+                        {mobile ? <X size={15}/> : expanded ? <PanelLeftClose size={15} /> : <PanelLeftOpen size={15} />}
                     </button>
                     <button onClick={() => setConfirmLogout(true)} className="side-icon-btn" title={t('auth.logout')} aria-label={t('auth.logout')}>
                         <LogOut size={15} />
@@ -208,5 +246,6 @@ export default function MainSidebar({
                 cancelText={t('common.cancel')}
             />
         </aside>
+        </>
     );
 }

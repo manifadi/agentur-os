@@ -36,7 +36,7 @@ interface Args {
     openAttendance: AttendanceEntry | null;
     /** Liefern true, wenn das Stempeln gespeichert wurde. */
     clockIn: (at?: Date) => Promise<boolean>;
-    clockOut: () => Promise<boolean>;
+    clockOut: (at?: Date) => Promise<boolean>;
 }
 
 export function useShift({ employeeId, openAttendance, clockIn, clockOut }: Args) {
@@ -47,7 +47,7 @@ export function useShift({ employeeId, openAttendance, clockIn, clockOut }: Args
     useEffect(() => {
         if (!employeeId) { setShift(EMPTY); return; }
         const persisted = read(employeeId);
-        if (persisted.startedAt) { setShift(persisted); return; }
+        if (persisted.startedAt && !(openAttendance && persisted.ended)) { setShift(persisted); return; }
         if (openAttendance) {
             const healed = { date: isoLocal(new Date()), startedAt: openAttendance.clock_in, ended: false };
             setShift(healed);
@@ -65,7 +65,7 @@ export function useShift({ employeeId, openAttendance, clockIn, clockOut }: Args
 
     const shiftStatus: ShiftStatus = openAttendance
         ? 'running'
-        : shift.startedAt && !shift.ended ? 'paused' : 'idle';
+        : shift.date === isoLocal(new Date()) && shift.startedAt && !shift.ended ? 'paused' : 'idle';
 
     const startShift = useCallback(async (startAt?: Date) => {
         const startedAt = (startAt ?? new Date()).toISOString();
@@ -83,8 +83,8 @@ export function useShift({ employeeId, openAttendance, clockIn, clockOut }: Args
         return ok;
     }, [clockIn, persist, shift]);
 
-    const stopShift = useCallback(async () => {
-        const ok = openAttendance ? await clockOut() : true;
+    const stopShift = useCallback(async (at?: Date) => {
+        const ok = openAttendance ? await clockOut(at) : true;
         if (ok) persist({ ...shift, ended: true });
         return ok;
     }, [openAttendance, clockOut, persist, shift]);

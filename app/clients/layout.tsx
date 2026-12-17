@@ -3,6 +3,7 @@
 import React, { useMemo, useState } from 'react';
 import Link from 'next/link';
 import { usePathname, useRouter } from 'next/navigation';
+import { useCreateShortcut } from '../hooks/useCreateShortcut';
 import { useTranslation } from 'react-i18next';
 import { Search } from 'lucide-react';
 import ClientModal from '../components/Modals/ClientModal';
@@ -24,6 +25,7 @@ export default function ClientsLayout({ children }: { children: React.ReactNode 
     const [scope, setScope] = useLocalStorage<'all' | 'active'>('clients:scope', 'all');
     const [creating, setCreating] = useState(false);
 
+    useCreateShortcut(() => { setCreating(true); });
     const active = useMemo(() => {
         const m = new Map<string, number>();
         projects.forEach(p => { if (!CLOSED_STATUS.includes(p.status)) m.set(p.client_id, (m.get(p.client_id) ?? 0) + 1); });

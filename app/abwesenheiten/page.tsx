@@ -1,6 +1,7 @@
 'use client';
 
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCreateShortcut } from '../hooks/useCreateShortcut';
 import { useTranslation } from 'react-i18next';
 import { toast } from 'sonner';
 import { X } from 'lucide-react';
@@ -39,6 +40,7 @@ export default function AbwesenheitenPage() {
     const [month, setMonth] = useState(() => new Date(new Date().getFullYear(), new Date().getMonth(), 1));
     const [absences, setAbsences] = useState<Absence[] | null>(null);
     const [pending, setPending] = useState<AbsenceRequest[]>([]);
+    useCreateShortcut(() => { setNewFrom(isoLocal(new Date())); });
     const [newFrom, setNewFrom] = useState<string | null>(null);   // Startdatum = Dialog offen
     const [cancelling, setCancelling] = useState<Absence | null>(null);
     const [deciding, setDeciding] = useState<string | null>(null);

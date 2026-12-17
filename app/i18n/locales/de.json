@@ -1,4 +1,24 @@
 {
+  "shiftUi": {
+    "setEnd": "Ende setzen",
+    "request": "Abwesenheit beantragen",
+    "search": "Projekte, Aufgaben oder Aktionen suchen",
+    "title": "Stempeluhr",
+    "review": "Offene Schicht prüfen",
+    "today": "heute",
+    "resume": "Weiter",
+    "end": "Ende nachtragen",
+    "endDate": "Enddatum",
+    "original": "Beginn am {{start}}",
+    "invalid": "Bitte prüfe die Uhrzeit.",
+    "changed": "Die Stempelzeit wurde zwischenzeitlich geändert. Bitte öffne sie erneut.",
+    "overlap": "Die Zeit überschneidet sich mit einem anderen Eintrag.",
+    "duration": "Dauer dieser Schicht · {{hours}} h {{minutes}} min",
+    "timerEnd": "Der laufende Projekttimer stoppt ebenfalls zur angegebenen Zeit.",
+    "endHint": "Bitte gib das tatsächliche Arbeitsende an.",
+    "menu": "Menü",
+    "removeImage": "Bild entfernen"
+  },
   "workflows": {
     "offline": "Du bist offline. Änderungen können derzeit nicht zuverlässig gespeichert werden.",
     "findFile": "Name oder Dienst suchen",

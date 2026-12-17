@@ -65,7 +65,7 @@ export default function MoreAppsButton({ hidden, isSidebarExpanded }: Props) {
                 onClick={() => setOpen(o => !o)}
                 aria-expanded={open}
                 className="w-full relative group flex items-center"
-                title={t('nav.moreAreas')}
+                title={t('nav.moreAreas')} aria-label={t('nav.moreAreas')}
             >
                 <div
                     className={`flex items-center rounded-sm transition-all duration-200 w-full ${isSidebarExpanded ? 'gap-3 px-2.5 h-[34px]' : 'justify-center h-[34px]'}`}
@@ -106,17 +106,6 @@ export default function MoreAppsButton({ hidden, isSidebarExpanded }: Props) {
                     )}
                 </div>
 
-                {/* Tooltip wenn collapsed */}
-                {!isSidebarExpanded && !open && (
-                    <div className="absolute left-[calc(100%+12px)] top-1/2 -translate-y-1/2 opacity-0 group-hover:opacity-100 transition-all duration-200 pointer-events-none z-[60]">
-                        <div
-                            className="text-[12px] font-semibold py-1.5 px-2.5 rounded-2xl whitespace-nowrap shadow-lg border border-white/10"
-                            style={{ background: 'var(--ink-surface)', color: 'var(--ink-text)' }}
-                        >
-                            {t('nav.more')} ({hidden.length})
-                        </div>
-                    </div>
-                )}
             </button>
 
             {/* Popover */}

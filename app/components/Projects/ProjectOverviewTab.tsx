@@ -64,7 +64,7 @@ export default function ProjectOverviewTab({ project, client, employees, positio
             ? <a href={`/clients/${client.id}`} onClick={e => spaLinkClick(e, () => router.push(`/clients/${client.id}`))} className="hover:underline underline-offset-4">{client.name}</a>
             : '–'],
         [t('projects.col.pm'), project.employees?.name ?? t('projects.noPm')],
-        [t('project.started'), date(project.created_at)],
+        [t('project.started'), project.created_at ? date(project.created_at) : '–'],
         [t('projects.deadline'), <Deadline key="d" project={project} />],
     ];
 

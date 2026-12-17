@@ -418,12 +418,13 @@ export default function TaskDetailSidebar({ task, employees, projects, onClose, 
                                         <div key={i} className="relative w-20 h-20 group/img">
                                             <img src={url} className="w-full h-full object-cover rounded-sm border border-default" />
                                             <button
+                                                aria-label={t('shiftUi.removeImage')}
                                                 onClick={() => {
                                                     const updated = imageUrls.filter((_, idx) => idx !== i);
                                                     setImageUrls(updated);
                                                     handleUpdate({ image_urls: updated });
                                                 }}
-                                                className="absolute -top-1 -right-1 bg-danger text-white rounded-sm p-0.5 opacity-0 group-hover/img:opacity-100 transition"
+                                                className="absolute -top-1 -right-1 bg-danger text-white rounded-sm p-0.5 opacity-0 group-hover/img:opacity-100 focus-visible:opacity-100 [@media(hover:none)]:opacity-100 transition"
                                             >
                                                 <X size={10} />
                                             </button>
@@ -557,6 +558,7 @@ function SortableSubtask({
             </div>
 
             <button
+                aria-label={t(subtask.is_done || pendingIds.has(subtask.id) ? 'tasks.markOpen' : 'tasks.markDone')}
                 onClick={(e) => handleToggleSubtaskWithDelay(subtask.id, subtask.is_done || pendingIds.has(subtask.id), e)}
                 className={`w-5 h-5 rounded-full border-2 transform active:scale-95 transition-all duration-200 flex items-center justify-center flex-shrink-0 group/check_sub ${subtask.is_done || pendingIds.has(subtask.id) ? 'bg-accent border-accent' : 'border-default hover:border-accent'}`}
             >

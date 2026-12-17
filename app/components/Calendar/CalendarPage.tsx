@@ -1,6 +1,7 @@
 'use client';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useRouter } from 'next/navigation';
+import { useCreateShortcut } from '../../hooks/useCreateShortcut';
 import { useTranslation } from 'react-i18next';
 import { toast } from 'sonner';
 import { X } from 'lucide-react';
@@ -39,11 +40,15 @@ export default function CalendarPage({ me, employees }: { me: Employee; employee
     } = useCalendarData();
 
     const [view, setView] = useState<CalendarView>('week');
+    useEffect(() => {
+        if (window.matchMedia('(max-width: 767px)').matches) setView('day');
+    }, []);
     const [anchor, setAnchor] = useState(() => startOfDay(new Date()));
     const [showOwn, setShowOwn] = useState(true);
     const [showAbsences, setShowAbsences] = useLocalStorage('cal:absences', true);
     const [absences, setAbsences] = useState<Absence[]>([]);
     const [draft, setDraft] = useState<Draft | null>(null);
+    useCreateShortcut(() => { setDraft({ event: null, external: null }); });
     const [detail, setDetail] = useState<CalItem | null>(null);
     const [booking, setBooking] = useState<CalItem | null>(null);
     const [errorsHidden, setErrorsHidden] = useState(false);

@@ -1,4 +1,24 @@
 {
+  "shiftUi": {
+    "setEnd": "Set end time",
+    "request": "Request leave",
+    "search": "Search projects, tasks or actions",
+    "title": "Time clock",
+    "review": "Review open shift",
+    "today": "today",
+    "resume": "Resume",
+    "end": "Enter end time",
+    "endDate": "End date",
+    "original": "Started on {{start}}",
+    "invalid": "Check the time.",
+    "changed": "The time entry has changed. Please reopen it.",
+    "overlap": "This time overlaps another entry.",
+    "duration": "Shift duration · {{hours}} h {{minutes}} min",
+    "timerEnd": "The running project timer will also stop at the specified time.",
+    "endHint": "Enter the time you actually finished work.",
+    "menu": "Menu",
+    "removeImage": "Remove image"
+  },
   "workflows": {
     "offline": "You are offline. Changes may not be saved.",
     "findFile": "Search name or service",

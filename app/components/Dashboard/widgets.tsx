@@ -1,7 +1,7 @@
-import React, { useMemo, useState } from 'react';
+import React, { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useRouter } from 'next/navigation';
-import { Pause, Pencil, Play, Plus, Square, Video } from 'lucide-react';
+import { Pause, Pencil, Plus, Video } from 'lucide-react';
 import { useApp } from '../../context/AppContext';
 import { useCalendarData } from '../../context/CalendarDataContext';
 import { useNow } from '../../hooks/useNow';
@@ -12,7 +12,9 @@ import { CLOSED_STATUS, getDeadlineColorClass } from '../../utils';
 import { isoLocal, mondayOf, parseIsoLocal } from '../../utils/date';
 import { DayEvent, teamStatus } from '../../utils/dashboard';
 import { projectColor } from '../../utils/projectColor';
-import { attendanceHours, buildAttendanceSegments } from '../../utils/reporting';
+import ClockBox from '../TimeTracking/ClockBox';
+import { clockSummary } from '../../utils/clockSummary';
+import { buildAttendanceSegments } from '../../utils/reporting';
 import { Task } from '../../utils/tasks';
 import { correctionTitle } from '../../utils/attendanceCorrection';
 import AttendanceEntryModal from '../Modals/AttendanceEntryModal';
@@ -306,14 +308,10 @@ export function BookedToday() {
 // ─── Stempeluhr ───────────────────────────────────────────────────────────────
 export function ClockCard() {
     const { t, i18n } = useTranslation();
-    const { currentUser, attendanceToday, openAttendance, shiftStatus, startShift, pauseShift, resumeShift, stopShift, fetchData } = useApp();
+    const { currentUser, attendanceToday, openAttendance, shiftStatus, fetchData } = useApp();
     const now = useNow(!!openAttendance);
     const [editing, setEditing] = useState<AttendanceEntry | null>(null);
-    const sessions = useMemo(() => {
-        const today = isoLocal(new Date());
-        return attendanceToday.filter(e => isoLocal(new Date(e.clock_in)) === today).sort((a, b) => a.clock_in.localeCompare(b.clock_in));
-    }, [attendanceToday]);
-    const seconds = Math.floor(sessions.reduce((s, e) => s + attendanceHours(e, new Date(now)), 0) * 3600);
+    const { sessions, seconds, review } = clockSummary(attendanceToday, now);
     const hms = [Math.floor(seconds / 3600), Math.floor(seconds / 60) % 60, seconds % 60].map(n => String(n).padStart(2, '0')).join(':');
     const hm = (iso: string | null) => (iso ? new Date(iso).toLocaleTimeString(i18n.language, { hour: '2-digit', minute: '2-digit' }) : '…');
     const idle = shiftStatus === 'idle';
@@ -324,10 +322,10 @@ export function ClockCard() {
             <Scroll>
                 <p className="flex items-center gap-2 text-[12px] text-text-muted">
                     <span className={`w-2 h-2 rounded-full ${running ? 'bg-success' : idle ? 'bg-text-placeholder' : 'bg-warning'}`} />
-                    {t(running ? 'clock.running' : idle ? 'clock.idle' : 'clock.paused', { time: hm(sessions[0]?.clock_in ?? openAttendance?.clock_in ?? null) })}
+                    {review ? t('shiftUi.review') : t(running ? 'clock.running' : idle ? 'clock.idle' : 'clock.paused', { time: hm(openAttendance?.clock_in ?? sessions[0]?.clock_in ?? null) })}
                 </p>
-                <p className="mt-2 text-[32px] font-semibold leading-none tabular-nums text-text-primary">{hms}</p>
-                {sessions.length > 0 && (
+                <p className="mt-2 text-[32px] font-semibold leading-none tabular-nums text-text-primary">{review ? '–' : hms}</p>
+                {!review && sessions.length > 0 && (
                     <div className="flex flex-wrap gap-2 mt-5">
                         {buildAttendanceSegments(sessions).map((s, i) => (s.type === 'work' ? (
                             <button
@@ -346,18 +344,7 @@ export function ClockCard() {
                     </div>
                 )}
             </Scroll>
-            <div className="flex gap-2 mt-4">
-                {idle
-                    ? <button onClick={() => startShift()} className="btn-dark h-9 px-4"><Play size={13} fill="currentColor" /> {t('clock.in')}</button>
-                    : (
-                        <>
-                            <button onClick={running ? pauseShift : resumeShift} className="btn-dark h-9 px-4">
-                                {running ? <Pause size={13} fill="currentColor" /> : <Play size={13} fill="currentColor" />} {t(running ? 'clock.pause' : 'clock.resume')}
-                            </button>
-                            <button onClick={stopShift} className="btn-secondary h-9 py-0"><Square size={12} fill="currentColor" /> {t('clock.out')}</button>
-                        </>
-                    )}
-            </div>
+            <div className="mt-4"><ClockBox inline /></div>
             {currentUser?.organization_id && (
                 <AttendanceEntryModal
                     isOpen={!!editing} onClose={() => setEditing(null)} organizationId={currentUser.organization_id} employeeId={currentUser.id} entryToEdit={editing}
