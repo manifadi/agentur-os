@@ -1,0 +1,86 @@
+import {PGlite} from '@electric-sql/pglite';
+import fs from 'node:fs';
+import assert from 'node:assert/strict';
+const db=new PGlite();
+const sql=f=>fs.readFileSync(new URL('../../supabase/'+f,import.meta.url),'utf8');
+try {
+await db.exec(`
+create role authenticated; create role anon;
+create schema auth; create schema storage;
+create function auth.uid() returns uuid language sql stable as $$ select nullif(current_setting('app.uid',true),'')::uuid $$;
+create function auth.jwt() returns jsonb language sql stable as $$select jsonb_build_object('email',current_setting('app.email',true))$$;
+create function public.get_my_organization_id() returns uuid language sql stable as $$select nullif(current_setting('app.org',true),'')::uuid$$;
+create function public.is_super_admin() returns boolean language sql stable as $$select coalesce(current_setting('app.super',true),'false')='true'$$;
+create function public.log_super_admin_action(text,text,text,jsonb) returns void language sql as $$select$$;
+create table public.organizations(id uuid primary key,name text,plan text);
+create table public.employees(id uuid primary key,user_id uuid,organization_id uuid,role text,is_super_admin boolean default false);
+create table public.projects(id uuid primary key,organization_id uuid,title text,project_links jsonb);
+create table public.project_logs(id uuid primary key,organization_id uuid,employee_id uuid,project_id uuid,is_public boolean,content text,image_urls jsonb);
+create table public.time_entries(id uuid primary key,organization_id uuid,employee_id uuid,project_id uuid,hours numeric);
+create table public.project_sections(id uuid primary key,organization_id uuid,project_id uuid);
+create table public.project_positions(id uuid primary key,organization_id uuid,project_id uuid);
+create table public.agency_settings(id uuid primary key,organization_id uuid,logo_url text);
+create table public.registration_requests(id uuid primary key,organization_id uuid,email text,status text);
+create table public.calendar_events(id uuid primary key,organization_id uuid,employee_id uuid,visibility text);
+alter table public.employees add column calendar_shared_with_team boolean default true;
+create table public.external_calendars(id uuid primary key,organization_id uuid,employee_id uuid);
+create table public.project_invoices(id uuid primary key,organization_id uuid);
+create table public.todos(id uuid primary key,organization_id uuid,image_urls jsonb);
+create table public.user_feedback(id uuid primary key,organization_id uuid,employee_id uuid,image_url text);
+create table public.client_logs(id uuid primary key,organization_id uuid,content text);
+create table public.clients(id uuid primary key,organization_id uuid,logo_url text);
+create table storage.buckets(id text primary key,name text,public boolean);
+create table storage.objects(id uuid primary key,bucket_id text,name text,owner_id text);
+insert into storage.buckets values ('documents','documents',true),('feedback','feedback',true);
+grant usage on schema public,auth,storage to authenticated,anon;
+grant select,insert,update,delete on all tables in schema public,storage to authenticated,anon;
+`);
+for(const table of ['time_entries','project_sections','project_positions','agency_settings','project_logs','calendar_events','external_calendars','registration_requests']){
+ await db.exec(`alter table public.${table} enable row level security; create policy old_allow on public.${table} for all using(true) with check(true)`);
+}
+await db.exec('alter table storage.objects enable row level security; create policy old_allow on storage.objects for all using(true) with check(true)');
+for(const file of ['live_access_repair.sql','private_file_access.sql','restore_functions_repair.sql']) {
+ await db.exec(sql(file)); await db.exec(sql(file));console.log('installed twice',file);
+}
+const org='11111111-1111-1111-1111-111111111111',foreign='22222222-2222-2222-2222-222222222222';
+const me='aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa',other='bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb';
+await db.exec(`insert into employees(id,user_id,organization_id,role) values ('${me}','${me}','${org}','employee'),('${other}','${other}','${org}','employee');
+insert into projects(id,organization_id) values ('${org}','${org}'),('${foreign}','${foreign}');
+insert into time_entries values ('${org}','${org}','${me}','${org}',2),('${foreign}','${foreign}','${other}','${foreign}',3);
+insert into project_logs values ('${me}','${org}','${me}','${org}',false,'own',null),('${other}','${org}','${other}','${org}',false,'private',null),('${org}','${org}','${other}','${org}',true,'shared',null);
+insert into storage.objects values ('${me}','documents','${org}/new.pdf','${me}'),('${other}','documents','${org}/secret.pdf','${other}');
+set role authenticated; set app.uid='${me}'; set app.org='${org}';`);
+assert.equal((await db.query('select * from time_entries')).rows.length,1);
+assert.equal((await db.query('select * from project_logs')).rows.length,2);
+assert.equal((await db.query('select * from storage.objects')).rows.length,1);
+console.log('tenant reads, private logs, storage isolation pass');
+await assert.rejects(db.exec(`insert into time_entries values(gen_random_uuid(),'${foreign}','${me}','${foreign}',1)`));
+await assert.rejects(db.exec(`insert into projects(id,organization_id,project_links) values(gen_random_uuid(),'${org}','[{"url":"https://lkyqohkdxmchrjicvurn.supabase.co/storage/v1/object/public/documents/${org}/secret.pdf"}]')`));
+assert.equal((await db.query('update agency_settings set logo_url=logo_url returning id')).rows.length,0);
+assert.equal((await db.query(`select * from time_entries where organization_id='${foreign}'`)).rows.length,0);
+await assert.rejects(db.exec(`select restore_organization_from_backup('{}')`));
+console.log('cross-tenant writes, URL forgery, non-admin restore denied');
+await db.exec(`reset role; set app.uid='';
+insert into storage.objects values ('${org}','documents','legacy.pdf',null);
+update projects set project_links='[{"url":"https://lkyqohkdxmchrjicvurn.supabase.co/storage/v1/object/public/documents/legacy.pdf"}]' where id='${org}';
+set role authenticated; set app.uid='${me}';`);
+assert.equal((await db.query("select * from storage.objects where name='legacy.pdf'")).rows.length,1);
+await assert.rejects(db.exec(`insert into storage.objects values(gen_random_uuid(),'documents','${foreign}/bad.pdf','${me}')`));
+await db.exec(`insert into storage.objects values(gen_random_uuid(),'documents','${org}/upload.pdf','${me}')`);
+assert.equal((await db.query(`select * from storage.objects where name='${org}/upload.pdf'`)).rows.length,1);
+assert.equal((await db.query("select * from public.vela_file_refs($1::jsonb)",[JSON.stringify({images:['https://lkyqohkdxmchrjicvurn.supabase.co/storage/v1/object/public/documents/f%C3%BCr%20mich.pdf']})])).rows[0].path,'für mich.pdf');
+console.log('legacy files, new uploads, foreign upload denial and Unicode paths pass');
+await db.exec(`reset role; set app.super='true'; insert into organizations values('${org}','Existing','free');`);
+await assert.rejects(db.exec(`select restore_organization_from_backup('{"meta":{"schema_version":"agentur-os/1"},"organization":{"id":"${org}","name":"Replace"}}')`));
+const backup={meta:{schema_version:'agentur-os/1'},organization:{id:foreign,name:'Restored'},employees:[{id:foreign,organization_id:foreign,user_id:me,is_super_admin:true,role:'admin'}]};
+const restored=await db.query('select restore_organization_from_backup($1::jsonb) result',[JSON.stringify(backup)]);
+assert.equal(restored.rows[0].result.org_id,foreign);
+const restoredEmployee=(await db.query('select * from employees where id=$1',[foreign])).rows[0];
+assert.equal(restoredEmployee.user_id,null); assert.equal(restoredEmployee.is_super_admin,false);
+assert.equal((await db.query('select name from organizations where id=$1',[org])).rows[0].name,'Existing');
+console.log('restore only adds missing org, keeps existing org and strips identity/privileges');
+await db.exec(`set role anon; set app.uid=''; set app.org='';`);
+assert.equal((await db.query('select * from time_entries')).rows.length,0);
+assert.equal((await db.query('select * from project_logs')).rows.length,0);
+console.log('anonymous reads denied');
+} finally {await db.close()}

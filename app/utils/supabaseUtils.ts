@@ -6,7 +6,8 @@ import { supabase } from '../supabaseClient';
 // respektiert die aktive Multi-Org-Auswahl (statt einer eigenen employees-Query,
 // die bei mehreren Org-Mitgliedschaften nicht mehr eindeutig wäre).
 async function orgPrefix(): Promise<string> {
-    const { data: organizationId } = await supabase.rpc('get_my_organization_id');
+    const { data: organizationId, error } = await supabase.rpc('get_my_organization_id');
+    if (error || !organizationId) throw new Error('Organisation konnte nicht bestimmt werden.');
     return organizationId ? `${organizationId}/` : '';
 }
 
@@ -17,6 +18,11 @@ export const uploadFileToSupabase = async (file: File, bucket: string): Promise<
     const { error: uploadError } = await supabase.storage.from(bucket).upload(path, file);
     if (uploadError) throw uploadError;
     const { data } = supabase.storage.from(bucket).getPublicUrl(path);
+    if (bucket === 'documents' || bucket === 'feedback') {
+        const result = await supabase.storage.from(bucket).createSignedUrl(path, 3600);
+        if (result.error || !result.data?.signedUrl) throw result.error || new Error('Datei nicht verfügbar.');
+        return result.data.signedUrl;
+    }
     return data.publicUrl;
 };
 
