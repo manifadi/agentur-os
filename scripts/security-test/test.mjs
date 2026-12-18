@@ -48,6 +48,7 @@ await db.exec(`insert into employees(id,user_id,organization_id,role) values ('$
 insert into projects(id,organization_id) values ('${org}','${org}'),('${foreign}','${foreign}');
 insert into time_entries values ('${org}','${org}','${me}','${org}',2),('${foreign}','${foreign}','${other}','${foreign}',3);
 insert into project_logs values ('${me}','${org}','${me}','${org}',false,'own',null),('${other}','${org}','${other}','${org}',false,'private',null),('${org}','${org}','${other}','${org}',true,'shared',null);
+insert into agency_settings(id,organization_id) values ('${org}','${org}');
 insert into storage.objects values ('${me}','documents','${org}/new.pdf','${me}'),('${other}','documents','${org}/secret.pdf','${other}');
 set role authenticated; set app.uid='${me}'; set app.org='${org}';`);
 assert.equal((await db.query('select * from time_entries')).rows.length,1);
@@ -59,6 +60,14 @@ await assert.rejects(db.exec(`insert into projects(id,organization_id,project_li
 assert.equal((await db.query('update agency_settings set logo_url=logo_url returning id')).rows.length,0);
 assert.equal((await db.query(`select * from time_entries where organization_id='${foreign}'`)).rows.length,0);
 await assert.rejects(db.exec(`select restore_organization_from_backup('{}')`));
+await assert.rejects(db.exec(`insert into agency_settings(id,organization_id) values(gen_random_uuid(),'${org}')`));
+await db.exec(`insert into calendar_events values(gen_random_uuid(),'${org}','${me}','private')`);
+assert.equal((await db.query('select * from calendar_events')).rows.length,1);
+await db.exec(`reset role; set app.uid=''; insert into calendar_events values(gen_random_uuid(),'${org}','${other}','private'),(gen_random_uuid(),'${org}','${other}','public'); set role authenticated; set app.uid='${me}';`);
+assert.equal((await db.query('select * from calendar_events')).rows.length,2);
+await db.exec(`reset role; update employees set calendar_shared_with_team=false where id='${other}'; set role authenticated;`);
+assert.equal((await db.query('select * from calendar_events')).rows.length,1);
+console.log('calendar privacy and sharing switch pass');
 console.log('cross-tenant writes, URL forgery, non-admin restore denied');
 await db.exec(`reset role; set app.uid='';
 insert into storage.objects values ('${org}','documents','legacy.pdf',null);
@@ -73,6 +82,8 @@ console.log('legacy files, new uploads, foreign upload denial and Unicode paths 
 await db.exec(`reset role; set app.super='true'; insert into organizations values('${org}','Existing','free');`);
 await assert.rejects(db.exec(`select restore_organization_from_backup('{"meta":{"schema_version":"agentur-os/1"},"organization":{"id":"${org}","name":"Replace"}}')`));
 const backup={meta:{schema_version:'agentur-os/1'},organization:{id:foreign,name:'Restored'},employees:[{id:foreign,organization_id:foreign,user_id:me,is_super_admin:true,role:'admin'}]};
+backup.projects=[{id:foreign,organization_id:foreign,project_links:[{url:'https://lkyqohkdxmchrjicvurn.supabase.co/storage/v1/object/public/documents/old-backup.pdf'}]}];
+await db.exec(`delete from projects where id='${foreign}'`);
 const restored=await db.query('select restore_organization_from_backup($1::jsonb) result',[JSON.stringify(backup)]);
 assert.equal(restored.rows[0].result.org_id,foreign);
 const restoredEmployee=(await db.query('select * from employees where id=$1',[foreign])).rows[0];

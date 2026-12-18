@@ -42,6 +42,7 @@ CREATE OR REPLACE FUNCTION public.vela_guard_file_refs() RETURNS trigger LANGUAG
 DECLARE r record;
 BEGIN
  IF auth.uid() IS NULL THEN RETURN NEW; END IF;
+ IF public.is_super_admin() AND current_setting('vela.restoring_org',true)=NEW.organization_id::text THEN RETURN NEW; END IF;
  FOR r IN SELECT * FROM public.vela_file_refs(to_jsonb(NEW)) LOOP
   IF NOT public.vela_file_allowed(r.bucket,r.path) THEN RAISE EXCEPTION 'Dateiverweis ist für dieses Konto nicht verfügbar.'; END IF;
  END LOOP;

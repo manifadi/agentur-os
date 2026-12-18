@@ -76,6 +76,7 @@ BEGIN
    IF (row_value->>'organization_id')::uuid IS DISTINCT FROM org THEN RAISE EXCEPTION 'Fremde Organisationszuordnung in %',tab; END IF;
   END LOOP;
  END LOOP;
+ PERFORM set_config('vela.restoring_org',org::text,true);
  INSERT INTO public.organizations SELECT * FROM jsonb_populate_record(NULL::public.organizations,p_backup->'organization');
  FOREACH tab IN ARRAY ARRAY['agency_settings','organization_features','departments','employees','clients','client_contacts','client_logs','agency_positions','organization_templates','projects','project_sections','project_positions','project_members','project_offers','project_invoices','project_logs','todos','resource_allocations','time_entries','external_calendars','calendar_events','hidden_calendar_events','attendance_entries','project_timers','absences','invoice_payments','invoice_reminders','registration_requests'] LOOP
   rows:=p_backup->tab;

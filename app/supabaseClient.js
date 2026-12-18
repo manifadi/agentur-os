@@ -12,7 +12,7 @@ const mediaTables = new Set(['projects', 'project_logs', 'client_logs', 'clients
 const privateFetch = async (input, init) => {
   const url = new URL(input instanceof Request ? input.url : String(input));
   const table = url.pathname.match(/^\/rest\/v1\/([^/]+)$/)?.[1];
-  if (!mediaTables.has(table)) return fetch(input, init);
+  if (!url.pathname.startsWith('/rest/v1/')) return fetch(input, init);
   let options = init;
   if (typeof init?.body === 'string') {
     try {
@@ -21,7 +21,7 @@ const privateFetch = async (input, init) => {
     } catch { /* Non-JSON request bodies pass through unchanged. */ }
   }
   const response = await fetch(input, options);
-  if (!response.ok || response.status === 204 || !response.headers.get('content-type')?.includes('application/json')) return response;
+  if (!mediaTables.has(table) || !response.ok || response.status === 204 || !response.headers.get('content-type')?.includes('application/json')) return response;
   const data = await response.json();
   const signed = await resolvePrivateFiles(data);
   const headers = new Headers(response.headers);
@@ -34,7 +34,7 @@ export async function resolvePrivateFiles(data) {
     const ref = storageDocument(value, supabaseUrl);
     if (!ref) return value;
     const key = ref.bucket + '/' + ref.path;
-    if (!pending.has(key)) pending.set(key, supabase.storage.from(ref.bucket).createSignedUrl(ref.path, 3600).then(({ data, error }) => error ? '' : data.signedUrl));
+    if (!pending.has(key)) pending.set(key, supabase.storage.from(ref.bucket).createSignedUrl(ref.path, 3600).then(({ data, error }) => error ? '' : data.signedUrl).catch(() => ''));
     return pending.get(key);
   });
 }
