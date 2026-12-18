@@ -1,4 +1,5 @@
 'use client';
+import ScreenSkeleton from '../UI/ScreenSkeleton';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { useCreateShortcut } from '../../hooks/useCreateShortcut';
@@ -35,7 +36,7 @@ export default function CalendarPage({ me, employees }: { me: Employee; employee
     const { projects, agencySettings } = useApp();
     const orgId = me.organization_id!;
     const {
-        setRange, visibleEmployeeIds, setVisibleEmployeeIds, ownEvents, teamEvents, externalCalendars, externalEvents, teamExternalEvents,
+        initialLoading, setRange, visibleEmployeeIds, setVisibleEmployeeIds, ownEvents, teamEvents, externalCalendars, externalEvents, teamExternalEvents,
         hiddenEventIds, hiddenExternalKeys, syncErrors, refreshExternals, refreshExternalCalendars, hideEventLocally, hideExternalEvent,
     } = useCalendarData();
 
@@ -54,15 +55,15 @@ export default function CalendarPage({ me, employees }: { me: Employee; employee
     const [errorsHidden, setErrorsHidden] = useState(false);
 
     // Sichtbare Kollegen: gemerkte Auswahl, sonst alle mit freigegebenem Kalender.
-    const teamKey = `cal:visibleEmployees:${orgId}`;
-    const teamReady = useRef(false);
+    const teamKey = `cal:visibleEmployees:${orgId}:${me.id}`;
+    const teamReady = useRef('');
     useEffect(() => {
-        if (teamReady.current || employees.length === 0) return;
-        teamReady.current = true;
+        if (teamReady.current === teamKey || employees.length === 0) return;
+        teamReady.current = teamKey;
         let stored: string[] | null = null;
         try { stored = JSON.parse(localStorage.getItem(teamKey) ?? 'null'); } catch { /* unlesbar = keine Auswahl */ }
         setVisibleEmployeeIds(employees
-            .filter(e => e.id !== me.id && (stored ? stored.includes(e.id) : e.calendar_shared_with_team !== false))
+            .filter(e => e.id !== me.id && (Array.isArray(stored) ? stored.includes(e.id) : e.calendar_shared_with_team !== false))
             .map(e => e.id));
     }, [employees, me.id, teamKey, setVisibleEmployeeIds]);
     const setTeam = (ids: string[]) => {
@@ -112,7 +113,7 @@ export default function CalendarPage({ me, employees }: { me: Employee; employee
         const name = (id?: string) => employees.find(e => e.id === id)?.name;
         const own = showOwn ? ownEvents.filter(e => !hiddenEventIds.has(e.id)) : [];
         const denied = new Set(employees.filter(e => e.calendar_shared_with_team === false).map(e => e.id));
-        const team = teamEvents.filter(e => !denied.has(e.employee_id));
+        const team = teamEvents.filter(e => visibleEmployeeIds.includes(e.employee_id) && !denied.has(e.employee_id));
         // In Vela gespeicherte und nach außen gespiegelte Termine kommen vom Anbieter zurück: nur das Original zeigen.
         const mirrored = new Set([...own, ...team].map(e => e.source_external_id).filter(Boolean));
         const shown = (e: ParsedExternalEvent) => !(e.uid && mirrored.has(e.uid)) && !hiddenExternalKeys.has(`${e.uid || ''}|${e.externalCalendarId}`);
@@ -121,7 +122,7 @@ export default function CalendarPage({ me, employees }: { me: Employee; employee
             ...externalEvents.filter(e => shown(e) && externalCalendars.some(c => c.id === e.externalCalendarId && c.is_visible))
                 .map(e => toItem('external', e, externalCalendars.find(c => c.id === e.externalCalendarId)!.color)),
             ...team.map(e => toItem('team', e, employeeColor(e.employee_id), name(e.employee_id))),
-            ...teamExternalEvents.filter(shown).map(e => toItem('team', e, employeeColor(e.ownerEmployeeId || ''), name(e.ownerEmployeeId))),
+            ...teamExternalEvents.filter(e => visibleEmployeeIds.includes(e.ownerEmployeeId || '') && shown(e)).map(e => toItem('team', e, employeeColor(e.ownerEmployeeId || ''), name(e.ownerEmployeeId))),
         ];
         if (showAbsences) {
             list.push(...absences.filter(a => a.employee_id === me.id || visibleEmployeeIds.includes(a.employee_id)).map(a => {
@@ -243,7 +244,7 @@ export default function CalendarPage({ me, employees }: { me: Employee; employee
             )}
 
             <div className="card flex-1 min-h-[460px]">
-                {view === 'month'
+                {initialLoading ? <ScreenSkeleton body/> : view === 'month'
                     ? <MonthGrid anchor={anchor} items={items} holidays={holidays} actions={actions} onCreate={d => create(d, true)} onDay={openDay} />
                     : <TimeGrid key={view} days={days} items={items} holidays={holidays} actions={actions} onSlot={create} onDay={openDay} />}
             </div>

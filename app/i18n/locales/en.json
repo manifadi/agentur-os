@@ -1,4 +1,20 @@
 {
+  "daily": {
+    "done": "Clocked out",
+    "reports": "View reports",
+    "restart": "Clock in again",
+    "sources": "Calendars",
+    "people": "People",
+    "search": "Search people",
+    "none": "No people found",
+    "sessions": "Clock entries",
+    "empty": "No clock entries for this day.",
+    "overnight": "Next day",
+    "failed": "Could not load time records.",
+    "mine": "Only me",
+    "find": "Search calendars",
+    "noSources": "No calendars found"
+  },
   "shiftUi": {
     "setEnd": "Set end time",
     "request": "Request leave",

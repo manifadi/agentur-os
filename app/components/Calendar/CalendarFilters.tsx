@@ -1,11 +1,12 @@
 import React, { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { toast } from 'sonner';
-import { Check, ChevronDown, Plus, Settings2, Trash2 } from 'lucide-react';
+import { Check, Users, CalendarDays, ChevronDown, Plus, Settings2, Trash2 } from 'lucide-react';
 import { supabase } from '../../supabaseClient';
 import { Employee, ExternalCalendar } from '../../types';
 import { CALENDAR_PALETTE, employeeColor } from '../../utils/calendar';
 import ConfirmModal from '../Modals/ConfirmModal';
+import Dialog from '../UI/Dialog';
 import PopMenu from '../UI/PopMenu';
 import CalendarProviderModal from './CalendarProviderModal';
 
@@ -15,7 +16,8 @@ function Toggle({ on, color, label, onClick }: { on: boolean; color: string; lab
     return (
         <button type="button" onClick={onClick} aria-pressed={on} className={`inline-flex items-center gap-2 py-1 text-[13px] transition-colors hover:text-text-primary ${on ? 'text-text-secondary' : 'text-text-placeholder'}`}>
             <span className="w-2.5 h-2.5 shrink-0 rounded-full" style={on ? { background: color } : { boxShadow: 'inset 0 0 0 1.5px var(--border-strong)' }} />
-            <span className="max-w-[220px] truncate">{label}</span>
+            <span className="text-left break-all">{label}</span>
+            {on && <Check size={14} className="shrink-0"/>}
         </button>
     );
 }
@@ -37,6 +39,9 @@ export default function CalendarFilters({ me, employees, calendars, teamIds, sho
     const [connecting, setConnecting] = useState(false);
     const [removing, setRemoving] = useState<ExternalCalendar[] | null>(null);
     const team = employees.filter(e => e.id !== me.id).sort((a, b) => a.name.localeCompare(b.name));
+    const [panel, setPanel] = useState<'people' | 'sources' | null>(null);
+    const [query, setQuery] = useState('');
+    const match = (label: string) => label.toLocaleLowerCase().includes(query.trim().toLocaleLowerCase());
     const allOn = team.length > 0 && team.every(e => teamIds.includes(e.id));
     const nameOf = (c: ExternalCalendar) => `${PROVIDER[c.provider_type] ?? t('calendar.title')} · ${c.name}`;
 
@@ -58,31 +63,51 @@ export default function CalendarFilters({ me, employees, calendars, teamIds, sho
     }, new Map<string, ExternalCalendar[]>()).values());
 
     return (
-        <div className="flex flex-wrap items-center gap-x-6 gap-y-1.5">
-            <Toggle on={showOwn} color={employeeColor(me.id)} label={t('calendar.mine')} onClick={onOwn} />
-            {calendars.map(c => <Toggle key={c.id} on={c.is_visible} color={c.color} label={nameOf(c)} onClick={() => update(c.id, { is_visible: !c.is_visible })} />)}
-            <Toggle on={showAbsences} color="var(--color-warning)" label={t('absences.title')} onClick={onAbsences} />
-            {team.length > 0 && (
-                <PopMenu
-                    title={t('calendar.team')} width={270} buttonClass="inline-flex items-center gap-1.5 py-1 text-[13px] text-text-secondary hover:text-text-primary transition-colors"
-                    button={<>{t('calendar.team')} <span className="text-text-muted tabular-nums">{team.filter(e => teamIds.includes(e.id)).length}/{team.length}</span><ChevronDown size={14} /></>}
-                >
-                    <div onClick={e => e.stopPropagation()} className="max-h-[340px] overflow-y-auto custom-scrollbar">
-                        <button type="button" onClick={() => onTeam(allOn ? [] : team.map(e => e.id))} className="w-full px-3 py-2.5 rounded-sm text-left text-[13px] text-text-muted hover:bg-hover">{t(allOn ? 'calendar.none' : 'calendar.all')}</button>
-                        {team.map(e => {
-                            const on = teamIds.includes(e.id);
-                            return (
-                                <button key={e.id} type="button" role="menuitemcheckbox" aria-checked={on} onClick={() => onTeam(on ? teamIds.filter(x => x !== e.id) : [...teamIds, e.id])} className="w-full flex items-center gap-2.5 px-3 py-2.5 rounded-sm text-left text-[13px] text-text-primary hover:bg-hover transition-colors">
-                                    <span className="w-2.5 h-2.5 shrink-0 rounded-full" style={{ background: employeeColor(e.id) }} />
-                                    <span className="flex-1 truncate">{e.name}</span>
-                                    {on && <Check size={15} className="text-text-muted" />}
-                                </button>
-                            );
-                        })}
-                        <p className="px-3 pt-2 pb-1.5 text-[12px] text-text-muted">{t('calendar.teamHint')}</p>
+        <div className="flex flex-wrap items-center gap-2">
+            {(['sources', 'people'] as const).map(key => (
+                <button key={key} type="button" className="btn-secondary !px-3" aria-haspopup="dialog"
+                    onClick={() => { setQuery(''); setPanel(key); }}>
+                    {key === 'people' ? <Users size={15}/> : <CalendarDays size={15}/>}
+                    {t('daily.' + key)}
+                    <span className="text-xs text-text-muted tabular-nums">{key === 'people' ? team.filter(e => teamIds.includes(e.id)).length : calendars.filter(c => c.is_visible).length + Number(showOwn)}</span>
+                    <ChevronDown size={13}/>
+                </button>
+            ))}
+            {panel && <Dialog title={t('daily.' + panel)} onClose={() => setPanel(null)} width={480} className="space-y-3"
+                footer={<button type="button" className="btn-dark" onClick={() => setPanel(null)}>{t('common.close')}</button>}>
+                <input type="search" className="input-field" value={query} onChange={e => setQuery(e.target.value)}
+                    aria-label={t(panel === 'people' ? 'daily.search' : 'daily.find')} placeholder={t(panel === 'people' ? 'daily.search' : 'daily.find')} />
+                {panel === 'people' ? <>
+                    <div className="flex gap-2">
+                        <button type="button" className="btn-secondary" disabled={!teamIds.length} onClick={() => onTeam([])}>{t('daily.mine')}</button>
+                        <button type="button" className="btn-secondary" disabled={allOn || !team.length} onClick={() => onTeam(team.map(e => e.id))}>{t('calendar.all')}</button>
                     </div>
-                </PopMenu>
-            )}
+                    <p className="text-xs text-text-muted">{t('calendar.teamHint')}</p>
+                    {!team.some(e => match(e.name)) && <p>{t('daily.none')}</p>}
+                    <div className="divide-y divide-default">{team.filter(e => match(e.name)).map(e => {
+                        const on = teamIds.includes(e.id);
+                        return <button type="button" key={e.id} aria-pressed={on}
+                            className="flex items-center w-full text-left text-sm gap-3 py-3 hover:bg-hover"
+                            onClick={() => onTeam(on ? teamIds.filter(id => id !== e.id) : [...teamIds, e.id])}>
+                            <span className="w-3 h-3 rounded-full" style={{ background: employeeColor(e.id) }}/>{e.name}
+                            {on && <Check size={16} className="ml-auto"/>}
+                        </button>;
+                    })}</div>
+                </> : <>
+                    {match(t('calendar.mine')) && <Toggle on={showOwn} color={employeeColor(me.id)} label={t('calendar.mine')} onClick={onOwn} />}
+                    {!match(t('calendar.mine')) && !calendars.some(c => match(nameOf(c))) && <p>{t('daily.noSources')}</p>}
+                    {Array.from(new Set(calendars.map(c => c.provider_type))).map(provider => {
+                        const group = calendars.filter(c => c.provider_type === provider && match(nameOf(c)));
+                        return group.length > 0 && <div key={provider} className="border-t border-default pt-3">
+                            <h3 className="text-xs font-semibold text-text-muted mb-1">{PROVIDER[provider] || provider}</h3>
+                            {group.map(c => <div key={c.id} className="py-1">
+                                <Toggle on={c.is_visible} color={c.color} label={c.name} onClick={() => update(c.id, { is_visible: !c.is_visible })}/>
+                            </div>)}
+                        </div>;
+                    })}
+                </>}
+            </Dialog>}
+            <Toggle on={showAbsences} color="var(--color-warning)" label={t('absences.title')} onClick={onAbsences} />
             {calendars.length > 0 && (
                 <PopMenu title={t('calendar.manage')} width={320} buttonClass="side-icon-btn" button={<Settings2 size={15} />}>
                     <div onClick={e => e.stopPropagation()} className="max-h-[420px] overflow-y-auto custom-scrollbar p-1.5 space-y-4">

@@ -1,5 +1,6 @@
 'use client';
 
+import ScreenSkeleton from '../components/UI/ScreenSkeleton';
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { useCreateShortcut } from '../hooks/useCreateShortcut';
 import { useTranslation } from 'react-i18next';
@@ -137,7 +138,7 @@ export default function AbwesenheitenPage() {
                 </section>
             )}
 
-            {!absences ? <p className="text-[13px] text-text-muted">{t('common.loading')}</p> : (
+            {!absences ? <ScreenSkeleton body/> : (
                 <>
                     <MonthTimeline month={month} employees={employees} absences={absences} viewer={me} country={country} state={state} onPickDay={setNewFrom} />
                     <div className="grid gap-6 mt-6 lg:grid-cols-2 items-start">

@@ -1,5 +1,6 @@
 'use client';
 
+import ScreenSkeleton from './UI/ScreenSkeleton';
 import React, { useState, useEffect, useCallback, useRef } from 'react';
 import { usePathname, useRouter } from 'next/navigation';
 import { supabase } from '../supabaseClient';
@@ -766,6 +767,11 @@ export default function ClientAppShell({ children }: { children: React.ReactNode
 
     const isResetPassword = pathname === '/reset-password';
 
+    const appRoute = /^\/(dashboard|kalender|ressourcen|projekte|uebersicht|einstellungen|zeiterfassung|rechnungen|clients|aufgaben|abwesenheiten|reporting)(\/|$)/.test(pathname || '');
+    if (loadingSession && appRoute) return <div className="pt-14 md:pt-0 md:pl-[232px]">
+        <div className="fixed left-0 top-0 h-14 w-full md:h-screen md:w-[232px] bg-surface border-r border-default"/>
+        <ScreenSkeleton/>
+    </div>;
     if (loadingSession) return (
         <div className="flex h-screen items-center justify-center text-sm font-medium" style={{ color: 'var(--text-muted)', background: 'var(--bg-app)' }}>
             {i18n.t('common.loading')}
@@ -882,7 +888,7 @@ export default function ClientAppShell({ children }: { children: React.ReactNode
                         className={`flex-1 flex flex-col min-w-0 overflow-y-auto overflow-x-hidden relative transition-all duration-300 ${pathname?.startsWith('/admin') || isChromeless ? '' : (isSidebarExpanded ? 'pt-14 md:pt-0 md:pl-[232px]' : 'pt-14 md:pt-0 md:pl-[72px]')}`}
                         style={{ background: 'var(--bg-app)' }}
                     >
-                        {children}
+                        {loading && !currentUser && appRoute ? <ScreenSkeleton/> : children}
                     </main>
                 </div>
 

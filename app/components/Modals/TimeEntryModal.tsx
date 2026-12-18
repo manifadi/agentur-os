@@ -86,7 +86,7 @@ export default function TimeEntryModal({ isOpen, onClose, currentUser, projects,
 
         const payload = {
             project_id: projectId,
-            position_id: null,
+            ...(entryToEdit && projectId === entryToEdit.project_id ? {} : { position_id: null }),
             agency_position_id: agencyPositionId || null,
             employee_id: currentUser.id,
             date: date,
@@ -101,7 +101,7 @@ export default function TimeEntryModal({ isOpen, onClose, currentUser, projects,
 
         let result;
         if (entryToEdit) {
-            result = await supabase.from('time_entries').update(payload).eq('id', entryToEdit.id);
+            result = await supabase.from('time_entries').update(payload).eq('id', entryToEdit.id).eq('employee_id', currentUser.id).select('id').single();
         } else {
             result = await supabase.from('time_entries').insert([payload]);
         }

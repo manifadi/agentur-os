@@ -1,4 +1,5 @@
 'use client';
+import ScreenSkeleton from '../UI/ScreenSkeleton';
 import React, { useState, useMemo } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Folder, Building2, Pencil, Trash2 } from 'lucide-react';
@@ -250,7 +251,7 @@ export default function ReportingPage({ currentUser }: Props) {
                 <span className="ml-auto text-[13px] text-text-muted tabular-nums">{loading ? t('common.loading') : rangeLabel}</span>
             </div>
 
-            {effectiveMode === 'me' || effectiveMode === 'employee' ? (
+            {loading ? <ScreenSkeleton body/> : effectiveMode === 'me' || effectiveMode === 'employee' ? (
                 targetEmployee ? (
                     <div className="grid grid-cols-1 xl:grid-cols-[minmax(0,1fr)_380px] gap-6 items-start">
                         <ProjectTimeReport employee={targetEmployee} entries={timeEntries} from={from} to={to} projects={projects} />

@@ -1344,3 +1344,14 @@ body {
     opacity: 1;
   }
 }
+
+/* Keep the formatting bar visible while scrolling longer project notes. */
+.log-workspace .rich-text-editor-content {
+  height: clamp(260px, 52dvh, 760px);
+  max-height: 68dvh;
+  min-height: 200px !important;
+  padding: 18px clamp(14px, 3vw, 40px) !important;
+  line-height: 1.65;
+  overflow-wrap: anywhere;
+}
+.log-workspace .rich-text-editor > :first-child { overflow-x: auto; }

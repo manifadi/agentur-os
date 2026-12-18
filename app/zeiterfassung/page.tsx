@@ -7,7 +7,9 @@ import { toast } from 'sonner';
 import ClockBox from '../components/TimeTracking/ClockBox';
 import { useApp } from '../context/AppContext';
 import { supabase } from '../supabaseClient';
-import { TimeEntry } from '../types';
+import AttendanceEntryModal from '../components/Modals/AttendanceEntryModal';
+import { Skeleton } from '../components/UI/Skeleton';
+import { TimeEntry, AttendanceEntry } from '../types';
 import { addDays, isoLocal, isoWeek, mondayOf } from '../utils/date';
 import { clockSummary } from '../utils/clockSummary';
 import { useNow } from '../hooks/useNow';
@@ -23,10 +25,13 @@ export default function ZeiterfassungPage() {
     usePageTitle(t('time.title'));
     const {
         currentUser, projects, attendanceToday, openAttendance,
-        shiftStatus, projectTimer,
+        shiftStatus, projectTimer, refreshAttendance,
     } = useApp();
 
     const [date, setDate] = useState(() => new Date());
+    const [sessions, setSessions] = useState<AttendanceEntry[] | null>(null);
+    const [sessionEdit, setSessionEdit] = useState<AttendanceEntry | null>(null);
+    const [failed, setFailed] = useState(false);
     const [entries, setEntries] = useState<TimeEntry[]>([]); // ganze sichtbare Woche
     const [modalOpen, setModalOpen] = useState(false);
     const [editing, setEditing] = useState<TimeEntry | null>(null);
@@ -38,29 +43,47 @@ export default function ZeiterfassungPage() {
     const to = isoLocal(days[6]);
     const selected = isoLocal(date);
     const userId = currentUser?.id;
-    const weekRef = useRef(from);
-    weekRef.current = from;
+    const revision = useRef(0);
 
     const load = useCallback(async () => {
         if (!userId) return;
-        const { data, error } = await supabase.from('time_entries')
+        const request = ++revision.current;
+        const [bookings, stamps] = await Promise.all([
+            supabase.from('time_entries')
             .select('*, projects ( title, job_number, clients(name, logo_url) ), positions:agency_positions ( title )')
             .eq('employee_id', userId).gte('date', from).lte('date', to)
-            .order('created_at', { ascending: false });
-        if (weekRef.current !== from) return; // inzwischen weitergeblättert
-        if (error) console.error('[Zeiterfassung]', error.message);
-        else setEntries(data as any);
+            .order('created_at', { ascending: false }),
+            supabase.from('attendance_entries').select('*').eq('employee_id', userId)
+                .gte('clock_in', new Date(from + 'T00:00').toISOString())
+                .lt('clock_in', addDays(new Date(to + 'T00:00'), 1).toISOString())
+                .order('clock_in')
+        ]);
+        if (revision.current !== request) return;
+        setFailed(!!bookings.error || !!stamps.error);
+        setSessions(stamps.data ?? []);
+        setEntries(bookings.data ?? []);
     }, [userId, from, to]);
 
     useEffect(() => {
         if (!userId) return;
         setEntries([]);
+        setSessions(null);
+        setFailed(false);
         load();
         const channel = supabase.channel(`user-time-entries-${userId}-${from}`)
             .on('postgres_changes' as any, { event: '*', schema: 'public', table: 'time_entries', filter: `employee_id=eq.${userId}` }, load)
+            .on('postgres_changes' as any, { event: '*', schema: 'public', table: 'attendance_entries', filter: `employee_id=eq.${userId}` }, load)
             .subscribe();
         return () => { supabase.removeChannel(channel); };
     }, [userId, from, load]);
+
+    const daySessions = (sessions || []).filter(row => isoLocal(new Date(row.clock_in)) === selected && row.clock_out);
+    const hour = (stamp: string) => new Date(stamp).toLocaleTimeString(i18n.language, {hour:'2-digit', minute:'2-digit', hour12:false});
+    const lastAttendance = useRef(attendanceToday);
+    useEffect(() => {
+        if (lastAttendance.current !== attendanceToday) load();
+        lastAttendance.current = attendanceToday;
+    }, [attendanceToday, load]);
 
     // Über den Timer-Dialog gebucht → Timer ist weg. Nicht auf Realtime warten.
     const hadTimer = useRef(false);
@@ -71,7 +94,7 @@ export default function ZeiterfassungPage() {
 
     const sumOf = (iso: string) => entries.filter(e => e.date.slice(0, 10) === iso).reduce((s, e) => s + Number(e.hours || 0), 0);
     const weekTotal = entries.reduce((s, e) => s + Number(e.hours || 0), 0);
-    const weekTarget = currentUser ? days.reduce((s, _, i) => s + dayCapacity(currentUser, i), 0) : 0;
+    const weekTarget = currentUser ? days.reduce((s, _, i) => s + (i >= 5 && currentUser.weekly_schedule?.[i] == null ? 0 : dayCapacity(currentUser, i)), 0) : 0;
 
     // Arbeitszeit von heute gegen gebuchte Projektzeit: zeigt, was noch fehlt.
     const now = useNow(!!openAttendance);
@@ -109,8 +132,8 @@ export default function ZeiterfassungPage() {
                 {days.map((d, i) => {
                     const iso = isoLocal(d);
                     const sum = sumOf(iso);
-                    // Wochenende nur zeigen, wenn es relevant ist
-                    if (i > 4 && !sum && iso !== selected && iso !== todayIso) return null;
+
+
                     return (
                         <button
                             key={iso} onClick={() => setDate(d)} aria-pressed={iso === selected}
@@ -134,7 +157,7 @@ export default function ZeiterfassungPage() {
                     <span className={`w-2 h-2 rounded-full ${shiftStatus === 'running' ? 'bg-success' : shiftStatus === 'paused' ? 'bg-warning' : 'bg-text-placeholder'}`} />
                     <div className="flex-1 min-w-[200px]">
                         <div className="text-[13px] font-medium text-text-primary">
-                            {review ? t('shiftUi.title') : shiftStatus === 'running' ? t('clock.running', { time: since }) : t(shiftStatus === 'paused' ? 'clock.paused' : 'clock.idle')}
+                            {review ? t('shiftUi.title') : shiftStatus === 'running' ? t('clock.running', { time: since }) : t(shiftStatus === 'paused' ? 'clock.paused' : worked > 0 ? 'daily.done' : 'clock.idle')}
                         </div>
                         {!review && worked > 0 && (
                             <div className="text-[12px] text-text-muted mt-0.5">
@@ -147,13 +170,28 @@ export default function ZeiterfassungPage() {
                 </div>
             )}
 
-            <ProjectTimeCard
+            {failed && <p role="alert" className="text-danger-text mb-4">{t('daily.failed')} <button className="btn-secondary" onClick={load}>{t('auth.retry')}</button></p>}
+            {sessions === null ? <Skeleton className="h-36 mb-5"/> : <section className="card mb-5">
+                <h2 className="ds-title px-5 py-4">{t('daily.sessions')} · {date.toLocaleDateString(i18n.language, {day:'numeric', month:'long'})}</h2>
+                {!daySessions.length && !failed && !(openAttendance && selected === todayIso) && <p className="px-5 pb-4 text-sm text-text-muted">{t('daily.empty')}</p>}
+                {daySessions.map(row => <button key={row.id} type="button" onClick={() => setSessionEdit(row)}
+                    className="w-full flex items-center flex-wrap gap-3 px-5 py-4 border-t border-default text-left hover:bg-hover text-sm">
+                    <strong className="tabular-nums">{hour(row.clock_in)} – {hour(row.clock_out!)}{isoLocal(new Date(row.clock_out!)) !== selected && ' (+1)'}</strong>
+                    <span className="text-text-muted">{fmtHours((Date.parse(row.clock_out!) - Date.parse(row.clock_in)) / 3600000)} h</span>
+                    {row.note && <span className="text-text-muted truncate max-w-[40%]">{row.note}</span>}
+                    <span className="ml-auto underline underline-offset-4">{t('common.edit')}</span>
+                </button>)}
+            </section>}
+            {sessionEdit && currentUser?.organization_id && sessionEdit.employee_id === userId && <AttendanceEntryModal
+                isOpen onClose={() => setSessionEdit(null)} employeeId={currentUser.id} organizationId={currentUser.organization_id}
+                entryToEdit={sessionEdit} onSaved={() => { load(); refreshAttendance(); }}/>}
+            {sessions === null ? <Skeleton className="h-48"/> : <ProjectTimeCard
                 entries={entries.filter(e => e.date.slice(0, 10) === selected)}
                 currentUser={currentUser}
                 selectedDate={date}
                 onEdit={entry => { setEditing(entry); setModalOpen(true); }}
                 onDelete={setDeleteId}
-            />
+            />}
 
             {currentUser && (
                 <TimeEntryModal

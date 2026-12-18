@@ -3,7 +3,7 @@ import { useTranslation } from 'react-i18next';
 import { supabase } from '../../supabaseClient';
 import { AttendanceEntry } from '../../types';
 import { validateAttendanceEntry } from '../../utils/attendanceValidation';
-import { isoLocal } from '../../utils/date';
+import { addDays, isoLocal } from '../../utils/date';
 import { toast } from 'sonner';
 import Dialog, { Field } from '../UI/Dialog';
 
@@ -30,10 +30,8 @@ function localTime(iso?: string | null): string {
     const d = new Date(iso);
     return `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`;
 }
-// Datum + Uhrzeit (lokal) → ISO-Timestamp
-function toIso(date: string, time: string): string {
-    return new Date(`${date}T${time}`).toISOString();
-}
+
+
 
 export default function AttendanceEntryModal({
     isOpen, onClose, organizationId, employeeId, entryToEdit, onSaved,
@@ -42,6 +40,8 @@ export default function AttendanceEntryModal({
     const [date, setDate] = useState('');
     const [startTime, setStartTime] = useState('');
     const [endTime, setEndTime] = useState('');
+    const [overnight, setOvernight] = useState(false);
+    const [checked, setChecked] = useState('');
     const [note, setNote] = useState('');
     const [isSubmitting, setIsSubmitting] = useState(false);
     // Andere Sessions desselben Mitarbeiters — Grundlage der Überschneidungs-Prüfung.
@@ -50,6 +50,7 @@ export default function AttendanceEntryModal({
     // Sessions rund um das gewählte Datum laden (plus jede offene Session).
     useEffect(() => {
         if (!isOpen || !employeeId || !date) return;
+        setChecked('');
         let cancelled = false;
         (async () => {
             const dayStart = new Date(`${date}T00:00`);
@@ -59,13 +60,16 @@ export default function AttendanceEntryModal({
                 .select('*')
                 .eq('employee_id', employeeId)
                 .or(`and(clock_in.gte.${from.toISOString()},clock_in.lt.${to.toISOString()}),clock_out.is.null`);
-            if (!cancelled && data) setExisting(data as AttendanceEntry[]);
+            if (cancelled) return;
+            if (data) { setExisting(data as AttendanceEntry[]); setChecked(employeeId + date); }
+            else setChecked('failed');
         })();
         return () => { cancelled = true; };
     }, [isOpen, employeeId, date]);
 
     useEffect(() => {
         if (!isOpen) return;
+        setOvernight(!!entryToEdit?.clock_out && localDate(entryToEdit.clock_out) !== localDate(entryToEdit.clock_in));
         if (entryToEdit) {
             setDate(localDate(entryToEdit.clock_in));
             setStartTime(localTime(entryToEdit.clock_in));
@@ -79,13 +83,19 @@ export default function AttendanceEntryModal({
         }
     }, [isOpen, entryToEdit]);
 
+    const endDay = date && overnight ? isoLocal(addDays(new Date(date + 'T12:00'), 1)) : date;
+    // Keep seconds on unchanged timestamps when only the note or one endpoint changes.
+    const startStamp = entryToEdit && date === localDate(entryToEdit.clock_in) && startTime === localTime(entryToEdit.clock_in)
+        ? entryToEdit.clock_in : date + 'T' + startTime;
+    const endStamp = entryToEdit?.clock_out && endDay === localDate(entryToEdit.clock_out) && endTime === localTime(entryToEdit.clock_out)
+        ? entryToEdit.clock_out : endDay + 'T' + endTime;
     // Live-Prüfung: Fehler stehen im Formular, statt erst beim Speichern zu kommen.
     const { error: validationError, durationLabel } = useMemo(() => {
         if (!date || !startTime) {
             return { error: null as string | null, durationLabel: null as string | null };
         }
-        const clockIn = new Date(`${date}T${startTime}`);
-        const clockOut = endTime ? new Date(`${date}T${endTime}`) : null;
+        const clockIn = new Date(startStamp);
+        const clockOut = endTime ? new Date(endStamp) : null;
         const err = validateAttendanceEntry({
             draft: { clockIn, clockOut },
             existing,
@@ -97,15 +107,16 @@ export default function AttendanceEntryModal({
             label = `${Math.floor(mins / 60)} h ${String(mins % 60).padStart(2, '0')} min`;
         }
         return { error: err, durationLabel: label };
-    }, [date, startTime, endTime, existing, entryToEdit?.id]);
+    }, [date, startTime, endTime, startStamp, endStamp, existing, entryToEdit?.id]);
 
-    const canSave = !!date && !!startTime && !validationError && !isSubmitting;
+    const canSave = checked === employeeId + date && (!entryToEdit?.clock_out || !!endTime) && !!date && !!startTime && !validationError && !isSubmitting;
 
     const handleSave = async () => {
         if (!date || !startTime) { toast.error(t('clock.entry.needStart')); return; }
         if (validationError) { toast.error(validationError); return; }
-        const clockIn = toIso(date, startTime);
-        const clockOut = endTime ? toIso(date, endTime) : null;
+        if (!canSave) return;
+        const clockIn = new Date(startStamp).toISOString();
+        const clockOut = endTime ? new Date(endStamp).toISOString() : null;
         setIsSubmitting(true);
 
         const payload: any = {
@@ -116,9 +127,14 @@ export default function AttendanceEntryModal({
             note: note.trim() || null,
         };
 
-        const result = entryToEdit
-            ? await supabase.from('attendance_entries').update(payload).eq('id', entryToEdit.id)
-            : await supabase.from('attendance_entries').insert([payload]);
+        let result;
+        if (entryToEdit) {
+            let update = supabase.from('attendance_entries').update(payload)
+                .eq('employee_id', employeeId).eq('id', entryToEdit.id).eq('clock_in', entryToEdit.clock_in);
+            if (entryToEdit.updated_at) update = update.eq('updated_at', entryToEdit.updated_at);
+            update = entryToEdit.clock_out ? update.eq('clock_out', entryToEdit.clock_out) : update.is('clock_out', null);
+            result = await update.select('id').single();
+        } else result = await supabase.from('attendance_entries').insert([payload]);
 
         if (result.error) {
             const msg = /uq_attendance_one_open_session/.test(result.error.message)
@@ -149,6 +165,10 @@ export default function AttendanceEntryModal({
                     <Field label={t('clock.entry.start')}><input autoFocus type="time" className="input-field tabular-nums" value={startTime} onChange={e => setStartTime(e.target.value)} /></Field>
                     <Field label={t('clock.entry.end')}><input type="time" className="input-field tabular-nums" value={endTime} onChange={e => setEndTime(e.target.value)} /></Field>
                 </div>
+                {endTime && <label className="flex items-center gap-2 text-sm mt-3">
+                    <input type="checkbox" checked={overnight} onChange={e => setOvernight(e.target.checked)}/>{t('daily.overnight')}
+                </label>}
+                {checked === 'failed' && <p role="alert">{t('daily.failed')}</p>}
                 <p role={validationError ? 'alert' : undefined} className={`mt-2 text-[12px] ${validationError ? 'text-danger-text' : 'text-text-muted'}`}>{validationError || durationLabel || t('clock.entry.openHint')}</p>
             </div>
             <Field label={t('clock.entry.note')}><input className="input-field" value={note} onChange={e => setNote(e.target.value)} /></Field>

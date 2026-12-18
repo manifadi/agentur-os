@@ -1,5 +1,6 @@
 'use client';
 
+import ScreenSkeleton from '../UI/ScreenSkeleton';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { toast } from 'sonner';
@@ -214,7 +215,7 @@ export default function ResourcePlanner() {
                         </ul>
                     </div>
                     {loading
-                        ? <div className="card h-64 animate-pulse" aria-busy="true" />
+                        ? <ScreenSkeleton body/>
                         : <TeamWeek
                             {...shared} people={people} canPlan={canPlan} currentUserId={currentUser?.id}
                             onUpdate={update} onAssign={setAssignFor} onDelete={setDeleteId} onToggleHomeoffice={toggleHomeoffice}
@@ -222,7 +223,7 @@ export default function ResourcePlanner() {
                 </>
             ) : currentUser && !loading
                 ? <MyWeek {...shared} me={currentUser} />
-                : <div className="card h-64 animate-pulse" aria-busy="true" />}
+                : <ScreenSkeleton body/>}
 
             {assignFor !== null && (
                 <AssignModal people={planned.people} projects={projects} employeeId={assignFor} onAssign={assign} onClose={() => setAssignFor(null)} />

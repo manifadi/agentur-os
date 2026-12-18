@@ -95,7 +95,7 @@ export default function Logbook({ logs, onAdd, onUpdate, onDelete, onUploadImage
 
             {draft && (
                 <Dialog
-                    title={t(draft.id ? 'project.log.edit' : 'project.log.new')} onClose={() => setDraft(null)} onSubmit={save} width={640} dismissable={!saving} className="space-y-5"
+                    title={t(draft.id ? 'project.log.edit' : 'project.log.new')} onClose={() => setDraft(null)} onSubmit={save} width={1040} dismissable={!saving} className="log-workspace space-y-4 !px-4 sm:!px-7"
                     footer={<>
                         <button type="button" onClick={() => fileInput.current?.click()} disabled={uploading} className="btn-ghost px-4 mr-auto">{t(uploading ? 'project.uploading' : 'tasks.attachImage')}</button>
                         <button type="button" onClick={() => setDraft(null)} disabled={saving} className="btn-ghost px-4">{t('common.cancel')}</button>
@@ -107,7 +107,7 @@ export default function Logbook({ logs, onAdd, onUpdate, onDelete, onUploadImage
                         <Field label={t('project.log.date')}><input type="date" className="input-field" value={draft.date} onChange={e => set({ date: e.target.value })} /></Field>
                     </div>
                     <div onPaste={e => { if (e.clipboardData.files.length) { e.preventDefault(); upload(Array.from(e.clipboardData.files)); } }}>
-                        <RichTextEditor value={draft.content} onChange={content => set({ content })} placeholder={t('project.log.text')} minHeight={180} compact />
+                        <RichTextEditor value={draft.content} onChange={content => set({ content })} placeholder={t('project.log.text')} minHeight={240} compact />
                     </div>
                     {draft.images.length > 0 && (
                         <div className="flex flex-wrap gap-3">

@@ -2,6 +2,7 @@
 
 import React, { useState } from 'react';
 import { useTranslation } from 'react-i18next';
+import Link from 'next/link';
 import { Clock, Pause, Pencil, Play, Square, TriangleAlert } from 'lucide-react';
 import { useApp } from '../../context/AppContext';
 import { useNow } from '../../hooks/useNow';
@@ -30,7 +31,8 @@ export default function ClockBox({ compact = false, inline = false }: { compact?
     const entry = open ?? sessions[sessions.length - 1];
     const start = entry && new Date(entry.clock_in);
     const since = start?.toLocaleTimeString(i18n.language, { hour: '2-digit', minute: '2-digit', hour12: false });
-    const status = review ? t('shiftUi.review') : running ? t('clock.since', { time: since }) : t(idle ? 'clock.idle' : 'clock.paused');
+    const finished = idle && !open && sessions.length > 0;
+    const status = finished ? t('daily.done') : review ? t('shiftUi.review') : running ? t('clock.since', { time: since }) : t(idle ? 'clock.idle' : 'clock.paused');
     const project = projectTimer && projects.find(p => p.id === projectTimer.project_id);
     const action = inline || compact ? 'btn-secondary' : 'clock-action';
     const controls = (
@@ -45,7 +47,7 @@ export default function ClockBox({ compact = false, inline = false }: { compact?
                     <div className="flex flex-wrap items-center gap-1.5 text-[12px]">
                         <span className={'rounded-full w-2 h-2 shrink-0 ' + (running ? 'bg-success' : idle ? 'bg-text-muted' : 'bg-warning')} />
                         {status}
-                        {entry?.corrected_at && <span className="opacity-75">· {t('clock.correct.marker')}</span>}
+                        {!finished && entry?.corrected_at && <span className="opacity-75">· {t('clock.correct.marker')}</span>}
                     </div>
                     <div className="flex items-baseline gap-2 mt-1">
                         <strong className="text-[22px] tabular-nums leading-tight">{fmtClock(seconds)}</strong>
@@ -54,7 +56,10 @@ export default function ClockBox({ compact = false, inline = false }: { compact?
                 </div>
             )}
             {review ? <button className={action + ' w-full'} onClick={() => setEdit({ mode: 'end', entry: open })}>{t('shiftUi.end')}</button>
-                : idle ? <button className={action + (inline ? '' : ' w-full')} disabled={busy} onClick={() => run(() => startShift())}>
+                : finished ? <div className={inline ? "flex items-center gap-3" : "space-y-1"}>
+                    <Link href="/reporting" className={action + ' whitespace-nowrap flex justify-center ' + (inline ? '' : 'w-full')} onClick={() => setPanel(false)}>{t('daily.reports')} ↗</Link>
+                    <button className="text-xs opacity-80 hover:opacity-100 w-full py-2" disabled={busy} onClick={() => run(() => startShift())}>{t('daily.restart')}</button>
+                </div> : idle ? <button className={action + (inline ? '' : ' w-full')} disabled={busy} onClick={() => run(() => startShift())}>
                     <Play size={12} fill="currentColor" />{t('clock.in')}</button> :
                 <div className="flex flex-wrap items-center gap-1.5">
                     <button className={action + ' flex-1'} disabled={busy} onClick={() => run(running ? pauseShift : resumeShift)}>
@@ -64,7 +69,7 @@ export default function ClockBox({ compact = false, inline = false }: { compact?
                         <Square size={10} fill="currentColor" />{t('clock.out')}
                     </button>
                 </div>}
-            {!review && (idle || entry) && (
+            {!review && !finished && (idle || entry) && (
                 <div className="flex items-center justify-center flex-wrap gap-x-3 text-[12px]">
                     <button className="flex items-center gap-1 opacity-80 hover:opacity-100 min-h-[26px]"
                         disabled={busy} onClick={() => setEdit(idle ? { mode: 'start' } : { mode: 'edit', entry })}>

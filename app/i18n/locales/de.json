@@ -1,4 +1,20 @@
 {
+  "daily": {
+    "done": "Ausgestempelt",
+    "reports": "Zum Reporting",
+    "restart": "Erneut einstempeln",
+    "sources": "Kalender",
+    "people": "Personen",
+    "search": "Person suchen",
+    "none": "Keine Personen gefunden",
+    "sessions": "Stempelzeiten",
+    "empty": "Keine Stempelzeiten an diesem Tag.",
+    "overnight": "Am Folgetag",
+    "failed": "Zeitdaten konnten nicht geladen werden.",
+    "mine": "Nur ich",
+    "find": "Kalender durchsuchen",
+    "noSources": "Keine Kalender gefunden"
+  },
   "shiftUi": {
     "setEnd": "Ende setzen",
     "request": "Abwesenheit beantragen",

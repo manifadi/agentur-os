@@ -1,3 +1,4 @@
+import ScreenSkeleton from '../UI/ScreenSkeleton';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { usePathname, useRouter, useSearchParams } from 'next/navigation';
@@ -395,7 +396,7 @@ export default function ProjectDetail({ project, employees, onClose, onUpdatePro
             </div>
 
             {/* Erst rendern, wenn die Daten da sind: sonst blitzt „kein Budget" auf. */}
-            {!loaded ? <p className="py-16 text-center text-[13px] text-text-muted">{t('common.loading')}</p> : (
+            {!loaded ? <ScreenSkeleton body/> : (
                 <>
                     {activeTab === 'uebersicht' && (
                         <ProjectOverviewTab

@@ -1,5 +1,6 @@
 'use client';
 
+import ScreenSkeleton from '../../components/UI/ScreenSkeleton';
 import React, { useState } from 'react';
 import { useParams, useRouter } from 'next/navigation';
 import dynamic from 'next/dynamic';
@@ -14,7 +15,7 @@ import { ChevronLeft } from 'lucide-react';
 
 function Loading() {
     const { t } = useTranslation();
-    return <div className="flex items-center justify-center py-32 text-[13px] text-text-muted">{t('common.loading')}</div>;
+    return <ScreenSkeleton/>;
 }
 
 // Detailansicht zieht @react-pdf/renderer → erst beim Öffnen laden.
